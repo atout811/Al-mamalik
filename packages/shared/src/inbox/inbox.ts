@@ -62,7 +62,21 @@ export type InboxLandmarkData = {
   | { readonly event: 'power'; readonly power: CastlePower }
 );
 
+/** News about soldiers sent to or by an ally. */
+export interface InboxAidData {
+  readonly event: 'withdrawn' | 'declined' | 'sent_home' | 'battle';
+  readonly allyName: string;
+  readonly regionName: string;
+  readonly side: 'defence' | 'attack';
+  readonly count: number;
+  readonly left?: number;
+  readonly won?: boolean;
+  readonly battleId?: string | null;
+  readonly loot?: Readonly<Record<string, number>>;
+}
+
 export type InboxItemView =
+  | { id: string; kind: 'aid'; createdAt: UtcMillis; data: InboxAidData }
   | { id: string; kind: 'battle'; createdAt: UtcMillis; data: InboxBattleData }
   | { id: string; kind: 'returned'; createdAt: UtcMillis; data: InboxReturnedData }
   | { id: string; kind: 'warning'; createdAt: UtcMillis; data: InboxWarningData }
@@ -155,6 +169,25 @@ export function inboxText(item: InboxItemView): { title: string; detail: string 
           title: `مملكة ${d.byName} اختارت قوة ${CASTLE_POWER_AR[d.power]}`,
           detail: powerEffect[d.power],
         };
+  }
+  if (item.kind === 'aid') {
+    const d = item.data;
+    const place = `${d.side === 'attack' ? 'الهجوم على' : 'الدفاع عن'} ${d.regionName}`;
+    if (d.event === 'withdrawn')
+      return { title: `${d.allyName} سحب جنوده منك`, detail: `${digits(d.count)} جندي سابوا ${place}` };
+    if (d.event === 'declined') return { title: `${d.allyName} رفض يبعت جنود`, detail: place };
+    if (d.event === 'sent_home')
+      return { title: `${d.allyName} رجّعلك جنودك`, detail: `${digits(d.count)} جندي راجعين من ${place}` };
+    const left = d.left ?? 0;
+    const loot = inboxLootText(d.loot);
+    return {
+      title: `جنودك ${d.won ? 'كسبوا' : 'خسروا'} مع ${d.allyName}`,
+      detail: [
+        place,
+        left ? `فضل ${digits(left)} من ${digits(d.count)}` : `ماتوا كلهم (${digits(d.count)})`,
+        ...(loot ? [`نصيبك: ${loot}`] : []),
+      ].join(' · '),
+    };
   }
   if (item.kind === 'agreement') return { title: item.data.message, detail: '' };
   if (item.kind === 'season_end')

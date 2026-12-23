@@ -178,13 +178,6 @@ export interface JournalEntry extends JournalData {
   text: string;
 }
 
-export interface AidPreview {
-  path: string[];
-  arrivesAt: number;
-  clashAt: number;
-  returnsAt: number;
-}
-
 export function shareUrl(token: string): string {
   const origin = typeof location !== 'undefined' ? location.origin : '';
   return `${origin}/?share=${encodeURIComponent(token)}`;
@@ -388,10 +381,10 @@ const realApi = {
     request('POST', '/rooms/' + roomId + '/scout/share', { regionId, recipientId }),
   requestRoomAid: (id: string, body: RequestAidCommand) =>
     request('POST', '/rooms/' + id + '/aid/request', body),
-  previewRoomAid: (roomId: string, body: DispatchAidCommand) =>
-    request<{ preview: AidPreview }>('POST', '/rooms/' + roomId + '/aid/preview', body),
   dispatchRoomAid: (id: string, body: DispatchAidCommand) =>
     request('POST', '/rooms/' + id + '/aid/dispatch', body),
+  withdrawRoomAid: (roomId: string, aidId: string) =>
+    request('POST', `/rooms/${roomId}/aid/${aidId}/withdraw`, {}),
   actOnRoomPact: (roomId: string, pactId: string, action: PactAction) =>
     request('POST', `/rooms/${roomId}/pacts/${pactId}`, { action }),
   markInboxSeen: (roomId: string, ids?: string[]) =>

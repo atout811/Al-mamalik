@@ -29,7 +29,7 @@ import {
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
-import { endTreatyAid } from './aid.ts';
+import { aidInBattle, endAidAgainst, endTreatyAid } from './aid.ts';
 import { recallPactArmies } from './march.ts';
 import { lockStock, writeStock } from './build.ts';
 import { seasonClock } from './clock.ts';
@@ -183,6 +183,12 @@ export async function sendScout(
         have: { gold: Math.floor(gold) },
       });
     const troops = await regionTroops(tx, regionId);
+    // The scout counts everybody standing there, allied soldiers included.
+    const guests = await aidInBattle(tx, 'defence', regionId, now);
+    if (guests) {
+      const unit = guests.unit as keyof typeof troops;
+      troops[unit] = (troops[unit] ?? 0) + guests.count;
+    }
     const [fort] = await tx.query<{ level: number }>(
       "select level from region_slots where region_id = $1 and building = 'fort'",
       [regionId],
@@ -450,6 +456,7 @@ export async function respondToPact(
       await pactDeadline(tx, seasonId, pact, 'active', endsAt);
       // Decision 2026-12-14: signing a pact turns home every army either side has marching on the other.
       await recallPactArmies(tx, seasonId, kingdomId, otherId, now);
+      await endAidAgainst(tx, seasonId, kingdomId, otherId, now);
     }
     await dismissOffer(tx, treatyId, now);
   });

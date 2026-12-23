@@ -176,6 +176,8 @@ export interface MapWarningView {
   dominantUnit?: V2Unit | null;
   /** Only with a watchtower of level 2 or more in the target region. */
   units: Partial<Record<V2Unit, number>> | null;
+  /** An ally's soldiers joined this attack: they come on top of the army. */
+  ally?: { kingdomId: string; count: number };
 }
 
 export interface BuildQueueEntryView {

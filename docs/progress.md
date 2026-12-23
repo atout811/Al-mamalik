@@ -6,6 +6,25 @@
 
 ### Checkout and state
 
+- **2026-12-23 · Allied soldiers (Claude), merged into `codex/deploy-playtest` on the owner's word ("ادمج وطبّق").** Worktree
+  `../Al-Mamalik-allies`, branch `feat/allied-soldiers` from 9e82e14, rebased on 0640659. Rules: `docs/decisions.md`. Patch note
+  `2026-12-23-allied-soldiers`.
+  - **Migration:** `20261223230000_allied_soldiers.sql` applied to the live database before the push and read back; no season was
+    active and no aid row existed. Not applied to the dev project.
+  - **Built:** `services/aid.ts`, `march.ts`, an allied squad in the sim, and the request, send, withdraw, warning, inbox, armies
+    and result screens.
+  - **Played at 390 px in the local client, before the rebase:** 90 + 30 attacked 70 + 30; request, answer, warning with the ally's
+    name, battle with both allied squads, result, survivors home, withdrawal and its notice.
+  - **Fixed at the merge:** the trial page's side ambush would have been counted as the ally's squad beside eight squads; and a
+    divided allied squad could report 31 survivors of 30.
+  - **Open, older than this work:** when a squad divides, the sim can round a half up by one man (15 shown as 16), so
+    `remaining` can be one too high. Losses are right. Not changed, since it touches every battle.
+  - **Tests after the rebase:** shared 506, client 1,235, server and worker 281, typecheck, lint, format and build clean. Run server
+    tests alone with `--maxWorkers=6`: under load their set-ups and worker messages time out.
+  - **Not checked:** a real phone, push delivery, and the loot split, refusal and defender's send-home on screen (server tests only).
+    A replay does not mark which squad is the ally's.
+  - **Next:** the Diwan (who is allied with whom, offer a pact from it), then the bounty.
+
 - **2026-12-23 · Battle planning prototype (Claude), trial page only; merged into `codex/deploy-playtest` on the owner's word.** Worktree `../Al-Mamalik-plan`, branch `feat/plan-prototype` from 58ca509, rebased on 3ab45a7. Launch entry `plan-trial` (port 5297, `/?trial=1`).
   - **Built:** target groups, cues `broken` and `horse`, side ambush (`BattleKit.ambush`), scout mix (`formation/scoutMix.ts`), path arrows (`KIT_PATHS`), three tabs for orders on the board (`BoardLab`, passed only by `TrialBattle.tsx`), result lines, ambush icon (Codex). On the owner's first feedback the hidden squad also goes back to the line by dragging (or to the other side, or into a squad of its kind), not only by the button. The live board does not pass `lab`. The formation schema on this branch already accepts the two cues, so recheck that before any merge.
   - **Simulated, side ambush, 15 men, not mountain:** attacker wins 43.8% with it, 44.6% with nothing, 51.4% with war drums (760 paired battles, about ±3.5). With both sides fully prepared 38.9% (954 battles, ±3) against 44.5% with the live preparations. No type and no target group clearly beat the drums, and entering 0, 1, 2 or 4 seconds after contact made no clear difference. It is weak, not too strong. The main line was the automatic one with 15 fewer men, so a hand-made plan around it is not measured.

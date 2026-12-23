@@ -29,7 +29,6 @@ import {
   type StartMarchCommand,
   type AttackArmyCommand,
   type ProposeCampaignCommand,
-  type DispatchAidCommand,
   type BuildQueueEntryView,
   type KingdomEconomyView,
   type MarketResource,
@@ -48,15 +47,10 @@ import {
   SLOT_BUILDING_DEFS,
   DEFAULT_MARCH_KIT,
   type RegionKit,
+  AID,
+  fixedHoursMs,
 } from '@mamalik/shared';
-import {
-  api,
-  ApiRequestError,
-  getPlaytestClock,
-  shareUrl,
-  type AidPreview,
-  type JournalEntry,
-} from '../api.ts';
+import { api, ApiRequestError, getPlaytestClock, shareUrl, type JournalEntry } from '../api.ts';
 import { shareOrCopy } from '../share/text.ts';
 import { PLAYTEST_CLIENT } from '../playtest.ts';
 import { arDigits } from '../digits.ts';
@@ -111,7 +105,18 @@ import { kingdomPolitics, pactSheet, scoutBlocks, shieldSheet, type PactKind } f
 import type { Block } from '../ui/panel/blocks.ts';
 import { agreementDetail, agreementSheet, agreementTitle, type AgreementEditor } from './agreementCard.ts';
 import { campaignDetail, campaignSheet, campaignSide } from './campaignCard.ts';
-import { aidPreviewSheet, aidSheet, aidStatus, defensivePartners, type AidDraft } from './aidCard.ts';
+import {
+  aidCallText,
+  aidCalls,
+  aidRow,
+  aidSheet,
+  aidStatus,
+  attackPartners,
+  canAskForArmy,
+  defensivePartners,
+  type AidDraft,
+  type AidUi,
+} from './aidCard.ts';
 import type { TrainUi } from './trainCard.ts';
 import { UNIT_PLURAL, barracksLevel, countTotal, foodWarning } from './trainView.ts';
 import { SeasonMapScene } from './SeasonMapScene.ts';
@@ -307,12 +312,8 @@ export function SeasonMapScreen({
   const [campaignDraft, setCampaignDraft] = useState<ProposeCampaignCommand | null>(null);
   const [agreementPeer, setAgreementPeer] = useState<string | null>(null);
   const [agreementEditor, setAgreementEditor] = useState<AgreementEditor | null>(null);
-  const [aidReview, setAidReview] = useState<{
-    order: DispatchAidCommand;
-    preview: AidPreview;
-  } | null>(null);
-  const aidReviewGeneration = useRef(0);
   const [aidDraft, setAidDraft] = useState<AidDraft | null>(null);
+  const [aidConfirm, setAidConfirm] = useState<string | null>(null);
   const [pactKind, setPactKind] = useState<PactKind>('nonAggression');
   const [pactRegionId, setPactRegionId] = useState<string | null>(null);
   const [decreeOpen, setDecreeOpen] = useState(false);
@@ -819,7 +820,11 @@ export function SeasonMapScreen({
       ...(map.season.eraPlan ? eraOpenings(map.season.eraPlan).map((o) => o.at) : []),
       ...map.kingdoms.flatMap((k) => [k.shieldUntil ?? Infinity, k.betrayalUntil ?? Infinity]),
       ...(map.pacts ?? []).map((p) => p.endsAt),
-      ...(map.aid ?? []).flatMap((aid) => [aid.arrivesAt ?? Infinity, aid.clashAt]),
+      ...(map.aid ?? []).flatMap((aid) => [
+        aid.arrivesAt ?? Infinity,
+        aid.expiresAt ?? Infinity,
+        aid.battleAt ?? Infinity,
+      ]),
       ...(map.agreements ?? []).map((offer) =>
         offer.status === 'offered' ? offer.expiresAt : (offer.endsAt ?? Infinity),
       ),
@@ -1644,8 +1649,6 @@ export function SeasonMapScreen({
         setAgreementEditor(null);
         return true;
       case 'aid':
-        aidReviewGeneration.current += 1;
-        setAidReview(null);
         setAidDraft(null);
         return true;
       case 'pact':
@@ -1851,6 +1854,19 @@ export function SeasonMapScreen({
   }, [previewKey, previewRevision, roomId]);
 
   const sending = useRef(false);
+  const regionNameOf = (id: string) => mapRef.current.regions.find((r) => r.id === id)?.name ?? '';
+  const askForArmy = (armyId: string, regionId: string | null) => {
+    if (!regionId) return;
+    setAidDraft({
+      mode: 'request',
+      armyId,
+      regionId,
+      regionName: regionNameOf(regionId),
+      unit: 'swordsman',
+      count: AID.maxTroops,
+    });
+    nav.open('aid');
+  };
   const sendArmy = () => {
     const m = march;
     if (!m?.target || !m.goal || !m.preview || busy || sending.current) return;
@@ -1900,6 +1916,14 @@ export function SeasonMapScreen({
         markGuide({ attacked: true });
         endMarch();
         say(army ? `الجيش طلع، يوصل ${arrivalText(army.arrivesAt, serverNow)}` : 'الجيش طلع', 'good');
+        // An ally can still join this attack: ask now, while there is time.
+        if (
+          army &&
+          !m.redirect &&
+          army.arrivesAt - serverNow > fixedHoursMs(seasonClock(), AID.joinBeforeHours) &&
+          attackPartners(mapRef.current, body.targetRegionId, serverNow).length
+        )
+          askForArmy(army.armyId, body.targetRegionId);
         return reload();
       })
       .catch((err: unknown) => {
@@ -2060,6 +2084,35 @@ export function SeasonMapScreen({
   }
   const attackSource = attackSourceV6;
 
+  const liveAid = (map.aid ?? []).filter((aid) => aid.status !== 'requested' || (aid.expiresAt ?? 0) > now);
+  const closeAid = () => {
+    setAidDraft(null);
+    nav.close('aid');
+  };
+  const openAid = (draft: AidDraft) => {
+    setAidDraft(draft);
+    nav.open('aid');
+  };
+  const aidUi: AidUi = {
+    busy: politicsBusy,
+    confirmId: aidConfirm,
+    send: (aid) =>
+      openAid({
+        mode: 'dispatch',
+        regionId: aid.targetRegionId,
+        regionName: aid.regionName,
+        ...(aid.armyId ? { armyId: aid.armyId } : {}),
+        unit: aid.unit,
+        count: aid.count,
+      }),
+    withdraw: (aid) => {
+      const asked = aid.status === 'requested';
+      if (!asked && aidConfirm !== aid.id) return setAidConfirm(aid.id);
+      setAidConfirm(null);
+      void runPolitics(() => api.withdrawRoomAid(roomId, aid.id), asked ? 'الطلب اتقفل' : 'الجنود راجعين');
+    },
+  };
+
   // A tapped army marker.
   const sheetArmies = (armyIds ?? [])
     .map((id) => map.armies.find((a) => a.id === id))
@@ -2100,6 +2153,22 @@ export function SeasonMapScreen({
           nav.swap('army', 'armyorder');
           openRegionPicker('redirect');
         },
+        allied: (a) => [
+          ...liveAid.filter((aid) => aid.armyId === a.id).flatMap((aid) => aidRow(aid, map, now, aidUi)),
+          ...(canAskForArmy(map, a, now)
+            ? [
+                {
+                  k: 'button' as const,
+                  label: 'اطلب جنود من حليف',
+                  color: 'blue' as const,
+                  onTap: () => {
+                    closeArmy();
+                    askForArmy(a.id, a.targetRegionId);
+                  },
+                },
+              ]
+            : []),
+        ],
         onFormation: (a) => {
           loadTemplates();
           closeArmy();
@@ -2403,10 +2472,8 @@ export function SeasonMapScreen({
       return other !== null && map.regions.some((r) => r.id === other && r.ownerId === map.myKingdomId);
     });
   const politics = kingdomPolitics(owner, map.kingdoms, pacts, now);
-  const aidTarget = map.regions.find((region) => region.id === aidDraft?.targetRegionId);
   const allies = defensivePartners(map, now);
-  const regionAid = (map.aid ?? []).filter((aid) => aid.targetRegionId === selected);
-  const aidRequest = regionAid.find((aid) => aid.status === 'requested' && aid.senderId === myKingdomId);
+  const regionAid = liveAid.filter((aid) => aid.targetRegionId === selected);
   const aidBlocks: Block[] = [];
   const openCampaigns = (peer: string) => {
     setCampaignPeer(peer);
@@ -2431,36 +2498,23 @@ export function SeasonMapScreen({
   const agreements = map.agreements ?? [];
   const agreementPartner = (offer: (typeof agreements)[number]) =>
     offer.proposerId === myKingdomId ? offer.recipientId : offer.proposerId;
-  const closeAid = () => {
-    aidReviewGeneration.current += 1;
-    setAidReview(null);
-    setAidDraft(null);
-    nav.close('aid');
-  };
   if (selected && myKingdomId) {
-    for (const aid of regionAid) {
-      aidBlocks.push({ k: 'text', text: aidStatus(aid, map, now), size: 14 });
-    }
-    if (
-      map.season.dailyClash &&
-      (isMine ? allies.length > 0 : owner && allies.includes(owner.id)) &&
-      (regionAid.length === 0 || (!isMine && aidRequest))
-    ) {
+    for (const aid of regionAid) aidBlocks.push(...aidRow(aid, map, now, aidUi));
+    const guarded = regionAid.some((aid) => aid.side === 'defence' && aid.status !== 'returning');
+    if (!guarded && (isMine ? allies.length > 0 : owner && allies.includes(owner.id)))
       aidBlocks.push({
         k: 'button',
-        label: isMine ? 'اطلب نجدة' : 'ابعت نجدة',
-        onTap: () => {
-          setAidDraft({
-            targetRegionId: selected,
+        label: isMine ? 'اطلب جنود من حليف' : 'ابعت جنود تدافع هنا',
+        color: 'blue',
+        onTap: () =>
+          openAid({
             mode: isMine ? 'request' : 'dispatch',
-            unit: aidRequest?.unit ?? 'swordsman',
-            count: aidRequest?.count ?? 1,
-            slot: 0,
-          });
-          nav.open('aid');
-        },
+            regionId: selected,
+            regionName: selRegion?.name ?? '',
+            unit: 'swordsman',
+            count: AID.maxTroops,
+          }),
       });
-    }
   }
   if (selected && !isMine && map.myKingdomId) {
     politics.push(
@@ -2609,6 +2663,28 @@ export function SeasonMapScreen({
           dropWarning();
           nav.close('warning');
         },
+        askAlly:
+          defensivePartners(map, now).some(
+            (id) => id !== map.warnings.find((w) => w.armyId === warningId)?.attackerKingdomId,
+          ) &&
+          !(map.aid ?? []).some(
+            (aid) =>
+              aid.side === 'defence' &&
+              (aid.status === 'marching' || aid.status === 'defending') &&
+              aid.targetRegionId === map.warnings.find((w) => w.armyId === warningId)?.regionId,
+          )
+            ? (w) => {
+                dropWarning();
+                nav.close('warning');
+                openAid({
+                  mode: 'request',
+                  regionId: w.regionId,
+                  regionName: regionNameOf(w.regionId),
+                  unit: 'swordsman',
+                  count: AID.maxTroops,
+                });
+              }
+            : null,
         defend: (w) => {
           if (w.arrivesAt <= gameNow()) {
             setNow(gameNow());
@@ -2738,13 +2814,15 @@ export function SeasonMapScreen({
     : null;
   const food = economy ? foodWarning(economy, now) : null;
   const eraSoon = map.finalStandings ? null : eraSoonText(map.season.eraPlan, now);
+  const aidCall = aidCallText(map, now);
   const noteChips = useMemo(
     () => [
+      ...(aidCall ? [{ label: aidCall, on: true, onTap: openInboxFromStack }] : []),
       ...(done ? [{ label: done, on: true }] : []),
       ...(food ? [{ label: food, on: true }] : []),
       ...(eraSoon ? [{ label: eraSoon }] : []),
     ],
-    [done, food, eraSoon],
+    [aidCall, openInboxFromStack, done, food, eraSoon],
   );
   const openSeasonInfo = () => {
     setMenuOpen(false);
@@ -3051,7 +3129,7 @@ export function SeasonMapScreen({
         return;
       }
       if (tab === 'news') {
-        if (bellBadge(inboxRef.current) > 0) {
+        if (bellBadge(inboxRef.current) + aidCalls(mapRef.current, gameNow()).length > 0) {
           setInboxOpen(true);
           nav.open('inbox');
           void checkInbox().catch(() => undefined);
@@ -3216,7 +3294,7 @@ export function SeasonMapScreen({
       : setupSheet;
 
   const activeWarnCount = activeWarnings(map, now).length;
-  const newsBadge = bellBadge(inbox) + unreadMessages;
+  const newsBadge = bellBadge(inbox) + aidCalls(map, now).length + unreadMessages;
   const pushOff = pushIsOff(pushState);
   const bottomNavModel = useMemo<PanelModel>(
     () => ({
@@ -3570,78 +3648,35 @@ export function SeasonMapScreen({
               }}
             />
           )}
-          {aidDraft && aidTarget && (
+          {aidDraft && (
             <PanelCanvas
               mode="modal"
-              label="النجدة"
+              label="جنود الحليف"
               model={{
-                ...(aidReview
-                  ? aidPreviewSheet(
-                      aidReview.order,
-                      aidReview.preview,
-                      map,
-                      now,
-                      politicsBusy,
+                ...aidSheet(
+                  aidDraft,
+                  map,
+                  now,
+                  politicsBusy,
+                  setAidDraft,
+                  (order) => {
+                    const force = {
+                      ...(order.armyId ? { armyId: order.armyId } : { targetRegionId: order.regionId }),
+                      unit: order.unit,
+                      count: order.count,
+                    };
+                    void runPolitics(
                       () =>
-                        void runPolitics(
-                          () =>
-                            api.dispatchRoomAid(roomId, {
-                              ...aidReview.order,
-                              expectedClashAt: aidReview.preview.clashAt,
-                            }),
-                          'فرقة النجدة اتحركت',
-                          closeAid,
-                          'confirm',
-                        ),
-                      () => setAidReview(null),
+                        order.mode === 'request'
+                          ? api.requestRoomAid(roomId, { ...force, allyId: order.partyId })
+                          : api.dispatchRoomAid(roomId, { ...force, fromRegionId: order.partyId }),
+                      order.mode === 'request' ? 'الطلب وصل لحليفك' : 'جنودك في الطريق لحليفك',
                       closeAid,
-                    )
-                  : aidSheet(
-                      aidDraft,
-                      map,
-                      aidTarget,
-                      now,
-                      politicsBusy,
-                      (next) => {
-                        aidReviewGeneration.current += 1;
-                        setAidDraft(next);
-                      },
-                      (order) => {
-                        const force = {
-                          targetRegionId: order.targetRegionId,
-                          count: order.count,
-                          unit: order.unit,
-                        };
-                        if (order.mode === 'request') {
-                          void runPolitics(
-                            () => api.requestRoomAid(roomId, { ...force, allyId: order.partyId }),
-                            'طلب النجدة اتبعت',
-                            closeAid,
-                            'confirm',
-                          );
-                          return;
-                        }
-                        if (politicsPending.current) return;
-                        politicsPending.current = true;
-                        setPoliticsBusy(true);
-                        const command = { ...force, fromRegionId: order.partyId, slot: order.slot };
-                        const generation = aidReviewGeneration.current;
-                        void api
-                          .previewRoomAid(roomId, command)
-                          .then(({ preview }) => {
-                            if (generation === aidReviewGeneration.current)
-                              setAidReview({ order: command, preview });
-                          })
-                          .catch((err: unknown) => {
-                            if (generation === aidReviewGeneration.current) say(errorMessage(err), 'bad');
-                          })
-                          .finally(() => {
-                            politicsPending.current = false;
-                            setPoliticsBusy(false);
-                          });
-                      },
-                      closeAid,
-                    )),
+                      'confirm',
+                    );
+                  },
+                  closeAid,
+                ),
                 ...(toast ? { toast } : {}),
               }}
             />
@@ -3788,18 +3823,17 @@ export function SeasonMapScreen({
                             openAgreements(agreementPartner(offer));
                           }),
                       })),
-                    ...(map.aid ?? []).map((aid) => ({
-                      title:
-                        map.regions.find((region) => region.id === aid.targetRegionId)?.name ??
-                        'إقليم الحليف',
+                    // A request needs an answer; soldiers already sent are followed in جيوشي and on the land.
+                    ...aidCalls(map, now).map((aid) => ({
+                      title: `${map.kingdoms.find((k) => k.id === aid.recipientId)?.name ?? 'حليفك'} بيطلب جنودك`,
                       detail: aidStatus(aid, map, now),
-                      label: 'افتح الإقليم',
+                      label: 'ابعت جنود',
                       open: () =>
                         nav.close('inbox', () => {
                           setInboxOpen(false);
-                          scene.current?.focusRegion(aid.targetRegionId);
-                          open(aid.targetRegionId, { tab: 'army' });
+                          aidUi.send(aid);
                         }),
+                      refuse: () => aidUi.withdraw(aid),
                     })),
                   ],
                   actOnPact: (id, action) =>

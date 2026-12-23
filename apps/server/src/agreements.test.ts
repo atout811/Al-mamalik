@@ -8,7 +8,7 @@ import {
   respondToAgreement,
   settleProtectionAtClash,
 } from './services/agreements.ts';
-import { dispatchAid } from './services/aid.ts';
+import { dispatchAid, withdrawAid } from './services/aid.ts';
 import { scheduleJournal } from './services/journal.ts';
 import { processDueEvents } from './services/events.ts';
 import { seedActiveSeason, seedStandingArmy, type SeededSeason } from './test/fixtures.ts';
@@ -227,7 +227,7 @@ it('pays for an on-time clash without battle and refunds the later missed clash'
   const offer = await propose({
     kind: 'protection',
     regionId: a.capitalRegionId,
-    unit: 'levy',
+    unit: 'swordsman',
     count: 10,
     clashAt,
     clashes: 2,
@@ -236,7 +236,7 @@ it('pays for an on-time clash without battle and refunds the later missed clash'
   await accept(offer.id);
   expect(await stock(a.id)).toMatchObject({ gold: 20 });
   expect(await stock(b.id)).toMatchObject({ gold: 100 });
-  await seedStandingArmy(db, b.id, b.capitalRegionId, { levy: 10 });
+  await seedStandingArmy(db, b.id, b.capitalRegionId, { swordsman: 10 });
   await db.query('update regions set owner_kingdom_id=$2 where id=$1', [season.neutralRegionId, b.id]);
   const aid = await dispatchAid(
     db,
@@ -244,24 +244,26 @@ it('pays for an on-time clash without battle and refunds the later missed clash'
     {
       fromRegionId: b.capitalRegionId,
       targetRegionId: a.capitalRegionId,
-      unit: 'levy',
+      unit: 'swordsman',
       count: 10,
-      slot: 0,
     },
     at,
   );
-  expect(aid.clashAt).toBe(clashAt);
+  expect(aid.arrivesAt).toBe(at + hour / 2);
   await scheduleJournal(db, season.seasonId, clashAt);
   await events(clashAt);
   await db.transaction((tx) => settleProtectionAtClash(tx, season.seasonId, clashAt));
   await db.transaction((tx) => settleProtectionAtClash(tx, season.seasonId, clashAt));
   expect(await stock(a.id)).toMatchObject({ gold: 20 });
-  expect(await stock(b.id)).toMatchObject({ gold: 140 });
+  // 40 paid, less the wages of the soldiers sent.
+  expect((await stock(b.id))?.gold).toBeGreaterThan(135);
   expect((await readAgreements(db, a.id, clashAt))[0]?.status).toBe('active');
+  // They stay until withdrawn, so the second promise is only missed if they leave.
+  await withdrawAid(db, b.id, aid.id, clashAt);
   const secondClash = nextClashAt(clashAt, { startsAt: at, speed: 1 });
   await events(secondClash);
   expect(await stock(a.id)).toMatchObject({ gold: 60 });
-  expect(await stock(b.id)).toMatchObject({ gold: 140 });
+  expect((await stock(b.id))?.gold).toBeLessThan(140);
   expect((await readAgreements(db, a.id, secondClash))[0]?.status).toBe('partial');
 });
 

@@ -5,6 +5,7 @@
 import type { MapArmyView, MapWarningView, SeasonMapView } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
+import { aidBrief } from './aidCard.ts';
 import { unitsLine } from './armyCard.ts';
 import { headCount, unitsOf } from './armyView.ts';
 import { dangerChip } from './buildUi.ts';
@@ -64,12 +65,16 @@ export function myArmiesSheet(opts: {
   );
   const stationedCount = forceRegions.reduce((n, r) => n + countTotal(r.garrison ?? {}), 0);
   const transitCount = movingArmies.reduce((n, a) => n + headCount(a), 0);
-  const totalTroops = stationedCount + transitCount;
+  const abroad = (map.aid ?? []).filter(
+    (aid) => aid.senderId === map.myKingdomId && aid.status !== 'requested',
+  );
+  const abroadCount = abroad.reduce((n, aid) => n + aid.count, 0);
+  const totalTroops = stationedCount + transitCount + abroadCount;
 
   blocks.push({
     k: 'text',
     size: 14,
-    text: `إجمالي قواتك: ${arDigits(totalTroops)} جندي · في الأقاليم: ${arDigits(stationedCount)} · في الطريق: ${arDigits(transitCount)}`,
+    text: `إجمالي قواتك: ${arDigits(totalTroops)} جندي · في الأقاليم: ${arDigits(stationedCount)} · في الطريق: ${arDigits(transitCount)}${abroadCount ? ` · عند الحلفاء: ${arDigits(abroadCount)}` : ''}`,
   });
 
   if (movingArmies.length > 0) {
@@ -86,13 +91,30 @@ export function myArmiesSheet(opts: {
     }
   }
 
+  if (abroad.length > 0) {
+    blocks.push({ k: 'heading', text: 'جنودك عند حلفاءك' });
+    for (const aid of abroad)
+      blocks.push({
+        k: 'row',
+        title: `${aid.regionName} (${arDigits(aid.count)} جندي)`,
+        subtitle: aidBrief(aid, map, now),
+        value: '‹',
+        h: 64,
+        onTap: () => opts.onFocusRegion(aid.targetRegionId, 'army'),
+      });
+  }
+
   if (forceRegions.length > 0) {
     blocks.push({ k: 'heading', text: `قوات الأقاليم (${arDigits(forceRegions.length)})` });
     for (const r of forceRegions) {
       const n = countTotal(r.garrison ?? {});
+      const guests =
+        (map.aid ?? []).find(
+          (aid) => aid.targetRegionId === r.id && aid.side === 'defence' && aid.status === 'defending',
+        )?.count ?? 0;
       blocks.push({
         k: 'row',
-        title: `${r.name ?? 'إقليم'} (${arDigits(n)} جندي)`,
+        title: `${r.name ?? 'إقليم'} (${arDigits(n)} ${guests ? `+ ${arDigits(guests)} حليف` : 'جندي'})`,
         subtitle: unitsLine(r.garrison ?? {}),
         value: '‹',
         h: 64,

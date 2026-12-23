@@ -113,11 +113,13 @@ function toReplayView(row: ReplayRow, userId: string | null): BattleReplayView {
   };
 }
 
-/** The replay for one of the two sides (attacker's owner or defender's owner); anyone else gets 404. */
+/** The replay for the two sides and the allies whose soldiers fought beside them; anyone else gets 404. */
 export async function getReplay(db: Queryable, userId: string, battleId: string): Promise<BattleReplayView> {
   const [row] = await db.query<ReplayRow>(
     `${REPLAY_SELECT}
-     where b.id = $1 and (ak.player_id = $2 or dk.player_id = $2)`,
+     where b.id = $1 and (ak.player_id = $2 or dk.player_id = $2 or exists (
+       select 1 from kingdoms ally where ally.player_id = $2
+         and b.effect->'allies' @> jsonb_build_array(jsonb_build_object('kingdomId', ally.id::text))))`,
     [battleId, userId],
   );
   if (!row) throw new ApiError(404, 'not_found');

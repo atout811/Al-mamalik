@@ -50,10 +50,22 @@ import {
   type AttackArmyCommand,
   type TerrainId,
   type UtcMillis,
+  isV6Unit,
+  type CombatV6Result,
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
-import { warnDefensiveAllies } from './aid.ts';
+import {
+  aidInBattle,
+  aidSquad,
+  attackAidByLeg,
+  battleAlly,
+  endMarchAid,
+  recallAidAfterOccupation,
+  settleAid,
+  warnDefensiveAllies,
+  type AidRow,
+} from './aid.ts';
 import { campaignForBattle, confirmCampaignMarch, withdrawCampaignMarch } from './campaigns.ts';
 import { newSeed, recordBattle } from './battles.ts';
 import { advanceLane, cancelBuildsForTarget, lockStock, recomputeEconomy, writeStock } from './build.ts';
@@ -950,6 +962,7 @@ async function ownWalkMs(tx: Queryable, a: ArmyLeg, clock: SeasonClock): Promise
 
 async function turnHome(tx: Queryable, a: ArmyLeg, now: UtcMillis): Promise<{ arrivesAt: number }> {
   const kingdomId = a.kingdom_id;
+  await endMarchAid(tx, a.leg_id, now);
   await withdrawCampaignMarch(tx, a.leg_id, kingdomId);
   {
     const clash = await seasonClashClock(tx, a.season_id);
@@ -1324,6 +1337,7 @@ export async function completeArrival(
   const units = await armyUnits(tx, a.id);
   if (Object.values(units).every((n) => !n)) {
     // Everyone deserted on the road (unpaid wages): nobody arrives, nothing is fought.
+    await endMarchAid(tx, a.leg_id, firesAt);
     await retireArmy(tx, a.id, firesAt);
     await resolveWarning(tx, tripRef(a), firesAt);
     await recomputeEconomy(tx, a.kingdom_id, firesAt);
@@ -1341,6 +1355,7 @@ export async function completeArrival(
 
   // The region became ours meanwhile: no fight, the army just stays there (respecting the V6 18-cap).
   if (region.owner_kingdom_id === a.kingdom_id) {
+    await endMarchAid(tx, a.leg_id, firesAt);
     if (await seasonIsCombatV6(tx, a.season_id)) {
       await settleArmyV6(tx, a, region.id, units, firesAt);
     } else {
@@ -1358,6 +1373,7 @@ export async function completeArrival(
   const partner = defenderId && (await findActivePact(tx, a.season_id, a.kingdom_id, defenderId, firesAt));
   const unwarned = defenderId && a.warned_kingdom_id !== defenderId;
   if (partner || unwarned) {
+    await endMarchAid(tx, a.leg_id, firesAt);
     await sendHomeFromTarget(tx, a, firesAt, {});
     await resolveWarning(tx, tripRef(a), firesAt);
     await recomputeEconomy(tx, a.kingdom_id, firesAt);
@@ -1422,6 +1438,11 @@ async function completeArrivalV6(
   const terrain = v6BattleTerrain(region.terrain);
   const defence = await resolveRegionDefenceV6(tx, region.id);
   const attack = await resolveArmyAttackV6(tx, a.id, a.kingdom_id, terrain);
+  // Allied soldiers come on top of each side's own squads (owner decision 2026-12-23).
+  const attackAid = attack.squads.length ? await aidInBattle(tx, 'attack', a.leg_id, firesAt) : null;
+  const defenceAid = defenderId ? await aidInBattle(tx, 'defence', region.id, firesAt) : null;
+  if (attackAid) attack.squads.push(await aidSquad(tx, attackAid));
+  if (defenceAid) defence.squads.push(await aidSquad(tx, defenceAid));
   const seed = newSeed();
   const withKit = await kingdomHasBattleKit(tx, a.kingdom_id);
   const fought =
@@ -1444,8 +1465,25 @@ async function completeArrivalV6(
       : null;
   if (fought && withKit) await clearSprungTrap(tx, region.id, fought.log);
   const won = fought ? fought.result.winner === 'attacker' : attack.squads.length > 0;
-  const attackerLeft = fought ? afterSimV6(units, fought.result.attacker) : units;
-  const defenderLeft = fought ? afterSimV6(garrison, fought.result.defender) : {};
+  const aidLeft = (row: AidRow | null, side: 'attacker' | 'defender') =>
+    row ? (fought ? (fought.allied?.[side] ?? 0) : row.count) : 0;
+  const attackAidLeft = aidLeft(attackAid, 'attacker');
+  const defenceAidLeft = aidLeft(defenceAid, 'defender');
+  // The dead of an allied squad are the ally's loss, not this side's.
+  const ownLosses = (side: CombatV6Result['attacker'], row: AidRow | null, left: number) => {
+    if (!row || !isV6Unit(row.unit)) return side;
+    const type = side.byType[row.unit];
+    return {
+      ...side,
+      byType: { ...side.byType, [row.unit]: { ...type, lost: type.lost - (row.count - left) } },
+    };
+  };
+  const attackerLeft = fought
+    ? afterSimV6(units, ownLosses(fought.result.attacker, attackAid, attackAidLeft))
+    : units;
+  const defenderLeft = fought
+    ? afterSimV6(garrison, ownLosses(fought.result.defender, defenceAid, defenceAidLeft))
+    : {};
   // Protected core: an occupy march that wins takes loot instead; the region and its reserve stay with the owner.
   const onCore = !!defenderId && (await isCoreRegion(tx, region.id));
   const core = a.goal === 'occupy' && onCore;
@@ -1457,6 +1495,7 @@ async function completeArrivalV6(
   // The defender's side of the region: survivors stay (defender win / raid), or leave with the reserve (occupation).
   await settleDefenders(tx, region.id, occupied ? {} : defenderLeft, firesAt);
   let loot: Record<string, number> = {};
+  let allyLoot: Record<string, number> = {};
   if (core) effect.core = true;
   // Core loot shield (GDD protected core): after a core loot the whole core is closed to loot for 4 h. An attack
   // arriving inside it still fights (no waiting, unlike the 1 h protection) but takes nothing.
@@ -1468,12 +1507,26 @@ async function completeArrivalV6(
     const stock = await lockStock(tx, defenderId);
     const alreadyCarried = STOCK_RESOURCES.reduce((total, r) => total + (a.cargo?.[r] ?? 0), 0);
     loot = {
-      ...lootPlan(stockAt(stock, firesAt), Math.max(0, carryCapacity(attackerLeft, true) - alreadyCarried)),
+      ...lootPlan(
+        stockAt(stock, firesAt),
+        Math.max(0, carryCapacity(attackerLeft, true) - alreadyCarried) +
+          (attackAid ? carryCapacity({ [attackAid.unit]: attackAidLeft }, true) : 0),
+      ),
     };
     if (Object.keys(loot).length) {
       await writeStock(tx, defenderId, spendStock(stock, loot, firesAt));
       effect.loot = loot;
       if (onCore) await startCoreLootShield(tx, defenderId, firesAt);
+      if (attackAidLeft) {
+        // Loot is split by the soldiers still standing on each side of the alliance.
+        const share = attackAidLeft / (attackAidLeft + armyTotal(attackerLeft));
+        allyLoot = Object.fromEntries(
+          Object.entries(loot)
+            .map(([r, n]) => [r, Math.floor(n * share)] as const)
+            .filter(([, n]) => n > 0),
+        );
+        loot = Object.fromEntries(Object.entries(loot).map(([r, n]) => [r, n - (allyLoot[r] ?? 0)]));
+      }
     }
   }
   if (won && a.goal === 'raid' && a.raid_action === 'burn' && a.raid_target) {
@@ -1492,6 +1545,11 @@ async function completeArrivalV6(
     }
   }
   await protectRegion(tx, region.id, firesAt);
+  const allies = [
+    ...(attackAid ? [await battleAlly(tx, attackAid, attackAidLeft)] : []),
+    ...(defenceAid ? [await battleAlly(tx, defenceAid, defenceAidLeft)] : []),
+  ];
+  if (allies.length) effect.allies = allies;
 
   const battleId = fought
     ? await recordBattle(tx, {
@@ -1520,6 +1578,18 @@ async function completeArrivalV6(
       at: firesAt,
       ranks,
     });
+  if (attackAid)
+    await settleAid(
+      tx,
+      attackAid,
+      { left: attackAidLeft, goHome: true, won, battleId, loot: allyLoot },
+      firesAt,
+    );
+  if (defenceAid)
+    await settleAid(tx, defenceAid, { left: defenceAidLeft, goHome: occupied, won: !won, battleId }, firesAt);
+  // Whoever was still on the road to this battle, or to a region just lost, turns back.
+  await endMarchAid(tx, a.leg_id, firesAt);
+  if (occupied) await recallAidAfterOccupation(tx, region.id, firesAt);
   await setArmyUnits(tx, a.id, attackerLeft);
   if (!armyTotal(attackerLeft)) {
     await retireArmy(tx, a.id, firesAt);
@@ -1561,7 +1631,7 @@ async function completeArrivalV6(
         opponentName: role === 'attacker' ? nameOf(defenderId) : nameOf(a.kingdom_id),
         won: mine,
         regionChange: occupied ? (role === 'attacker' ? 'gained' : 'lost') : null,
-        ...(effect.loot ? { loot: effect.loot } : {}),
+        ...(effect.loot ? { loot: role === 'attacker' ? loot : effect.loot } : {}),
         ...(effect.burned ? { burned: effect.burned } : {}),
         ...(effect.core ? { core: true } : {}),
         ...(effect.lootShielded ? { lootShielded: true } : {}),
@@ -1719,6 +1789,7 @@ export async function readArmies(
     [[...own]],
   );
   const towerLevel = new Map(towers.map((t) => [t.region_id, t.level]));
+  const allied = await attackAidByLeg(db, seasonId);
 
   const armies: MapArmyView[] = [];
   const warnings: MapWarningView[] = [];
@@ -1782,6 +1853,7 @@ export async function readArmies(
     armies.push(view);
     if (incoming) {
       const detailed = (towerLevel.get(a.target_region_id) ?? 0) >= MARCH_RULES.watchtowerDetailLevel;
+      const ally = a.leg_id ? allied.get(a.leg_id) : undefined;
       warnings.push({
         armyId: a.id,
         regionId: a.target_region_id,
@@ -1792,6 +1864,7 @@ export async function readArmies(
         approxSize: roundArmySize(total),
         ...(clash ? { dominantUnit: dominantArmyUnit(units) } : {}),
         units: detailed ? units : null,
+        ...(ally ? { ally } : {}),
       });
     }
   }

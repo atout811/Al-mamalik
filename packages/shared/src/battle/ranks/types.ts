@@ -27,6 +27,8 @@ export interface CombatRanksSquadInput {
   /** Divide on moving off and go round both sides. */
   readonly pincer?: true;
   readonly target?: RanksTarget;
+  /** An ally's squad: comes on top of the side's own eight. Last in its side's list, at most one a side. */
+  readonly allied?: true;
 }
 
 export interface CombatRanksTrapPlacement {
@@ -141,6 +143,7 @@ export interface CombatRanksLogSquad {
   readonly target?: RanksTarget;
   /** Came in from the side during the battle; `born.from` is then the squad itself. */
   readonly ambush?: true;
+  readonly allied?: true;
   /** Set on the half that left squad `from` during the battle. */
   readonly born?: { readonly tick: number; readonly from: number };
 }
@@ -198,6 +201,8 @@ export interface CombatRanksLog {
 export interface CombatRanksOutput {
   readonly result: CombatRanksResult;
   readonly log: CombatRanksLog;
+  /** Soldiers left in each side's allied squad. Missing when nobody brought one. */
+  readonly allied?: Readonly<Partial<Record<V6xSideId, number>>>;
 }
 
 /** Structural compatibility check: `CombatRanksResult` carries every field `afterSimV6` / `resultV6` needs. */

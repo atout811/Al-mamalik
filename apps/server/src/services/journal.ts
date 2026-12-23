@@ -39,7 +39,6 @@ import { ApiError } from '../errors.ts';
 import { ledgerTotals } from './scoreV6.ts';
 import { seasonIsCombatV6 } from './clock.ts';
 import { completeCampaigns } from './campaigns.ts';
-import { endClashAid } from './aid.ts';
 import { settleProtectionAtClash } from './agreements.ts';
 import { completeArrival } from './march.ts';
 import { seasonDecree } from './decree.ts';
@@ -346,7 +345,6 @@ export async function completeJournal(
           army.arrives_at.getTime(),
           guardRemaining,
         );
-      await endClashAid(tx, seasonId, firesAt);
       campaigns = await completeCampaigns(tx, seasonId, firesAt);
     }
     const windowFrom = clash ? previousClashAt(firesAt, clash) : firesAt - journalWindowMs(speed);

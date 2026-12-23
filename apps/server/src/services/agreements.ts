@@ -316,7 +316,7 @@ export async function settleProtectionAtClash(tx: Queryable, seasonId: string, a
     const [present] = await tx.query(
       `select 1 from allied_aid x join treaties t on t.id=x.treaty_id join regions r on r.id=x.target_region_id
        where x.season_id=$1 and x.sender_id=$2 and x.recipient_id=$3 and x.target_region_id=$4
-         and x.unit=$5 and x.count >= $6 and x.status='defending' and x.clash_at=$7 and x.arrives_at <= $7
+         and x.unit=$5 and x.count >= $6 and x.side='defence' and x.status='defending' and x.arrives_at <= $7
          and t.status='active' and t.ends_at > $7 and r.owner_kingdom_id=$3`,
       [seasonId, row.recipient_id, row.proposer_id, regionId, unit, count, iso(at)],
     );
