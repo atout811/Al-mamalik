@@ -36,7 +36,9 @@ import {
   roomTo,
   trainBlockerV6,
   upgradeBlocker,
+  upgradeGainText,
   upgradeRows,
+  upgradeTotalText,
   type UpgradeRow,
 } from './trainV6.ts';
 
@@ -157,6 +159,23 @@ describe('upgrade rows', () => {
     expect(upgradeBlocker(rows.find((r) => r.unit === 'swordsman') as UpgradeRow, null)).toBe(
       'وصل لأعلى مستوى',
     );
+  });
+});
+
+describe('upgrade wording', () => {
+  // Arabic-Indic digits are converted back so the expectations stay readable.
+  const plain = (s: string) =>
+    s.replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/\u066a/g, '%');
+  it('names the stats a level raises', () => {
+    expect(plain(upgradeGainText('archer'))).toBe('+5% صحة وضرب');
+    expect(plain(upgradeGainText('hakim'))).toBe('+5% صحة وعلاج');
+  });
+  it('shows the total now and after the upgrade', () => {
+    const at = (level: number, toLevel: number) =>
+      plain(upgradeTotalText({ unit: 'archer', level, toLevel }));
+    expect(at(1, 2)).toBe('دلوقتي من غير زيادة ← بعد التطوير +5%');
+    expect(at(2, 3)).toBe('دلوقتي +5% ← بعد التطوير +10%');
+    expect(at(4, 0)).toBe('الزيادة معاك: +15% صحة وضرب');
   });
 });
 

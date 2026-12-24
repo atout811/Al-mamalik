@@ -1,7 +1,8 @@
 /**
  * Combat V6 unit upgrade sheet (modal, opened from the capital card and from the training tab): seven rows, level
- * pips with the next step ghosted, next cost and time, "+9% تقريبًا", and the one upgrade that runs at a time with its
- * countdown (the other rows say why they wait). Kingdom-wide, so it is a sheet of its own and not a region tab.
+ * pips with the next step ghosted, next cost and time, what the level adds now and in total, and the one upgrade that
+ * runs at a time with its countdown (the other rows say why they wait). Kingdom-wide, so it is a sheet of its own and
+ * not a region tab.
  */
 import {
   V6_UNIT_NAMES,
@@ -22,7 +23,14 @@ import { countdown, shortOf, stockNow } from './economyView.ts';
 import { gameNow } from './gameClock.ts';
 import { seasonClock } from './seasonClock.ts';
 import { drawPips, frame, timeText } from './trainCardV6.ts';
-import { PCT, UPGRADE_EFFECT_PCT, upgradeBlocker, upgradeRows, type UpgradeRow } from './trainV6.ts';
+import {
+  upgradeBlocker,
+  upgradeGainText,
+  upgradeIntroText,
+  upgradeRows,
+  upgradeTotalText,
+  type UpgradeRow,
+} from './trainV6.ts';
 
 export interface UpgradeSheetOpts {
   economy: KingdomEconomyView;
@@ -37,7 +45,7 @@ export interface UpgradeSheetOpts {
   close: () => void;
 }
 
-const ROW_H = 108;
+const ROW_H = 132;
 const GAP = 8;
 
 function rows(o: UpgradeSheetOpts): Block {
@@ -67,6 +75,13 @@ function rows(o: UpgradeSheetOpts): Block {
         const infoW = tx - 124;
         const info = kitText(scene, tx, 68, '', { size: 12, bold: true, color: '#7a5208' }).setOrigin(1, 0.5);
         card.add(info);
+        const top = r.state === 'max';
+        const total = kitText(scene, top ? tx : w - 14, top ? 70 : 109, upgradeTotalText(r), {
+          size: 12,
+          bold: true,
+        }).setOrigin(1, 0.5);
+        if (total.width > w - 28) total.setScale((w - 28) / total.width);
+        card.add(total);
         if (r.state === 'max') {
           card.add(
             kitText(scene, tx, 46, `مستوى ${arDigits(r.level)}: أعلى مستوى ✓`, {
@@ -93,9 +108,11 @@ function rows(o: UpgradeSheetOpts): Block {
         } else {
           const short = shortOf(o.economy, r.cost, o.now);
           card.add(costLine(scene, tx, 46, r.cost, new Set(short.map((s) => s.id)), tx - 12));
-          setKitText(
-            info,
-            `+${arDigits(UPGRADE_EFFECT_PCT)}${PCT} تقريبًا - ${timeText(realMs(seasonClock(), r.baseMs))}`,
+          setKitText(info, upgradeGainText(r.unit));
+          card.add(
+            kitText(scene, tx, 88, `المدة: ${timeText(realMs(seasonClock(), r.baseMs))}`, {
+              size: 12,
+            }).setOrigin(1, 0.5),
           );
           if (info.width > infoW) info.setScale(infoW / info.width);
         }
@@ -137,6 +154,7 @@ export function upgradeSheetV6(o: UpgradeSheetOpts): PanelModel {
         tone: 'muted',
         size: 13,
       },
+      { k: 'text', text: upgradeIntroText(), tone: 'muted', size: 13 },
       rows(o),
     ],
   };

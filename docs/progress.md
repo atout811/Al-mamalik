@@ -6,6 +6,14 @@
 
 ### Checkout and state
 
+- **2026-12-24 · Clearer soldier upgrade sheet (Claude).** Branch `feat/upgrade-wording` (worktree `../Al-Mamalik-upgrade`) from
+  955bdcf, merged into `codex/deploy-playtest` on the owner's word ("ادمج وارفع"). Players asked what "+5%" means.
+  Wording only, no number changed: each row names the stats
+  (health and damage, health and healing for Balsam), the total now and after the upgrade, and the time; the intro says speed and
+  reach do not change. The percent is read from `BATTLE_SIM_RANKS.levels.hpDmgPerLevel`. Files: `season/upgradeCardV6.ts`,
+  `season/trainV6.ts`, patch note `2026-12-24-upgrade-wording`. Checked: client tests, tsc, eslint, and the sheet at 360x780 in the
+  development page (`?trainv6=1&sheet=upgrades`, launch entry `upgrade-trial`) in every row state. Not checked on a real phone.
+
 - **2026-12-24 · Taken land says when it settles (Claude, player question passed on by the owner).** Branch `fix/settle-time`, worktree
   `../Al-Mamalik-settle`, from 955bdcf. Client only; merged into `codex/deploy-playtest` on the owner's word ("ادمج ونزّله"). Patch note `2026-12-24-settle-time`. No rule changed.
   - **Built:** the map chip over own settling land reads "هيستقر بعد ٣ س و٢٠ د" (was "بيستقر · نص الإنتاج"), and the land tab of the region

@@ -4,6 +4,7 @@
  * button can say why it is off before the tap.
  */
 import {
+  BATTLE_SIM_RANKS,
   FORMATION_V6,
   TRAIN_QUEUE_WAITING,
   V6_LEVELS,
@@ -174,7 +175,26 @@ export function upgradeBlocker(row: UpgradeRow, runningName: string | null): str
   }
 }
 
-/** Each level adds +5% to the type's stats (owner decision 2026-12-21). */
-export const UPGRADE_EFFECT_PCT = 5;
+/** What each level adds, read from the battle config so the sheet can never promise another number. */
+export const UPGRADE_EFFECT_PCT = Math.round(BATTLE_SIM_RANKS.levels.hpDmgPerLevel * 100);
 /** The Arabic percent sign (kept out of the source text: digits.test forbids it). */
 export const PCT = String.fromCharCode(0x066a);
+
+const plusPct = (levelsUp: number): string => `+${arDigits(levelsUp * UPGRADE_EFFECT_PCT)}${PCT}`;
+
+/** The stats a level raises: health and damage, or healing for the healer. Speed and reach never change. */
+const upgradeStats = (unit: V6Unit): string => (unit === 'hakim' ? 'صحة وعلاج' : 'صحة وضرب');
+
+/** What the next level adds. */
+export const upgradeGainText = (unit: V6Unit): string => `${plusPct(1)} ${upgradeStats(unit)}`;
+
+/** The whole gain over level 1: now and after the next level, or only now at the top level. */
+export function upgradeTotalText(row: Pick<UpgradeRow, 'unit' | 'level' | 'toLevel'>): string {
+  const now = row.level - V6_LEVELS.min;
+  if (!row.toLevel) return `الزيادة معاك: ${plusPct(now)} ${upgradeStats(row.unit)}`;
+  const after = `بعد التطوير ${plusPct(row.toLevel - V6_LEVELS.min)}`;
+  return now > 0 ? `دلوقتي ${plusPct(now)} ← ${after}` : `دلوقتي من غير زيادة ← ${after}`;
+}
+
+export const upgradeIntroText = (): string =>
+  `كل مستوى بيزوّد صحة الجندي وضربه ${arDigits(UPGRADE_EFFECT_PCT)}${PCT}، وبلسم صحته وعلاجه. السرعة والمدى مش بيتغيروا.`;
