@@ -97,11 +97,15 @@ function resample(pts: readonly Pt[], step: number): Pt[] {
   return out;
 }
 
+/** Lands painted in one piece of `groundPieces`. */
+const LANDS_A_PIECE = 3;
+
 /**
  * Paint the land into one texture and return it as an image at depth 1, or null when the tilesets did not
- * load (the scene then keeps its flat drawn island).
+ * load (the scene then keeps its flat drawn island). It comes in pieces: take one per frame and nothing on the
+ * screen stops; the last one gives the image.
  */
-export function paintGround(
+export function* groundPieces(
   scene: Phaser.Scene,
   geo: SeasonGeometry,
   regions: readonly MapViewRegion[],
@@ -109,7 +113,7 @@ export function paintGround(
   mountains: readonly Mountain[] = [],
   walls: readonly (readonly [string, string])[] = [],
   roads: readonly (readonly [string, string])[] = [],
-): Phaser.GameObjects.Image | null {
+): Generator<undefined, Phaser.GameObjects.Image | null, undefined> {
   if (!scene.textures.exists(tilesetTexture(1))) return null;
   const res = Math.min(1, MAX_TEXTURE / geo.size);
   const px = Math.ceil(geo.size * res);
@@ -240,7 +244,7 @@ export function paintGround(
   ctx.save();
   landPath(BUMP_R);
   ctx.clip('nonzero');
-  regions.forEach((r, i) => {
+  const paintRegion = (r: MapViewRegion, i: number) => {
     const terrain = r.terrain as string | null;
     const set = terrain ? TERRAIN_SET[terrain] : undefined;
     const cell = geo.cells[i];
@@ -294,7 +298,12 @@ export function paintGround(
     if (r.isCapital && terrain !== 'great_citadel') {
       paintCapitalCourtyard(ctx, centre, radius);
     }
-  });
+  };
+  for (const [i, r] of regions.entries()) {
+    if (i % LANDS_A_PIECE === 0) yield;
+    paintRegion(r, i);
+  }
+  yield;
   // Soft sunlit coastal rim along the island's edge for depth.
   ctx.strokeStyle = 'rgba(232, 218, 168, 0.26)';
   ctx.lineWidth = 6;
@@ -303,8 +312,10 @@ export function paintGround(
   ctx.stroke();
   // After the rim, so a river's mouth opens cleanly into the sea.
   paintRivers(ctx, geo, rivers);
+  yield;
   if (geo.kingdoms) {
     paintWoods(ctx, planWoods(geo, regions, roads));
+    yield;
     const ridges = planRidges(geo, regions, walls);
     paintPeaks(
       ctx,
@@ -313,6 +324,7 @@ export function paintGround(
   } else paintMountains(ctx, geo, mountains);
   ctx.restore();
   if (geo.bridges) paintBridges(ctx, geo.bridges);
+  yield;
 
   const key = `season:ground:${geo.size}`;
   if (scene.textures.exists(key)) scene.textures.remove(key);
@@ -513,6 +525,7 @@ export class SeaLife {
   private rippleCtrl: WaterRippleController | null = null;
   private frame = -1;
   private motionOn = true;
+  private rippleOn = true;
   private paused = false;
 
   constructor(
@@ -602,6 +615,12 @@ export class SeaLife {
     this.applyMotion();
   }
 
+  /** The ripple redraws the whole screen; it can rest while something else needs the phone. */
+  setRipple(on: boolean) {
+    this.rippleOn = on;
+    this.applyMotion();
+  }
+
   /** Pause or resume ambient sea animations without resetting frames when idle-settling. */
   setAmbientPaused(paused: boolean) {
     if (this.paused === paused) return;
@@ -613,7 +632,7 @@ export class SeaLife {
     const active = this.motionOn && !this.paused;
     if (this.rippleCtrl) {
       this.rippleCtrl.reduced = !this.motionOn;
-      this.rippleCtrl.active = active;
+      this.rippleCtrl.active = active && this.rippleOn;
     }
     for (const r of this.rocks) {
       if (!this.motionOn) {

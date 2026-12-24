@@ -46,6 +46,24 @@ export function reach(edge: readonly Pt[], from: Pt, k: number): number[] {
   });
 }
 
+/** Stretches of neighbouring border points that `met` says yes to, each with the point after it; whole: all of them. */
+export function stretches(met: readonly boolean[]): { from: number; count: number; whole: boolean }[] {
+  const n = met.length;
+  const gap = met.indexOf(false);
+  if (gap < 0) return n ? [{ from: 0, count: n, whole: true }] : [];
+  const out: { from: number; count: number; whole: boolean }[] = [];
+  // Start after a gap, so no stretch is cut in two where the list begins.
+  for (let i = 1; i <= n; i++) {
+    if (!met[(gap + i) % n]) continue;
+    const from = (gap + i) % n;
+    let count = 0;
+    while (met[(from + count) % n]) count++;
+    out.push({ from, count: count + 1, whole: false });
+    i += count;
+  }
+  return out;
+}
+
 export interface LandTakenOptions {
   readonly cell: readonly Pt[];
   readonly centre: Pt;
@@ -59,6 +77,10 @@ export interface LandTakenOptions {
   readonly width: number;
   readonly world: (o: Phaser.GameObjects.GameObject) => void;
   readonly hud: (o: Phaser.GameObjects.GameObject) => void;
+  /** The map under the scene is fully drawn. */
+  readonly ready: () => boolean;
+  /** Everything is ready and the scene starts moving: send the camera there. */
+  readonly begin: () => void;
   /** Draw the real new map under the colour. */
   readonly settle: () => void;
   readonly done: () => void;
@@ -74,20 +96,24 @@ const MEN: readonly Pt[] = [
 ];
 
 export class LandTaken {
+  /** The scene is moving; before that its pictures are being made while the map stands still. */
+  started = false;
   private readonly spread: Phaser.GameObjects.Graphics;
-  private readonly oldFlag: Phaser.GameObjects.Sprite | null = null;
-  private readonly flag: Phaser.GameObjects.Sprite;
   private readonly shadow: Phaser.GameObjects.Ellipse;
+  private oldFlag: Phaser.GameObjects.Sprite | null = null;
+  private flag!: Phaser.GameObjects.Sprite;
   private readonly men: Phaser.GameObjects.Sprite[] = [];
-  private readonly ribbon: Phaser.GameObjects.Container;
+  private ribbon!: Phaser.GameObjects.Container;
   private readonly edge: readonly Pt[];
   private readonly spot: Pt;
   private readonly path: Phaser.Curves.Path;
   private dusted = false;
   private settled = false;
   private walking = false;
-  private readonly clock: Phaser.Tweens.Tween;
+  private clock: Phaser.Tweens.Tween | null = null;
   private readonly heard = new Set<SfxName>();
+  /** Slow pictures to make before anything moves, one per frame. */
+  private readonly making: (() => void)[];
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -98,46 +124,80 @@ export class LandTaken {
     this.edge = denseEdge(o.cell);
     this.spread = scene.add.graphics().setDepth(9.6);
     o.world(this.spread);
-    this.shadow = scene.add.ellipse(this.spot[0] + 2, this.spot[1], 16, 5, 0x1e150e, 0.32).setDepth(10 + cy);
+    this.shadow = scene.add
+      .ellipse(this.spot[0] + 2, this.spot[1], 16, 5, 0x1e150e, 0.32)
+      .setDepth(10 + cy)
+      .setVisible(false);
     o.world(this.shadow);
-    const flag = (color: number) => {
-      const key = wavingFlagKey(scene, color);
-      const f = scene.add
-        .sprite(this.spot[0], this.spot[1], key, 0)
-        .setOrigin(0.24, 0.94)
-        .setScale(0.62)
-        .setDepth(14 + this.spot[1]);
-      f.play(key);
-      o.world(f);
-      return f;
-    };
-    if (o.from !== null) this.oldFlag = flag(o.from);
-    this.flag = flag(o.to).setVisible(false);
-
     const [first, ...rest] = o.road.length > 1 ? o.road : [[cx - 90, cy + 40] as Pt, [cx, cy] as Pt];
     this.path = new Phaser.Curves.Path((first as Pt)[0], (first as Pt)[1]);
     for (const p of rest) this.path.lineTo(p[0], p[1]);
-    const texture = mapSoldierTexture(scene, o.unit, o.to);
-    if (texture)
-      for (let i = 0; i < MEN.length; i++) {
-        const s = scene.add.sprite(0, 0, texture, 0).setOrigin(0.5, SOLDIER_FEET).setScale(0.5).setAlpha(0);
-        o.world(s);
-        this.men.push(s);
-      }
 
+    this.making = [
+      () => this.makeMen(),
+      () => {
+        if (o.from !== null) this.oldFlag = this.makeFlag(o.from);
+      },
+      () => {
+        this.flag = this.makeFlag(o.to).setVisible(false);
+      },
+      () => this.makeRibbon(),
+      () => this.start(),
+    ];
+    scene.events.on('update', this.makeNext, this);
+  }
+
+  private makeNext() {
+    if (!this.o.ready()) return;
+    this.making.shift()?.();
+    if (!this.making.length) this.scene.events.off('update', this.makeNext, this);
+  }
+
+  private makeFlag(color: number) {
+    const key = wavingFlagKey(this.scene, color);
+    const f = this.scene.add
+      .sprite(this.spot[0], this.spot[1], key, 0)
+      .setOrigin(0.24, 0.94)
+      .setScale(0.62)
+      .setDepth(14 + this.spot[1]);
+    f.play(key);
+    this.o.world(f);
+    return f;
+  }
+
+  private makeMen() {
+    const texture = mapSoldierTexture(this.scene, this.o.unit, this.o.to);
+    if (!texture) return;
+    for (let i = 0; i < MEN.length; i++) {
+      const s = this.scene.add
+        .sprite(0, 0, texture, 0)
+        .setOrigin(0.5, SOLDIER_FEET)
+        .setScale(0.5)
+        .setAlpha(0);
+      this.o.world(s);
+      this.men.push(s);
+    }
+  }
+
+  private makeRibbon() {
+    const { width, title, good } = this.o;
     this.ribbon = kitBanner(
-      scene,
-      o.width / 2,
+      this.scene,
+      width / 2,
       -70,
-      Math.min(o.width - 16, 350),
-      o.title,
-      o.good ? 'blue' : 'red',
+      Math.min(width - 16, 350),
+      title,
+      good ? 'blue' : 'red',
       26,
     );
     this.ribbon.setDepth(9000);
-    o.hud(this.ribbon);
+    this.o.hud(this.ribbon);
+  }
 
-    this.clock = scene.tweens.addCounter({
+  private start() {
+    this.started = true;
+    this.o.begin();
+    this.clock = this.scene.tweens.addCounter({
       from: 0,
       to: TAKEN.end,
       duration: TAKEN.end,
@@ -145,14 +205,15 @@ export class LandTaken {
       onComplete: () => {
         this.draw(TAKEN.end);
         this.destroy();
-        o.done();
+        this.o.done();
       },
     });
   }
 
   /** Take everything off the screen now; neither `settle` nor `done` is called any more. */
   stop() {
-    this.clock.remove();
+    this.scene.events.off('update', this.makeNext, this);
+    this.clock?.remove();
     this.destroy();
   }
 
@@ -250,6 +311,14 @@ export class LandTaken {
     const fade = 1 - Phaser.Math.Clamp((t - TAKEN.settle) / 700, 0, 1);
     if (fade <= 0) return;
     const colour = playerColor(this.o.to);
+    if (raw >= 1) {
+      // The border itself has few corners: one closed line while it fades.
+      const all = this.o.cell.map((p) => new Phaser.Math.Vector2(p[0], p[1]));
+      g.fillStyle(colour, 0.36 * fade).fillPoints(all, true);
+      g.lineStyle(9, shade(colour, -0.5), fade).strokePoints(all, true, true);
+      g.lineStyle(5.5, colour, fade).strokePoints(all, true, true);
+      return;
+    }
     const far = reach(this.edge, this.spot, k);
     const pts = this.edge.map(
       (p, i) =>
@@ -260,30 +329,26 @@ export class LandTaken {
     );
     g.fillStyle(colour, 0.36 * fade).fillPoints(pts, true);
     // The running front is bright; where it has met the border it becomes the border's cloth.
-    const n = pts.length;
-    for (let i = 0; i < n; i++) {
-      const a = pts[i] as Phaser.Math.Vector2;
-      const b = pts[(i + 1) % n] as Phaser.Math.Vector2;
-      if ((far[i] as number) >= 1) continue;
-      g.lineStyle(5, shade(colour, 0.55), 0.85 * fade).lineBetween(a.x, a.y, b.x, b.y);
-    }
-    if (raw >= 1) {
-      // One closed line while it fades: separate pieces would show as beads where they overlap.
-      g.lineStyle(9, shade(colour, -0.5), fade).strokePoints(pts, true, true);
-      g.lineStyle(5.5, colour, fade).strokePoints(pts, true, true);
-      return;
-    }
-    for (const [w, c] of [
-      [9, shade(colour, -0.5)],
-      [5.5, colour],
-    ] as const)
-      for (let i = 0; i < n; i++) {
-        if ((far[i] as number) < 1) continue;
-        const a = this.edge[i] as Pt;
-        const b = this.edge[(i + 1) % n] as Pt;
-        g.lineStyle(w, c, fade).lineBetween(a[0], a[1], b[0], b[1]);
-        g.fillStyle(c, fade).fillCircle(a[0], a[1], w / 2);
+    // Joined lines, not a piece per point: hundreds of pieces a frame were too much for a phone.
+    const met = far.map((f) => f >= 1);
+    const line = (width: number, tint: number, alpha: number, which: readonly boolean[]) => {
+      g.lineStyle(width, tint, alpha);
+      for (const { from, count, whole } of stretches(which)) {
+        const run = Array.from(
+          { length: count },
+          (_, i) => pts[(from + i) % pts.length] as Phaser.Math.Vector2,
+        );
+        g.strokePoints(run, whole, whole);
       }
+    };
+    line(
+      5,
+      shade(colour, 0.55),
+      0.85,
+      met.map((m) => !m),
+    );
+    line(9, shade(colour, -0.5), 1, met);
+    line(5.5, colour, 1, met);
   }
 
   private destroy() {

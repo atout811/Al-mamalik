@@ -5,7 +5,7 @@ vi.mock('../screens/roomArt.ts', () => ({ wavingFlagKey: vi.fn() }));
 vi.mock('../ui/kit/index.ts', () => ({ kitBanner: vi.fn(), playerColor: vi.fn(), shade: vi.fn() }));
 vi.mock('./mapSoldiers.ts', () => ({}));
 import type { Pt } from './mapGeometry.ts';
-import { denseEdge, reach, TAKEN } from './landTaken.ts';
+import { denseEdge, reach, stretches, TAKEN } from './landTaken.ts';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -38,5 +38,19 @@ describe('the colour running over a land', () => {
   it('draws the real map only once the colour has reached the border', () => {
     expect(TAKEN.settle).toBeGreaterThanOrEqual(TAKEN.spreadTo);
     expect(TAKEN.end).toBeGreaterThan(TAKEN.settle);
+  });
+});
+
+describe('stretches', () => {
+  it('joins neighbours, also across the end of the list, and adds the next point', () => {
+    expect(stretches([true, false, false, true, true])).toEqual([{ from: 3, count: 4, whole: false }]);
+    expect(stretches([true, false, true, false])).toEqual([
+      { from: 2, count: 2, whole: false },
+      { from: 0, count: 2, whole: false },
+    ]);
+  });
+  it('knows a border met everywhere and one met nowhere', () => {
+    expect(stretches([true, true, true])).toEqual([{ from: 0, count: 3, whole: true }]);
+    expect(stretches([false, false])).toEqual([]);
   });
 });

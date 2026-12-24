@@ -6,6 +6,19 @@
 
 ### Checkout and state
 
+- **2026-12-24 · Lighter land-taken scene (Claude), merged into `codex/deploy-playtest` on the owner's word ("ادمج").** Branch
+  `perf/land-and-ending` (worktree `../Al-Mamalik-moments`) from 7c118ca. The owner said the scene is heavy on phones. Look and timing are meant to be unchanged.
+  - **Changed (client only):** a map redraw round the scene runs in pieces, one per frame (`applyMap(..., spread)`, `groundPieces`);
+    the scene's own pictures are made before anything moves (`LandTaken.making`); names, kingdom chips and site badges that did not change
+    are kept; the colour's edge is joined lines; star chips and level discs are one picture each; during the scene things well outside the
+    screen are not drawn and the water ripple rests. No patch note: the owner asked to leave it out.
+  - **Measured** (390x844, 4x slower processor, desktop graphics, other programs running, so times vary): draw calls per frame 83-85 -> 30-31;
+    longest stop inside the scene 169-576 ms -> 96-182 ms; longest stop before it 182-941 ms -> 162-395 ms. When the new land lifts fog the
+    scene now starts about 2 s later, while the map stays alive. The battle ending already ran at 55-60 fps in the same test: not touched.
+  - **Checked:** old and new films side by side, win and loss; tap to skip, open sheet, reduced motion, five lands in a row; one real march won with the game open; 1,282 client tests,
+    typecheck, lint, client build.
+  - **Open:** no real phone was measured.
+
 - **2026-12-24 · Scrolling the Diwan no longer opens a kingdom (Claude, owner's report).** Branch `fix/diwan-scroll-tap`, worktree
   `../Al-Mamalik-diwantap`, from 7c118ca. Merged into `codex/deploy-playtest` on the owner's word. Client only, no rule changed.
   - **Cause:** the Diwan row's own touch zone never asked the panel whether the finger had scrolled (`scrolled()`). The report card

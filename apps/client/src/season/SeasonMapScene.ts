@@ -54,7 +54,7 @@ import { AtlasScene } from '../ui/AtlasScene.ts';
 import { emblemIconKey } from '../ui/emblemArt.ts';
 import { markDirty } from '../ui/gameLife.ts';
 import { guideHand, tapHand } from '../ui/kit/guideSpot.ts';
-import { gemKey, kitText, playerColor, prepareKit, shade, WORLD } from '../ui/kit/index.ts';
+import { gemKey, kitText, paintedTexture, playerColor, prepareKit, shade, WORLD } from '../ui/kit/index.ts';
 import { registerPaletteSwapFilter } from '../ui/shaders/paletteSwapFilter.ts';
 import { registerWaveFilters, WindSwayController } from '../ui/shaders/waveShaders.ts';
 import {
@@ -74,7 +74,7 @@ import { LandTaken } from './landTaken.ts';
 import { heldBack, landChanges, MOST_SHOWN, ownersOf, type LandChange, type Owners } from './landChanges.ts';
 import { colorTexture, factionsFor } from './factionArt.ts';
 import { MapAtmosphere, resolveMapMood, type TorchAnchor } from './mapAtmosphere.ts';
-import { GROUND_TILESETS, loadArabianBiomes, paintGround, SeaLife, WATER_ROCKS } from './mapGround.ts';
+import { GROUND_TILESETS, loadArabianBiomes, groundPieces, SeaLife, WATER_ROCKS } from './mapGround.ts';
 import { addCrossings, planRivers, RiverFlow, waterDistance, type River } from './mapRivers.ts';
 import { planMountains } from './mapMountains.ts';
 import { MapBake } from './mapBake.ts';
@@ -162,6 +162,8 @@ const TERRAIN_TINT: Record<string, { color: number; alpha: number }> = {
 const ROAD = { width: 5, colour: 0xd9c08a, edge: 0x8a5a3a, gap: 30 };
 const SITE_BOX = 26;
 const STAR = 12;
+/** World px round the screen that are still drawn while a land changes hands: walkers and tall trees reach in. */
+const AROUND = 120;
 /** Centre-to-centre distance between neighbouring site markers, so each ★ group reads as its own. */
 const SITE_STEP = 52;
 /** Centre-to-centre distance between neighbouring slot spots, widened cleanly in Spotlight mode. */
@@ -314,11 +316,14 @@ type Label = {
   dy: number;
   /** A plain region name: fades and scales with zoom. Other labels (status chips) keep full size. */
   name?: boolean;
+  /** Everything a name shows, so an unchanged one is kept. */
+  key?: string;
 };
 
 /** A star badge or level disc, shown only at the closest zoom or on the picked region. */
 type DetailBadge = { obj: Phaser.GameObjects.GameObject; region: number };
 type FarChip = {
+  key: string;
   kingdom: string;
   region: number;
   flag: Phaser.GameObjects.Sprite;
@@ -329,10 +334,15 @@ type FarChip = {
   compactW: number;
 };
 
+/** One piece of a map redraw; true: it has more to do and wants the next frame too. */
+type Step = () => unknown;
+
 export class SeasonMapScene extends AtlasScene {
   /** The newest map from the server, while some of its lands still wait to be shown changing hands. */
   private latest: { map: SeasonMapView; fetchedAt: number } | null = null;
   private taking: LandTaken | null = null;
+  /** Pieces of a map redraw still to be drawn, one per frame. */
+  private steps: Step[] = [];
   /** Lands shown one after the other so far. */
   private shown = 0;
   /** Nothing covers the map, so a land changing hands would be seen. */
@@ -348,7 +358,7 @@ export class SeasonMapScene extends AtlasScene {
   private ui!: Phaser.Cameras.Scene2D.Camera;
   private closeObjects: Phaser.GameObjects.GameObject[] = [];
   private nameplates: Label[] = [];
-  private midKingdomLabels: { region: number; obj: Phaser.GameObjects.Container }[] = [];
+  private midKingdomLabels: { key: string; region: number; obj: Phaser.GameObjects.Container }[] = [];
   private details: DetailBadge[] = [];
   private farChips: FarChip[] = [];
   private landmarks = new Map<number, Phaser.GameObjects.Image>();
@@ -699,8 +709,19 @@ export class SeasonMapScene extends AtlasScene {
    */
   setEconomy(map: SeasonMapView) {
     this.takeEconomy(map);
-    if (this.world) this.drawBuilders();
+    if (this.world) {
+      // The same levels and works over the same sites: what stands there is already right.
+      if (this.buildersSig === this.buildersSignature()) this.build?.redraw();
+      else this.drawBuilders();
+    }
     this.noteActivity();
+  }
+
+  private buildersSig = '';
+
+  private buildersSignature(): string {
+    const built = [...this.levels].filter(([, level]) => level > 0);
+    return JSON.stringify([built, this.queue, this.myColor(), this.siteImg.size, this.drawnRegions.size]);
   }
 
   private takeEconomy(map: SeasonMapView) {
@@ -945,6 +966,7 @@ export class SeasonMapScene extends AtlasScene {
   }
 
   private drawBuilders() {
+    this.buildersSig = this.buildersSignature();
     for (const o of this.builders) {
       this.tweens.killTweensOf(o);
       this.closeObjects = this.closeObjects.filter((x) => x !== o);
@@ -1091,10 +1113,12 @@ export class SeasonMapScene extends AtlasScene {
     if (!latest || !this.world) return false;
     this.taking?.stop();
     this.taking = null;
+    this.showAround();
     this.onShowing?.(false);
     this.shown = 0;
     this.latest = null;
     if (this.view_ !== latest.map) this.applyMap(latest.map, latest.fetchedAt);
+    else this.finishSteps();
     this.onOwners?.(ownersOf(latest.map));
     return true;
   }
@@ -1119,7 +1143,8 @@ export class SeasonMapScene extends AtlasScene {
     }
     this.shown += 1;
     // Everything but the owners is drawn as it is now, or the real army would stand among the marching men.
-    this.applyMap(heldBack(latest.map, changes), latest.fetchedAt);
+    // The scene waits for the last piece (`ready`).
+    this.applyMap(heldBack(latest.map, changes), latest.fetchedAt, true);
     this.showTaken(change, latest.map);
   }
 
@@ -1141,7 +1166,6 @@ export class SeasonMapScene extends AtlasScene {
     const good = to === map.myKingdomId;
     this.closeRing();
     this.clearSelection();
-    this.focus(centre[0], centre[1] - 8, Math.max(this.zoom, 1.45));
     this.taking = new LandTaken(this, {
       cell,
       centre,
@@ -1154,14 +1178,16 @@ export class SeasonMapScene extends AtlasScene {
       width: this.view.width,
       world: (o) => this.world.add(o),
       hud: (o) => this.hud.add(o),
+      ready: () => !this.steps.length,
+      begin: () => this.focus(centre[0], centre[1] - 8, Math.max(this.zoom, 1.45)),
       settle: () => {
         const latest = this.latest;
         if (!latest) return;
         const waiting = landChanges(ownersOf(this.view_), latest.map).filter((c) => c.index !== index);
-        this.applyMap(heldBack(latest.map, waiting), latest.fetchedAt);
-        this.popLandmark(index);
+        this.applyMap(heldBack(latest.map, waiting), latest.fetchedAt, true, () => this.popLandmark(index));
       },
       done: () => {
+        this.showAround();
         this.taking = null;
         this.nextTaken();
       },
@@ -1170,7 +1196,44 @@ export class SeasonMapScene extends AtlasScene {
     this.noteActivity();
   }
 
-  private applyMap(map: SeasonMapView, fetchedAt: number) {
+  /** When what stands outside the screen was last left out of the drawing (a land changes hands); null: nothing is. */
+  private aroundAt: number | null = null;
+
+  /** The camera rests during the scene, so what stands well outside the screen need not be drawn. */
+  private hideAround() {
+    const { id, worldView: v } = this.cameras.main;
+    for (const obj of this.world.list) {
+      const { x, y, displayWidth = 0 } = obj as unknown as { x?: number; y?: number; displayWidth?: number };
+      // The ground, the sea and the cloud shadows are too big to judge by their middle.
+      if (
+        x === undefined ||
+        y === undefined ||
+        displayWidth > AROUND ||
+        obj instanceof Phaser.GameObjects.Graphics
+      )
+        continue;
+      if (x > v.x - AROUND && x < v.right + AROUND && y > v.y - AROUND && y < v.bottom + AROUND)
+        obj.cameraFilter &= ~id;
+      else obj.cameraFilter |= id;
+    }
+    this.sea?.setRipple(false);
+  }
+
+  private showAround() {
+    if (this.aroundAt === null) return;
+    this.aroundAt = null;
+    const { id } = this.cameras.main;
+    for (const obj of this.world.list) obj.cameraFilter &= ~id;
+    this.sea?.setRipple(true);
+  }
+
+  /**
+   * Draw the map as `map` says. With `spread` the work is cut into pieces, one per frame, so something moving on
+   * the screen never stops for it; `after` runs with the last piece.
+   */
+  private applyMap(map: SeasonMapView, fetchedAt: number, spread = false, after?: () => void) {
+    this.finishSteps();
+    const steps: Step[] = [];
     const prev = this.view_;
     this.view_ = map;
     this.fetchedAt = fetchedAt;
@@ -1187,45 +1250,58 @@ export class SeasonMapScene extends AtlasScene {
     const changedOwners = sig !== this.ownerSig;
     if (changedOwners) {
       this.ownerSig = sig;
-      if (this.hasNewLand()) {
-        this.paintLand();
-        this.drawRegionsArt();
-      }
-      this.drawTerritories();
-      this.drawRoads();
-      this.drawBuildings();
-      this.drawClouds();
+      if (this.hasNewLand()) steps.push(this.landStep(), () => this.drawRegionsArt());
+      steps.push(
+        () => this.drawTerritories(),
+        () => this.drawRoads(),
+        () => {
+          this.drawBuildings();
+          this.drawClouds();
+        },
+      );
     }
     if (changedOwners || politics !== this.politicsSig) {
       this.politicsSig = politics;
-      for (const p of this.nameplates) p.obj.destroy();
-      this.nameplates = [];
-      this.makeNameplates();
-      for (const m of this.midKingdomLabels) m.obj.destroy();
-      this.midKingdomLabels = [];
-      this.makeMidKingdomLabels();
-      for (const f of this.farChips) {
-        f.full.destroy();
-        f.compact.destroy();
-        f.flag.destroy();
-        f.ring?.destroy();
-      }
-      this.farChips = [];
-      this.makeFarChips();
-      this.lastLayout = '';
-      this.tier = null;
-      this.zoomed();
+      steps.push(() => {
+        this.makeNameplates();
+        this.makeMidKingdomLabels();
+        this.makeFarChips();
+        this.lastLayout = '';
+        this.tier = null;
+        this.zoomed();
+      });
     }
-    this.drawMarks();
-    this.trackMoves(prev, map, fetchedAt);
-    this.armies?.set(map.armies, map.warnings, fetchedAt, map);
-    this.armies?.update(gameNow());
-    this.armyUi?.set();
-    this.drawTargets();
-    this.drawWarningFocus();
-    this.farDramaKey = null;
-    this.drawFarDrama();
-    this.noteActivity();
+    steps.push(() => {
+      this.drawMarks();
+      this.trackMoves(prev, map, fetchedAt);
+      this.armies?.set(map.armies, map.warnings, fetchedAt, map);
+      this.armies?.update(gameNow());
+      this.armyUi?.set();
+      this.drawTargets();
+      this.drawWarningFocus();
+      this.farDramaKey = null;
+      this.drawFarDrama();
+      this.noteActivity();
+      after?.();
+    });
+    this.steps = steps;
+    if (!spread) this.finishSteps();
+  }
+
+  /** The ground as one step that takes as many frames as it has pieces. */
+  private landStep(): Step {
+    let pieces: Generator<undefined, void, undefined> | null = null;
+    return () => !(pieces ??= this.landPieces()).next().done;
+  }
+
+  private nextStep() {
+    const step = this.steps[0];
+    if (step && step() !== true) this.steps.shift();
+  }
+
+  /** Draw at once whatever a spread-out redraw still has waiting. */
+  private finishSteps() {
+    while (this.steps.length) this.nextStep();
   }
 
   private ownersSig() {
@@ -2136,21 +2212,23 @@ export class SeasonMapScene extends AtlasScene {
 
   /** The ground with its rivers, woods and mountains. Painted again when land is discovered during a visit. */
   private paintLand() {
+    const pieces = this.landPieces();
+    while (!pieces.next().done);
+  }
+
+  /** `paintLand` in pieces; the old ground stays until the new one is whole. */
+  private *landPieces(): Generator<undefined, void, undefined> {
     performance.mark('season-land-paint:start');
+    const { regions, roads } = this.view_;
+    const rivers = planRivers(this.geo, regions, roads);
+    const mountains = planMountains(this.geo, regions, roads, SITE_STEP);
+    const walls = this.view_.season.kingdomsMap?.walls;
+    const ground = yield* groundPieces(this, this.geo, regions, rivers, mountains, walls, roads);
     for (const o of this.land) o.destroy();
     this.land = [];
     this.riverFlow?.destroy();
     this.riverFlow = null;
-    this.rivers = planRivers(this.geo, this.view_.regions, this.view_.roads);
-    const ground = paintGround(
-      this,
-      this.geo,
-      this.view_.regions,
-      this.rivers,
-      planMountains(this.geo, this.view_.regions, this.view_.roads, SITE_STEP),
-      this.view_.season.kingdomsMap?.walls,
-      this.view_.roads,
-    );
+    this.rivers = rivers;
     this.painted = !!ground;
     if (ground) {
       this.land = [ground, ...addCrossings(this, this.rivers)];
@@ -2412,18 +2490,10 @@ export class SeasonMapScene extends AtlasScene {
       const ch = STAR + 4;
       const top = SITE_BOX * 0.3 + 2;
       // The ★ badge is a detail: hidden at the default close zoom, shown at the closest band or when picked.
-      const starParts: Phaser.GameObjects.GameObject[] = [
-        this.pill(0, top + ch / 2, cw, ch, WORLD.paper, 1.5),
-      ];
-      for (let st = 0; st < 3; st++) {
-        // Filled stars from the start (right) side, as Arabic reads.
-        starParts.push(
-          this.add
-            .image((1 - st) * STAR, top + ch / 2, st < s.stars ? STAR_KEY : STAR_EMPTY_KEY)
-            .setDisplaySize(STAR, STAR),
-        );
-      }
-      const badge = this.add.container(0, 0, starParts).setVisible(this.detailShown(ri));
+      const badge = this.add
+        .image(0, top + ch / 2, this.starChip(s.stars, cw, ch))
+        .setDisplaySize(cw + 4, ch + 4)
+        .setVisible(this.detailShown(ri));
       this.details.push({ obj: badge, region: ri });
       parts.push(badge);
       this.sitePos.set(`${r.id}:${k}`, [x, y]);
@@ -2437,8 +2507,31 @@ export class SeasonMapScene extends AtlasScene {
     return spots;
   }
 
+  /** The paper chip with its three stars as one picture: five pieces per site cost too much on every frame. */
+  private starChip(stars: number, w: number, h: number): string {
+    const key = `map:stars:${stars}`;
+    const k = 5;
+    return paintedTexture(this, key, (w + 4) * k, (h + 4) * k, (ctx) => {
+      ctx.scale(k, k);
+      ctx.beginPath();
+      ctx.roundRect(2, 2, w, h, h / 2);
+      ctx.fillStyle = css(WORLD.paper);
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = css(WORLD.ink);
+      ctx.stroke();
+      ctx.imageSmoothingQuality = 'high';
+      for (let i = 0; i < 3; i++) {
+        // Filled stars from the start (right) side, as Arabic reads.
+        const star = this.textures.get(i < stars ? STAR_KEY : STAR_EMPTY_KEY).getSourceImage();
+        const x = 2 + w / 2 + (1 - i) * STAR - STAR / 2;
+        ctx.drawImage(star as CanvasImageSource, x, 2 + (h - STAR) / 2, STAR, STAR);
+      }
+    });
+  }
+
   /*
-   * Paper pills and discs are Shape objects, not Graphics: a Graphics rebuilds and re-triangulates its path on
+   * Paper pills are Shape objects, not Graphics: a Graphics rebuilds and re-triangulates its path on
    * every frame, a Shape keeps its triangles. Same vector look at every zoom.
    */
   private pill(x: number, y: number, w: number, h: number, fill: number, line: number) {
@@ -2454,7 +2547,19 @@ export class SeasonMapScene extends AtlasScene {
   }
 
   private disc(x: number, y: number, r: number, fill: number) {
-    return this.add.circle(x, y, r, fill, 1).setStrokeStyle(1.5, WORLD.ink, 1);
+    const size = 2 * r + 2;
+    const k = 6;
+    const key = paintedTexture(this, `map:disc:${r}:${fill.toString(16)}`, size * k, size * k, (ctx) => {
+      ctx.scale(k, k);
+      ctx.beginPath();
+      ctx.arc(size / 2, size / 2, r, 0, Math.PI * 2);
+      ctx.fillStyle = css(fill);
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = css(WORLD.ink);
+      ctx.stroke();
+    });
+    return this.add.image(x, y, key).setDisplaySize(size, size);
   }
 
   /**
@@ -2528,9 +2633,19 @@ export class SeasonMapScene extends AtlasScene {
    * lives on the far-zoom kingdom chips. Names fade with zoom (see zoomed()).
    */
   private makeNameplates() {
+    // A label that would read the same is kept: drawing words is slow on a phone.
+    const old = new Map(this.nameplates.filter((p) => p.name).map((p) => [p.key, p]));
+    this.nameplates = this.nameplates.filter((p) => !p.name);
     this.view_.regions.forEach((r, i) => {
       if (r.fog === 'unseen' || !r.name) return;
       const owner = r.ownerId ? this.ownerOf.get(r.ownerId) : undefined;
+      const key = [i, r.name, r.fog, owner?.color ?? '-', r.isCapital].join('|');
+      const kept = old.get(key);
+      if (kept) {
+        old.delete(key);
+        this.nameplates.push(kept);
+        return;
+      }
       const t = kitText(this, 0, 0, `‏${clipName(r.name, 14)}`, {
         size: 13,
         bold: true,
@@ -2549,16 +2664,26 @@ export class SeasonMapScene extends AtlasScene {
       const rest = r.fog === 'remembered' ? 0.8 : 1;
       c.setData('rest', rest);
       this.hud.add(c);
-      this.nameplates.push({ region: i, obj: c, dy: r.isCapital ? 52 : 42, name: true });
+      this.nameplates.push({ region: i, obj: c, dy: r.isCapital ? 52 : 42, name: true, key });
     });
+    for (const p of old.values()) p.obj.destroy();
   }
 
   /** Mid-zoom kingdom titles over each visible capital: fill the gap between far chips and close region names. */
   private makeMidKingdomLabels() {
+    const old = new Map(this.midKingdomLabels.map((m) => [m.key, m]));
+    this.midKingdomLabels = [];
     for (const k of this.view_.kingdoms) {
       const idx = this.view_.regions.findIndex((r) => r.id === k.capitalRegionId);
       const r = this.view_.regions[idx];
       if (idx < 0 || !r || r.fog === 'unseen') continue;
+      const key = [idx, k.id, k.name, k.color].join('|');
+      const kept = old.get(key);
+      if (kept) {
+        old.delete(key);
+        this.midKingdomLabels.push(kept);
+        continue;
+      }
       const t = kitText(this, 0, 0, `‏${clipName(k.name, 14)}`, {
         size: 15,
         bold: true,
@@ -2576,8 +2701,9 @@ export class SeasonMapScene extends AtlasScene {
       }
       const c = this.add.container(0, 0, parts).setVisible(false);
       this.hud.add(c);
-      this.midKingdomLabels.push({ region: idx, obj: c });
+      this.midKingdomLabels.push({ key, region: idx, obj: c });
     }
+    for (const m of old.values()) m.obj.destroy();
   }
 
   /** Place the nameplates and mid-zoom kingdom titles for the current zoom and show zoom-gated badges. */
@@ -2640,6 +2766,8 @@ export class SeasonMapScene extends AtlasScene {
 
   private makeFarChips() {
     const mark = (color: number) => (this.crowded() ? color : undefined);
+    const old = new Map(this.farChips.map((f) => [f.key, f]));
+    this.farChips = [];
     const mine = this.view_.myKingdomId;
     const ordered = [...this.view_.kingdoms].sort((a, b) => +(b.id === mine) - +(a.id === mine));
     for (const k of ordered) {
@@ -2651,6 +2779,13 @@ export class SeasonMapScene extends AtlasScene {
       const status = this.politicsLabel(k.id);
       const suffix = status ? ` · ${status}` : '';
       const compact = this.politicsLabel(k.id, true);
+      const key = [region, k.id, name, count, status, compact, k.color, this.crowded()].join('|');
+      const kept = old.get(key);
+      if (kept) {
+        old.delete(key);
+        this.farChips.push(kept);
+        continue;
+      }
       const full = this.chip(
         `${name} (${count})${suffix}`,
         null,
@@ -2678,6 +2813,7 @@ export class SeasonMapScene extends AtlasScene {
       }
       this.hud.add([full.c, short.c, flag]);
       this.farChips.push({
+        key,
         kingdom: k.id,
         region,
         flag,
@@ -2687,6 +2823,12 @@ export class SeasonMapScene extends AtlasScene {
         w: full.w,
         compactW: short.w,
       });
+    }
+    for (const f of old.values()) {
+      f.full.destroy();
+      f.compact.destroy();
+      f.flag.destroy();
+      f.ring?.destroy();
     }
   }
 
@@ -3176,6 +3318,17 @@ export class SeasonMapScene extends AtlasScene {
   }
 
   protected override animate(time: number) {
+    if (this.steps.length) {
+      this.nextStep();
+      markDirty(this.game);
+    }
+    if (this.taking?.started && !this.hasCameraMotion()) {
+      // Again now and then: birds and walkers move, and the redrawn buildings are new.
+      if (this.aroundAt === null || time - this.aroundAt > 400) {
+        this.aroundAt = time;
+        this.hideAround();
+      }
+    } else this.showAround();
     // After the camera settled for this frame: redraw the still layers only if the view left the baked area.
     this.bake?.update(this.x, this.y, this.zoom, this.view.width, this.view.height, this.pixelRatio, {
       moving: this.hasCameraMotion(),
@@ -3305,6 +3458,8 @@ export class SeasonMapScene extends AtlasScene {
     this.noteActivity();
   }
 }
+
+const css = (color: number) => `#${color.toString(16).padStart(6, '0')}`;
 
 function clipName(s: string, max: number) {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
