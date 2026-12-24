@@ -205,6 +205,35 @@ export function dangerChip(text: string): Block {
   };
 }
 
+/** Paper timer chip whose words follow the clock: `text` is read again every second. */
+export function timerChip(id: string, text: () => string): Block {
+  const h = 36;
+  return {
+    k: 'custom',
+    h,
+    sig: `timer:${id}`,
+    draw: ({ scene, parent, w }) => {
+      const t = kitText(scene, 0, h / 2, text(), { size: 14, bold: true, align: 'center' });
+      const g = scene.add.graphics();
+      let shown = '';
+      parent.add([g, t]);
+      everySecond(scene, parent, () => {
+        const next = text();
+        if (next === shown) return;
+        shown = next;
+        setKitText(t, next);
+        t.setScale(1);
+        const cw = Math.min(w, t.width + 32);
+        g.clear();
+        g.fillStyle(WORLD.paper, 1).fillRoundedRect(w - cw, 0, cw, h, h / 2);
+        g.lineStyle(2, WORLD.ink, 1).strokeRoundedRect(w - cw, 0, cw, h, h / 2);
+        t.setX(w - cw / 2);
+        if (t.width > cw - 24) t.setScale((cw - 24) / t.width);
+      });
+    },
+  };
+}
+
 type SceneTicker = {
   callbacks: Set<() => void>;
   event: Phaser.Time.TimerEvent | null;

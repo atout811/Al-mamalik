@@ -6,6 +6,16 @@
 
 ### Checkout and state
 
+- **2026-12-24 · Taken land says when it settles (Claude, player question passed on by the owner).** Branch `fix/settle-time`, worktree
+  `../Al-Mamalik-settle`, from 955bdcf. Client only; merged into `codex/deploy-playtest` on the owner's word ("ادمج ونزّله"). Patch note `2026-12-24-settle-time`. No rule changed.
+  - **Built:** the map chip over own settling land reads "هيستقر بعد ٣ س و٢٠ د" (was "بيستقر · نص الإنتاج"), and the land tab of the region
+    card has a paper timer chip with the half output and the same time (`timerChip` in `buildUi.ts`). Both count seconds in the last
+    hour. The map reloads when the time is up, so the chip goes and the rates refresh.
+  - **Seen at 390x844 and 360x640** in the browser pane, with the settling time injected into the map answer on a local season: chip, card,
+    countdown, the 60 s reload, and the chip going at zero. 1,277 client tests, typecheck, lint, format and build clean.
+  - **Not checked:** a real phone, and land taken by a real march.
+  - **Next:** look at it on a real phone during the trial season.
+
 - **2026-12-24 · Land capture and battle ending (Claude), merged into `codex/deploy-playtest` on the owner's word ("ادمج وارفع"),
   during the trial season.** Branch `study/land-and-ending`, worktree `../Al-Mamalik-moments`, from 182f255. Client only. Patch note
   `2026-12-24-land-and-ending`.

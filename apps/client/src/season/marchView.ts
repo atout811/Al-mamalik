@@ -330,6 +330,11 @@ export function liveChipTime(ms: number): string {
   return s % 60 ? `${m} و${arDigits(s % 60)} ث` : m;
 }
 
+/** When land I just took goes back to full output: the map chip over it. */
+export const settleChipText = (msLeft: number): string => `هيستقر بعد ${liveChipTime(msLeft)}`;
+/** The same on the region card, with what it costs until then. */
+export const settleCardText = (msLeft: number): string => `بيطلّع نص إنتاجه، ${settleChipText(msLeft)}`;
+
 /** Owned regions with stationed forces that can reach `targetId` (or `fromId` if specified). */
 export function availableAttackRegions(map: SeasonMapView, targetId?: string, fromId?: string) {
   return map.regions

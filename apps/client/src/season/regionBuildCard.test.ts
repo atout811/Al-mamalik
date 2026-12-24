@@ -134,6 +134,30 @@ describe('Unified Region Sheet & Zero-Scroll Trainer', () => {
     expect(blocks.some((b) => b.k === 'text' && b.text.includes('غنى الأرض'))).toBe(true);
   });
 
+  it('shows the settling timer only while the land settles', () => {
+    const noop = () => undefined;
+    const has = (stabilizingUntil: number | null) =>
+      buildTabBlocks(
+        { ...makeRegion(false), stabilizingUntil },
+        {
+          economy,
+          faction: 'blue',
+          now: T0,
+          busy: false,
+          expandedSlot: null,
+          confirmCancel: null,
+          onExpandSlot: noop,
+          onOrder: noop,
+          onCancelBuild: noop,
+          onExplain: noop,
+          onOpenTrain: noop,
+        },
+      ).some((b) => b.k === 'custom' && b.sig.startsWith('timer:settle:'));
+    expect(has(T0 + 3_600_000)).toBe(true);
+    expect(has(T0)).toBe(false);
+    expect(has(null)).toBe(false);
+  });
+
   it('demolishBlock: an incoming attack or a training barracks stops it', () => {
     expect(demolishBlock('cap', 'fort', { economy })).toBeNull();
     expect(demolishBlock('cap', 'fort', { economy, underAttack: true })).toContain('هجوم');

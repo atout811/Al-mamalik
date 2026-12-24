@@ -6,6 +6,8 @@ import {
   attackOption,
   chipTime,
   liveChipTime,
+  settleCardText,
+  settleChipText,
   onRoad,
   ROAD_SPAN,
   goalsFor,
@@ -287,6 +289,10 @@ describe('army marker placement', () => {
     expect(liveChipTime(86 * 60_000)).toBe('١ س و٢٦ د');
     expect(liveChipTime(45 * 60_000 + 10_000)).toBe('٤٥ د و١٠ ث');
     expect(liveChipTime(9_000)).toBe('٩ ث');
+  });
+  it('says when taken land settles', () => {
+    expect(settleChipText(3 * 3_600_000 + 20 * 60_000)).toBe('هيستقر بعد ٣ س و٢٠ د');
+    expect(settleCardText(45 * 60_000)).toBe('بيطلّع نص إنتاجه، هيستقر بعد ٤٥ د');
   });
 });
 

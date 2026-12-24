@@ -31,9 +31,10 @@ import {
   type RingOption,
 } from './buildRing.ts';
 import { SLOT_SHORT_ROLE } from './buildTray.ts';
-import { dangerChip, everySecond, resourceIcon } from './buildUi.ts';
+import { dangerChip, everySecond, resourceIcon, timerChip } from './buildUi.ts';
 import { countdown, num, siteEntry, slotEntry } from './economyView.ts';
 import { gameNow } from './gameClock.ts';
+import { settleCardText } from './marchView.ts';
 import {
   ensureSiteTextures,
   RICHNESS_NAME,
@@ -1004,6 +1005,10 @@ export function buildTabBlocks(r: MapViewRegion, ui: RegionBuildUi): Block[] {
   const blocks: Block[] = [{ k: 'chips', items: infoChips }];
   if (r.economy && !r.economy.supplied) {
     blocks.push(dangerChip('مقطوع عن العاصمة، بيطلّع نص إنتاجه'));
+  }
+  const calmAt = r.stabilizingUntil;
+  if (calmAt && calmAt > ui.now) {
+    blocks.push(timerChip(`settle:${r.id}:${calmAt}`, () => settleCardText(calmAt - gameNow())));
   }
 
   // Section 1: Slot buildings (barracks, fort, watchtower, storehouse)

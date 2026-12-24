@@ -37,6 +37,7 @@ import {
   pointAlong,
   roadCurve,
   segmentKey,
+  settleChipText,
   visibleWarningLeg,
   WARNING_SHEET_MAX_HEIGHT,
   type ArmyGroup,
@@ -454,6 +455,8 @@ export class SeasonMapScene extends AtlasScene {
   private picked: string | null = null;
   private bars: { g: Phaser.GameObjects.Graphics; x: number; y: number; q: BuildQueueEntryView }[] = [];
   private barsAt = -1e9;
+  /** Chips over land I just took, counting down to full output. */
+  private settling: { region: number; until: number; text: string; obj: Phaser.GameObjects.Container }[] = [];
 
   constructor(
     host: HTMLDivElement,
@@ -621,7 +624,7 @@ export class SeasonMapScene extends AtlasScene {
   }
 
   private hasLiveProgress(): boolean {
-    if (this.bars.length > 0 || this.queue.length > 0) return true;
+    if (this.bars.length > 0 || this.queue.length > 0 || this.settling.length > 0) return true;
     if (this.build?.hasPendingDock()) return true;
     return (
       this.view_.armies.some((a) => a.status !== 'idle') ||
@@ -1633,8 +1636,8 @@ export class SeasonMapScene extends AtlasScene {
   }
 
   /**
-   * Results that stay (GDD §8): smoke and rubble over a burned site for a day, and a "بيستقر" chip on a region
-   * I just took while it makes half.
+   * Results that stay (GDD §8): smoke and rubble over a burned site for a day, and a chip on a region I
+   * just took saying when it settles (it makes half until then).
    */
   private drawMarks() {
     for (const o of this.marks) {
@@ -1643,6 +1646,7 @@ export class SeasonMapScene extends AtlasScene {
       o.destroy();
     }
     this.marks = [];
+    this.settling = [];
     this.life?.clear('marks');
     const now = gameNow();
     this.view_.regions.forEach((r, i) => {
@@ -1681,14 +1685,36 @@ export class SeasonMapScene extends AtlasScene {
         }
       }
       if (r.stabilizingUntil && r.stabilizingUntil > now && r.ownerId === this.view_.myKingdomId) {
-        const { c } = this.chip('بيستقر · نص الإنتاج', null, 170, 12);
-        this.hud.add(c);
-        this.marks.push(c);
-        this.nameplates.push({ region: i, obj: c, dy: -86 });
+        this.addSettleChip(i, r.stabilizingUntil, settleChipText(r.stabilizingUntil - now));
       }
     });
     this.lastLayout = '';
     if (this.ui) this.zoomed();
+  }
+
+  private addSettleChip(region: number, until: number, text: string) {
+    const { c } = this.chip(text, null, 170, 12);
+    this.hud.add(c);
+    this.marks.push(c);
+    this.nameplates.push({ region, obj: c, dy: -86 });
+    this.settling.push({ region, until, text, obj: c });
+    return c;
+  }
+
+  /** Once a second: redraw the settling chips whose words changed, and drop those that are done. */
+  private tickSettling() {
+    const now = gameNow();
+    for (const s of [...this.settling]) {
+      const text = s.until > now ? settleChipText(s.until - now) : null;
+      if (text === s.text) continue;
+      const { x, y, visible } = s.obj;
+      this.settling = this.settling.filter((o) => o !== s);
+      this.marks = this.marks.filter((o) => o !== s.obj);
+      this.nameplates = this.nameplates.filter((p) => p.obj !== s.obj);
+      s.obj.destroy();
+      if (text) this.addSettleChip(s.region, s.until, text).setPosition(x, y).setVisible(visible);
+      markDirty(this.game);
+    }
   }
 
   // ---------------------------------------------------------------- drawing
@@ -3169,6 +3195,7 @@ export class SeasonMapScene extends AtlasScene {
         this.build?.tick(time);
         this.barsAt = time;
         for (const b of this.bars) this.paintBar(b);
+        this.tickSettling();
         if (time - this.moodChecked > 500) {
           this.moodChecked = time;
           this.atmosphere?.setMood(resolveMapMood(seasonClock(), gameNow(), this.view_.season));
@@ -3196,6 +3223,7 @@ export class SeasonMapScene extends AtlasScene {
     if (time - this.barsAt > 1000) {
       this.barsAt = time;
       for (const b of this.bars) this.paintBar(b);
+      this.tickSettling();
     }
     if (this.reduced) return;
     const view = this.cameras.main.worldView;

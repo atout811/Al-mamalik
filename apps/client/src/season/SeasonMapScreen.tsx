@@ -876,6 +876,8 @@ export function SeasonMapScreen({
       ...(map.season.eraPlan ? eraOpenings(map.season.eraPlan).map((o) => o.at) : []),
       ...map.kingdoms.flatMap((k) => [k.shieldUntil ?? Infinity, k.betrayalUntil ?? Infinity]),
       ...(map.pacts ?? []).map((p) => p.endsAt),
+      // Land that settles goes back to full output: its chip goes and its rates change.
+      ...map.regions.map((r) => r.stabilizingUntil ?? Infinity),
       ...(map.aid ?? []).flatMap((aid) => [
         aid.arrivesAt ?? Infinity,
         aid.expiresAt ?? Infinity,
@@ -893,7 +895,17 @@ export function SeasonMapScreen({
       Math.min(2_147_000_000, realDelay(next - gameNow()) + 100),
     );
     return () => window.clearTimeout(timer);
-  }, [map.aid, map.agreements, map.campaigns, map.decree, map.kingdoms, map.pacts, map.season, reload]);
+  }, [
+    map.aid,
+    map.agreements,
+    map.campaigns,
+    map.decree,
+    map.kingdoms,
+    map.pacts,
+    map.regions,
+    map.season,
+    reload,
+  ]);
   useEffect(() => {
     scene.current?.setMap(map, fetchedAt.current);
   }, [map]);
