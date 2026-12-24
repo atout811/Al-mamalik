@@ -69,6 +69,8 @@ import {
   type TsBuilding,
 } from '../ui/tsAssets.ts';
 import { wavingFlagKey } from '../screens/roomArt.ts';
+import { LandTaken } from './landTaken.ts';
+import { heldBack, landChanges, MOST_SHOWN, ownersOf, type LandChange, type Owners } from './landChanges.ts';
 import { colorTexture, factionsFor } from './factionArt.ts';
 import { MapAtmosphere, resolveMapMood, type TorchAnchor } from './mapAtmosphere.ts';
 import { GROUND_TILESETS, loadArabianBiomes, paintGround, SeaLife, WATER_ROCKS } from './mapGround.ts';
@@ -327,6 +329,18 @@ type FarChip = {
 };
 
 export class SeasonMapScene extends AtlasScene {
+  /** The newest map from the server, while some of its lands still wait to be shown changing hands. */
+  private latest: { map: SeasonMapView; fetchedAt: number } | null = null;
+  private taking: LandTaken | null = null;
+  /** Lands shown one after the other so far. */
+  private shown = 0;
+  /** Nothing covers the map, so a land changing hands would be seen. */
+  mayShow: () => boolean = () => true;
+  /** Lands start or stop changing hands on the screen. */
+  onShowing: ((on: boolean) => void) | null = null;
+  /** The player has now seen the map with these owners. */
+  onOwners: ((owners: Owners) => void) | null = null;
+
   private geo: SeasonGeometry;
   private world!: Phaser.GameObjects.Layer;
   private hud!: Phaser.GameObjects.Layer;
@@ -560,6 +574,8 @@ export class SeasonMapScene extends AtlasScene {
       this.pendingWarning = null;
       this.focusWarning(w);
     }
+    // Let the map come on screen first; then what changed while the player was away.
+    if (this.latest) this.time.delayedCall(700, () => this.showWaiting());
   }
 
   // ---------------------------------------------------------------- on-demand settle
@@ -1052,6 +1068,106 @@ export class SeasonMapScene extends AtlasScene {
    * are now, burned sites smoke and newly taken regions show that they are settling.
    */
   setMap(map: SeasonMapView, fetchedAt: number) {
+    this.latest = { map, fetchedAt };
+    if (!this.taking) this.nextTaken();
+  }
+
+  /** The screen is free again (or a land's turn came): show what is waiting, if anything is. */
+  showWaiting() {
+    if (this.latest && this.world && !this.taking) this.nextTaken();
+  }
+
+  /** A land is changing hands on the screen now. */
+  get showingLand(): boolean {
+    return this.taking !== null;
+  }
+
+  /** Stop showing lands changing hands and draw the map as it is now. True if there was something to stop. */
+  skipTaken(): boolean {
+    const latest = this.latest;
+    if (!latest || !this.world) return false;
+    this.taking?.stop();
+    this.taking = null;
+    this.onShowing?.(false);
+    this.shown = 0;
+    this.latest = null;
+    if (this.view_ !== latest.map) this.applyMap(latest.map, latest.fetchedAt);
+    this.onOwners?.(ownersOf(latest.map));
+    return true;
+  }
+
+  private nextTaken() {
+    const latest = this.latest;
+    if (!latest) return;
+    const changes = landChanges(ownersOf(this.view_), latest.map);
+    // Before `create` the lands wait: the first drawing is made with their old owners.
+    if (!this.world) {
+      this.applyMap(heldBack(latest.map, changes), latest.fetchedAt);
+      return;
+    }
+    const change = changes[0];
+    if (this.reduced || !change || this.shown >= MOST_SHOWN) {
+      this.skipTaken();
+      return;
+    }
+    if (!this.mayShow()) {
+      this.applyMap(heldBack(latest.map, changes), latest.fetchedAt);
+      return;
+    }
+    this.shown += 1;
+    // Everything but the owners is drawn as it is now, or the real army would stand among the marching men.
+    this.applyMap(heldBack(latest.map, changes), latest.fetchedAt);
+    this.showTaken(change, latest.map);
+  }
+
+  /** One land changes hands on the screen; the map itself is redrawn under the colour. */
+  private showTaken({ index, from, to }: LandChange, map: SeasonMapView) {
+    const land = map.regions[index];
+    const cell = this.geo.cells[index];
+    const centre = this.geo.centres[index];
+    const owner = map.kingdoms.find((k) => k.id === to);
+    if (!land || !cell || !centre || !owner) {
+      this.skipTaken();
+      return;
+    }
+    const near = this.view_.roads
+      .filter((r) => r.includes(land.id))
+      .map(([a, b]) => (a === land.id ? b : a))
+      .find((id) => this.view_.regions.find((r) => r.id === id)?.ownerId === to);
+    const road = near ? this.road(near, land.id) : null;
+    const good = to === map.myKingdomId;
+    this.closeRing();
+    this.clearSelection();
+    this.focus(centre[0], centre[1] - 8, Math.max(this.zoom, 1.45));
+    this.taking = new LandTaken(this, {
+      cell,
+      centre,
+      road: road ? road.slice(Math.floor(road.length * 0.35)) : [],
+      from: map.kingdoms.find((k) => k.id === from)?.color ?? null,
+      to: owner.color,
+      title: good ? `${land.name ?? 'الأرض'} بقت أرضك` : `${owner.name} أخد ${land.name ?? 'أرضك'}`,
+      good,
+      unit: 'shieldbearer',
+      width: this.view.width,
+      world: (o) => this.world.add(o),
+      hud: (o) => this.hud.add(o),
+      settle: () => {
+        const latest = this.latest;
+        if (!latest) return;
+        const waiting = landChanges(ownersOf(this.view_), latest.map).filter((c) => c.index !== index);
+        this.applyMap(heldBack(latest.map, waiting), latest.fetchedAt);
+        this.popLandmark(index);
+      },
+      done: () => {
+        this.taking = null;
+        this.nextTaken();
+      },
+    });
+    this.onShowing?.(true);
+    this.noteActivity();
+  }
+
+  private applyMap(map: SeasonMapView, fetchedAt: number) {
     const prev = this.view_;
     this.view_ = map;
     this.fetchedAt = fetchedAt;
@@ -2897,6 +3013,9 @@ export class SeasonMapScene extends AtlasScene {
 
   protected tap(x: number, y: number) {
     this.noteActivity();
+    // A tap while a land changes hands goes straight to the finished map.
+    const showing = this.showingLand;
+    if (this.skipTaken() && showing) return;
     // Spotlight/tray, army ring, work dock and own sites/slots come first (screen px).
     const [sx, sy] = this.screen([x, y]);
     if (this.armyUi?.ringOpen) {

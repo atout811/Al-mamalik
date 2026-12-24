@@ -37,6 +37,8 @@ const VOLUME: Partial<Record<SoundName, number>> = {
   page: 0.28,
   hit: 0.28,
   hitHeavy: 0.34,
+  win: 0.3,
+  lose: 0.2,
   step: 0.25,
   waterStep: 0.28,
   // Heard all through a battle: under the blows and the traps.

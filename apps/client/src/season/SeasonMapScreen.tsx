@@ -179,6 +179,7 @@ import {
   type AwayRow,
   type AwaySummary,
 } from './awayView.ts';
+import { heldBack, landChanges, readOwners, writeOwners } from './landChanges.ts';
 import {
   eraBlocks,
   eraSheet,
@@ -1123,9 +1124,22 @@ export function SeasonMapScreen({
   const spotlightFormationTap = useRef<(regionId: string) => void>(() => undefined);
   spotlightFormationTap.current = (id) => openEditor(id);
   const mapCoveredRef = useRef(!!initialMap.finalStandings);
+  /** Nothing is open over the map: a land changing hands would be seen. */
+  const mapClearRef = useRef(false);
+  const [landShowing, setLandShowing] = useState(false);
   const makeScene = useCallback(
     (host: HTMLDivElement, dpr: number) => {
-      const s = new SeasonMapScene(host, dpr, initialMap, (id) => select.current(id));
+      // Lands that changed hands since this device last showed the map start with their old owners.
+      const kingdom = initialMap.finalStandings ? null : initialMap.myKingdomId;
+      const seen = kingdom ? readOwners(safeStorage(), kingdom) : null;
+      const waiting = seen ? landChanges(seen, initialMap) : [];
+      const s = new SeasonMapScene(host, dpr, heldBack(initialMap, waiting), (id) => select.current(id));
+      if (kingdom) {
+        s.mayShow = () => mapClearRef.current;
+        s.onShowing = setLandShowing;
+        s.onOwners = (owners) => writeOwners(safeStorage(), kingdom, owners);
+        s.setMap(initialMap, fetchedAt.current);
+      }
       s.onArmy = (g) => armyTap.current(g.armies.map((a) => a.id));
       s.onArmyAction = (id, armyId) => armyAction.current(id, armyId);
       s.onOrder = (t, o) => orderTap.current(t, o);
@@ -3187,16 +3201,29 @@ export function SeasonMapScreen({
     !mapCovered &&
     !anyModalOpen;
   const eraClear = !mapCovered && !anyModalOpen && !introVisible && awaySettled;
+  mapClearRef.current = eraClear;
+  useEffect(() => {
+    if (!eraClear) return;
+    const t = window.setTimeout(() => scene.current?.showWaiting(), 400);
+    return () => window.clearTimeout(t);
+  }, [eraClear]);
   const eraNext = nextOpening(eraPlan, now)?.at ?? 0;
   useEffect(() => {
     if (!eraClear || !kid || map.finalStandings) return;
     const opened = unseenOpenings(safeStorage(), seasonId, eraPlan, gameNow());
     if (!opened.length) return;
-    const t = window.setTimeout(() => {
+    let t = 0;
+    const show = () => {
+      // Lands changing hands go first; the card would cover them.
+      if (scene.current?.showingLand) {
+        t = window.setTimeout(show, 500);
+        return;
+      }
       markOpeningsSeen(safeStorage(), seasonId, gameNow());
       setEraCard(opened);
       nav.open('era');
-    }, 900);
+    };
+    t = window.setTimeout(show, 900);
     return () => window.clearTimeout(t);
   }, [eraClear, eraNext, eraPlan, kid, map.finalStandings, nav, seasonId]);
   // The first battle's report is kept from the inbox, so it is not lost when its card is marked read.
@@ -3352,6 +3379,8 @@ export function SeasonMapScreen({
     !mapCovered &&
     !pickingRegion &&
     !warningId &&
+    // While a land changes hands its ribbon has this place; the news follows it.
+    !landShowing &&
     (noteChips.length > 0 || !!decreeNote || !!banner || (stack.length > 0 && !anyModalOpen));
   const noteModel = useMemo<PanelModel>(
     () => ({

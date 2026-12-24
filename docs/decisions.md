@@ -1541,3 +1541,13 @@ Hesham approved all four parts ("اعتمد الترتيب ده وابدأ نف�
 - The pact left the first-day steps: a 12-hour pact ended before the war opened. No gifts and no game rule changes.
 - **Chosen while building, not yet confirmed by Hesham:** the pact tip appears from 24 hours before the war; no tip in a visit that
   still had guide steps; a page about being away was added to the book.
+
+## 2026-12-24 · Land capture and battle ending (owner decision)
+
+Hesham saw the side-by-side video and approved the look and finishing it ("عجبني اه كمل").
+
+- **Land won or lost:** the winners march in, the old flag falls, the new one lands, its colour runs to the border, a ribbon names it.
+- **Battle ending:** the last blow in slow motion, the beaten run off, the winners cheer round their flag, the result card counts the losses.
+- Neither changes a rule, the server or the battle log.
+- **Chosen while building, not yet confirmed by Hesham:** at most three lands in a row, lost ones first; one tap skips them all; the
+  news card waits until the scene ends.

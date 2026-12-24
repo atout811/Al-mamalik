@@ -6,6 +6,17 @@
 
 ### Checkout and state
 
+- **2026-12-24 · Land capture and battle ending (Claude), merged into `codex/deploy-playtest` on the owner's word ("ادمج وارفع"),
+  during the trial season.** Branch `study/land-and-ending`, worktree `../Al-Mamalik-moments`, from 182f255. Client only. Patch note
+  `2026-12-24-land-and-ending`.
+  - **Built:** `season/landTaken.ts` (the scene, 5.2 s), `season/landChanges.ts` (what changed since this device last showed the map,
+    kept in `mamalik.lands.<kingdom>`), the queue in `SeasonMapScene.setMap`, `replayV6/ending.ts` (ending and result card). Existing
+    sounds. Nothing plays under an open sheet; it waits. Reduced motion draws the map at once.
+  - **Checked:** real marches on a local season at 390x844 in headless Edge: a land won after being away, one lost and one won with the
+    game open. Injected: five lands (three shown), tap, covered map, reduced motion. 1,275 client tests, typecheck, lint, build.
+    At 4x slower CPU the redraw took 496 ms before the scene moves and 78 ms in it (one run, software drawing).
+  - **Open:** a real phone (speed, sound level).
+
 - **2026-12-24 · Building cards say what the next level gives (owner request; branch `feat/next-level-output`, worktree
   `../Al-Mamalik-nextlevel`, from 386115a; merged into `codex/deploy-playtest` on the owner's word ("ادمج ونزّله")).** Patch note `2026-12-24-next-level`.
   - **Built:** the map answer carries `nextRatePerHour` for own sites and resource slots (same supply, calm and decree as
