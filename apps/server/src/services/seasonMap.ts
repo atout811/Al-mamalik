@@ -18,6 +18,7 @@ import {
   realRate,
   seasonSettingsFrom,
   isSlotProducer,
+  SITE_MAX_LEVEL,
   siteOutputPerHour,
   slotOutputPerHour,
   SUPPLY_CUT_OFF_FACTOR,
@@ -412,6 +413,15 @@ export async function readSeasonMap(
       const factor =
         (regionEco?.supplied === false ? SUPPLY_CUT_OFF_FACTOR : 1) *
         (regionEco?.stabilizing ? MARCH_RULES.stabilizingFactor : 1);
+      /** Output now and one level up, both under today's supply, calm and decree. */
+      const rates = (kind: MapSiteKind, level: number, output: (level: number) => number) => {
+        const at = (l: number) =>
+          realRate(clock, output(l) * factor * decreeMultiplier(decree, SITE_BUILDINGS[kind].resource));
+        return {
+          ratePerHour: at(level),
+          ...(level < SITE_MAX_LEVEL ? { nextRatePerHour: at(level + 1) } : {}),
+        };
+      };
       return {
         ...base,
         fog: 'visible' as MapFog,
@@ -426,11 +436,8 @@ export async function readSeasonMap(
           ...(mine
             ? {
                 level: s.level,
-                ratePerHour: realRate(
-                  clock,
-                  siteOutputPerHour(s.kind as MapSiteKind, s.stars, s.level) *
-                    factor *
-                    decreeMultiplier(decree, SITE_BUILDINGS[s.kind as MapSiteKind].resource),
+                ...rates(s.kind as MapSiteKind, s.level, (l) =>
+                  siteOutputPerHour(s.kind as MapSiteKind, s.stars, l),
                 ),
               }
             : {}),
@@ -441,14 +448,7 @@ export async function readSeasonMap(
               building: s.building,
               level: s.level,
               ...(isSlotProducer(s.building)
-                ? {
-                    ratePerHour: realRate(
-                      clock,
-                      slotOutputPerHour(s.building, s.level) *
-                        factor *
-                        decreeMultiplier(decree, SITE_BUILDINGS[s.building].resource),
-                    ),
-                  }
+                ? rates(s.building, s.level, (l) => slotOutputPerHour(s.building, l))
                 : {}),
             }))
           : null,

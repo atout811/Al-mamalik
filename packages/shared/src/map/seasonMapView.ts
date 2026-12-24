@@ -33,6 +33,8 @@ export interface MapViewSite {
   level?: number;
   /** Output per hour after supply, own regions only. */
   ratePerHour?: number;
+  /** The same one level up, under the same conditions; absent at the top level. */
+  nextRatePerHour?: number;
 }
 
 export interface MapViewSlot {
@@ -40,6 +42,8 @@ export interface MapViewSlot {
   level: number;
   /** Resource buildings only: output per real hour now (supply, stabilizing and the decree applied). */
   ratePerHour?: number;
+  /** The same one level up, under the same conditions; absent at the top level. */
+  nextRatePerHour?: number;
 }
 
 export interface MapViewRegion {

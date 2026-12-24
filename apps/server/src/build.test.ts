@@ -6,6 +6,7 @@ import {
   SITE_BUILDINGS,
   siteBuildCost,
   siteBuildMs,
+  siteOutputPerHour,
   slotBuildMs,
   type KingdomEconomyView,
   type SeasonMapView,
@@ -86,6 +87,11 @@ describe('day one economy', () => {
     expect(cap?.slots?.[0]).toEqual({ building: 'fort', level: 1 });
     expect(cap?.economy?.supplied).toBe(true);
     expect(cap?.sites?.[0]?.ratePerHour).toBeGreaterThan(0);
+    for (const s of cap?.sites ?? [])
+      expect(s.nextRatePerHour).toBeCloseTo(
+        ((s.ratePerHour ?? 0) * siteOutputPerHour(s.kind, s.stars, (s.level ?? 0) + 1)) /
+          siteOutputPerHour(s.kind, s.stars, s.level ?? 0),
+      );
     const eco = map.economy;
     expect(eco?.stock.food.ratePerHour).toBeGreaterThan(0);
     expect(eco?.stock.food.amount).toBe(ECONOMY_START.stockpile.food);
@@ -100,6 +106,7 @@ describe('day one economy', () => {
     for (const s of seenCap?.sites ?? []) {
       expect(s.level).toBeUndefined();
       expect(s.ratePerHour).toBeUndefined();
+      expect(s.nextRatePerHour).toBeUndefined();
     }
   });
 });
@@ -109,6 +116,8 @@ describe('build commands', () => {
     const { region } = await outpost();
     const site = region.sites?.[0];
     if (!site) throw new Error('no site');
+    const promised = site.nextRatePerHour;
+    expect(promised).toBeGreaterThan(0);
     const res = await post('site', { regionId: region.id, position: 0 });
     expect(res.statusCode).toBe(200);
     const eco = res.json().economy as KingdomEconomyView;
@@ -126,7 +135,10 @@ describe('build commands', () => {
     const before = (await getMap()).economy?.stock[SITE_BUILDINGS[site.kind].resource].ratePerHour ?? 0;
     clock = T0 + siteBuildMs(1) + 1;
     const after = await getMap();
-    expect(after.regions.find((r) => r.id === region.id)?.sites?.[0]?.level).toBe(1);
+    const built = after.regions.find((r) => r.id === region.id)?.sites?.[0];
+    expect(built?.level).toBe(1);
+    // The number shown before paying is the one the finished building makes.
+    expect(built?.ratePerHour).toBeCloseTo(promised ?? 0);
     expect(after.economy?.queue).toEqual([]);
     expect(after.economy?.stock[SITE_BUILDINGS[site.kind].resource].ratePerHour).toBeGreaterThan(before);
     const pushes = await db.query<{ title: string }>('select title from push_outbox');

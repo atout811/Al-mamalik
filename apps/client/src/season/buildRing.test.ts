@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BuildQueueEntryView, KingdomEconomyView, MapViewRegion } from '@mamalik/shared';
 import {
   infoLines,
+  nextLevelLine,
   levelLook,
   offText,
   ringOptions,
@@ -153,6 +154,47 @@ describe('ringOptions', () => {
     expect(slotCanBuild(region, 1, economy(), T0)).toBe(true);
     const e = economy({ queue: [entry({ target: 'slot', position: 1, building: 'barracks' })] });
     expect(slotCanBuild(region, 1, e, T0)).toBe(false);
+  });
+});
+
+describe('nextLevelLine', () => {
+  const at = (sites: MapViewRegion['sites'], slots: MapViewRegion['slots'] = []) =>
+    ({ ...region, sites, slots }) as MapViewRegion;
+  const site = { target: 'site', position: 0 } as const;
+  const slot = { target: 'slot', position: 0 } as const;
+
+  it('gives the rate after the upgrade and a gain that matches the two rounded rates', () => {
+    const r = at([{ kind: 'farmland', stars: 2, level: 2, ratePerHour: 193.6, nextRatePerHour: 279.6 }]);
+    expect(nextLevelLine(r, site)).toBe('بعد الترقية: +٢٨٠ في الساعة (زيادة ٨٦)');
+  });
+  it('tells what an unbuilt site will make, and nothing at the top level', () => {
+    expect(
+      nextLevelLine(
+        at([{ kind: 'farmland', stars: 2, level: 0, ratePerHour: 0, nextRatePerHour: 28 }]),
+        site,
+      ),
+    ).toBe('لما تبنيه: +٢٨ في الساعة');
+    expect(nextLevelLine(at([{ kind: 'forest', stars: 1, level: 5, ratePerHour: 42 }]), site)).toBeNull();
+  });
+  it('covers every slot building below its top level', () => {
+    const line = (building: string, level: number, more = {}) =>
+      nextLevelLine(at([], [{ building, level, ...more }]), slot);
+    expect(line('farmland', 1, { ratePerHour: 14, nextRatePerHour: 25.2 })).toBe(
+      'بعد الترقية: +٢٥ في الساعة (زيادة ١١)',
+    );
+    expect(line('barracks', 1)).toBe('بعد الترقية: دفعة لحد ٥٠، ووقت التدريب أقل ٢٠٪');
+    expect(line('barracks', 2)).toBe('بعد الترقية: دفعة لحد ١٠٠، ووقت التدريب أقل ٢٥٪');
+    expect(line('fort', 1)).toBe('بعد الترقية: المدافعين بيخسروا معنويات أقل ٢٠٪');
+    expect(line('watchtower', 1)).toBe('بعد الترقية: يكشف أنواع الجيش اللي جاي');
+    expect(line('storehouse', 1)).toContain('زيادة');
+    for (const [b, top] of [
+      ['barracks', 3],
+      ['fort', 3],
+      ['watchtower', 2],
+      ['storehouse', 3],
+    ] as const)
+      expect(line(b, top)).toBeNull();
+    expect(nextLevelLine(at([], [{ building: null, level: 0 }]), slot)).toBeNull();
   });
 });
 

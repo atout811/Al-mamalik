@@ -6,6 +6,19 @@
 
 ### Checkout and state
 
+- **2026-12-24 · Building cards say what the next level gives (owner request; branch `feat/next-level-output`, worktree
+  `../Al-Mamalik-nextlevel`, from 386115a; merged into `codex/deploy-playtest` on the owner's word ("ادمج ونزّله")).** Patch note `2026-12-24-next-level`.
+  - **Built:** the map answer carries `nextRatePerHour` for own sites and resource slots (same supply, calm and decree as
+    `ratePerHour`; `seasonMap.ts`). The land tab of the region card shows it with the gain, and the next effect of the
+    barracks, fort, watchtower and storehouse (`nextLevelLine` in `buildRing.ts`, `regionBuildCard.ts`). An unbuilt site
+    says what it will make. The fort line now gives its morale number.
+  - **Fixed:** the barracks card showed the old batch sizes 20 / 40 / 80; the real ones are 25 / 50 / 100.
+  - **Tests:** shared 515, client 1,290 with economy, server and worker 287, typecheck, lint and format clean. A server test
+    checks that the rate shown before building is the rate the finished building makes.
+  - **Seen in the browser at 390x844 and 360x640** on a local season: fort and site rows (108 now, 194 after).
+  - **Not checked:** a real phone, and the barracks, watchtower and storehouse rows on screen (unit tests only).
+  - **Next:** look at it on a real phone.
+
 - **2026-12-24 · Painted soldiers on the map, carved sheet frame, times with units (owner request; branch
   `fix/map-soldiers-card-frames`, worktree `../Al-Mamalik-polish`, from b7d5523; merged into `codex/deploy-playtest` on the owner's word ("ادمج")).** Client only,
   patch note `2026-12-24-map-soldiers`.

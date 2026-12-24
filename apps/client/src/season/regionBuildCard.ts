@@ -26,6 +26,7 @@ import {
   ringOptions,
   shortTime,
   SLOT_EFFECT,
+  nextLevelLine,
   type BuildTarget,
   type RingOption,
 } from './buildRing.ts';
@@ -632,6 +633,32 @@ function emptySlotGrid(
   };
 }
 
+/** Height the "next level" line adds to a building row. */
+const NEXT_LINE_H = 20;
+const fitNextLevel = (t: Phaser.GameObjects.Text, w: number) => {
+  const room = w - 58 - 12;
+  t.setScale(t.width > room ? room / t.width : 1);
+};
+/** The "بعد الترقية" line under a building's current effect. */
+function nextLevelText(
+  scene: Phaser.Scene,
+  row: Phaser.GameObjects.Container,
+  w: number,
+  y: number,
+  text: string | null,
+): Phaser.GameObjects.Text | null {
+  if (!text) return null;
+  const t = kitText(scene, w - 58, y, text, { size: 12, bold: true, color: COLORS.ink }).setOrigin(1, 0.5);
+  fitNextLevel(t, w);
+  row.add(t);
+  return t;
+}
+function patchNextLevel(t: Phaser.GameObjects.Text | null, w: number, text: string | null) {
+  if (!t || !text || t.text === text) return;
+  setKitText(t, text);
+  fitNextLevel(t, w);
+}
+
 type BuiltSlotData = {
   r: MapViewRegion;
   position: number;
@@ -643,6 +670,7 @@ type BuiltSlotHandle = {
   upBtn: Phaser.GameObjects.Container | null;
   demoBtn: Phaser.GameObjects.Container | null;
   eff: Phaser.GameObjects.Text;
+  next: Phaser.GameObjects.Text | null;
   cost: Phaser.GameObjects.Container | null;
   btnY: number;
   maxCostW: number;
@@ -661,7 +689,9 @@ function builtSlotRow(
   const opts = ringOptions(r, { target: 'slot', position }, ui.economy, ui.now, ui.durationMultiplier ?? 1);
   const up = opts.find((o) => o.kind === 'upgrade') ?? null;
   const isBarracks = building === 'barracks';
-  const h = up || isBarracks ? 106 : 66;
+  const nextText = (region: MapViewRegion) =>
+    up ? nextLevelLine(region, { target: 'slot', position }) : null;
+  const h = (up || isBarracks ? 106 : 66) + (nextText(r) ? NEXT_LINE_H : 0);
   const data: BuiltSlotData = { r, position, up, ui };
   const look = (d: BuiltSlotData) => {
     const confirm = d.ui.confirmCancel === demolishKey(d.r.id, d.position);
@@ -707,6 +737,7 @@ function builtSlotRow(
       const eff = kitText(scene, tx, 40, first.eff, { size: 12, color: first.effColor }).setOrigin(1, 0.5);
       if (eff.width > room) eff.setScale(room / eff.width);
       row.add([title, eff]);
+      const next = nextLevelText(scene, row, w, 63, nextText(r));
 
       let demoBtn: Phaser.GameObjects.Container | null = null;
       if (ui.onDemolish) {
@@ -762,7 +793,7 @@ function builtSlotRow(
         }
       }
       parent.add(row);
-      builtSlotHandles.set(parent, { row, upBtn, demoBtn, eff, cost, btnY, maxCostW, w });
+      builtSlotHandles.set(parent, { row, upBtn, demoBtn, eff, next, cost, btnY, maxCostW, w });
     },
     patch: ({ scene, parent, latest }) => {
       const ch = builtSlotHandles.get(parent);
@@ -775,6 +806,7 @@ function builtSlotRow(
         const room = ch.w - 58 - 12 - (ch.demoBtn ? demoW + 8 : 0);
         ch.eff.setScale(ch.eff.width > room ? room / ch.eff.width : 1);
       }
+      patchNextLevel(ch.next, ch.w, nextText(d.r));
       if (ch.demoBtn) patchActionPill(ch.demoBtn, next.label, next.tone);
       if (ch.upBtn && d.up) {
         const off = d.ui.busy || !!d.up.blocked || !!d.up.short?.length;
@@ -816,6 +848,8 @@ type SiteRowData = {
 type SiteRowHandle = {
   row: Phaser.GameObjects.Container;
   btn: Phaser.GameObjects.Container | null;
+  sub: Phaser.GameObjects.Text;
+  next: Phaser.GameObjects.Text | null;
   cost: Phaser.GameObjects.Container | null;
   btnY: number;
   btnW: number;
@@ -835,7 +869,13 @@ function siteRowBlock(r: MapViewRegion, position: number, ui: RegionBuildUi): Bl
   const level = site.level ?? 0;
   const opts = ringOptions(r, { target: 'site', position }, ui.economy, ui.now, ui.durationMultiplier ?? 1);
   const primary = opts.find((o) => o.kind === 'build' || o.kind === 'upgrade') ?? null;
-  const h = primary ? 98 : 66;
+  const nextText = (region: MapViewRegion) =>
+    primary ? nextLevelLine(region, { target: 'site', position }) : null;
+  const nowText = (region: MapViewRegion) =>
+    level > 0
+      ? `+${arDigits(Math.round(region.sites?.[position]?.ratePerHour ?? 0))} في الساعة`
+      : 'لسه متبناش — مابيطلعش إنتاج';
+  const h = (primary ? 98 : 66) + (nextText(r) ? NEXT_LINE_H : 0);
   const data: SiteRowData = { r, position, primary, ui };
   return {
     k: 'custom',
@@ -868,16 +908,13 @@ function siteRowBlock(r: MapViewRegion, position: number, ui: RegionBuildUi): Bl
       const titleText = level > 0 ? `${def.nameAr} · مستوى ${arDigits(level)}` : def.nameAr;
       const title = kitText(scene, tx, 20, titleText, { size: 15, bold: true }).setOrigin(1, 0.5);
       if (title.width > tx - 72) title.setScale((tx - 72) / title.width);
-      const rateStr =
-        level > 0
-          ? `+${arDigits(Math.round(site.ratePerHour ?? 0))} في الساعة`
-          : 'لسه متبناش — مابيطلعش إنتاج';
-      const sub = kitText(scene, tx, 40, rateStr, {
+      const sub = kitText(scene, tx, 40, nowText(r), {
         size: 12,
         color: level > 0 ? COLORS.good : COLORS.inkSoft,
         bold: level > 0,
       }).setOrigin(1, 0.5);
       row.add([title, sub]);
+      const next = nextLevelText(scene, row, w, 61, nextText(r));
 
       let btn: Phaser.GameObjects.Container | null = null;
       let cost: Phaser.GameObjects.Container | null = null;
@@ -900,12 +937,15 @@ function siteRowBlock(r: MapViewRegion, position: number, ui: RegionBuildUi): Bl
         }
       }
       parent.add(row);
-      siteRowHandles.set(parent, { row, btn, cost, btnY, btnW, w });
+      siteRowHandles.set(parent, { row, btn, sub, next, cost, btnY, btnW, w });
     },
     patch: ({ scene, parent, latest }) => {
       const ch = siteRowHandles.get(parent);
       if (!ch) return false;
       const d = (latest().data as SiteRowData | undefined) ?? data;
+      // The rate can change at the same level: a cut road, a decree, land that calms down.
+      if (ch.sub.text !== nowText(d.r)) setKitText(ch.sub, nowText(d.r));
+      patchNextLevel(ch.next, ch.w, nextText(d.r));
       if (ch.btn && d.primary) {
         const off = d.ui.busy || !!d.primary.blocked || !!d.primary.short?.length;
         const label = siteButtonLabel(d.primary, d.r.sites?.[d.position]?.level ?? 0);

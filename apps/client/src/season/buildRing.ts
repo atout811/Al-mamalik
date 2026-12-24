@@ -4,13 +4,19 @@
  * per level. Rules and numbers come from `economyView.ts` (the shared build plan); nothing here decides outcomes.
  */
 import {
+  BATTLE_SIM_RANKS,
   SITE_BUILDINGS,
+  SITE_MAX_LEVEL,
   SLOT_BUILDING_DEFS,
   STOCKPILE,
   STOCK_RESOURCE_NAMES,
+  barracksDef,
   fixedHoursMs,
+  isSlotProducer,
   maxBatch,
   realRate,
+  siteOutputPerHour,
+  slotMaxLevel,
   slotOutputPerHour,
   type SlotProducer,
   type BuildQueueEntryView,
@@ -35,6 +41,7 @@ import {
   type Action,
   type Short,
 } from './economyView.ts';
+import { PCT } from './trainV6.ts';
 
 export type BuildTarget = { regionId: string; target: 'site' | 'slot'; position: number };
 
@@ -75,8 +82,9 @@ const producerEffect =
 
 /** What each slot building does in this loop, in a few words. */
 export const SLOT_EFFECT: Record<SlotBuilding, (level: number, rate?: number) => string> = {
-  barracks: (l) => `بتدرّب جنود: دفعة لحد ${arDigits(maxBatch(l))}`,
-  fort: (l) => `سور مستوى ${arDigits(l)} للدفاع`,
+  barracks: (l) => `بتدرّب جنود: دفعة لحد ${arDigits(maxBatch(l, true))}`,
+  fort: (l) =>
+    `المدافعين بيخسروا معنويات أقل ${arDigits(Math.round((BATTLE_SIM_RANKS.fortMoraleResilience[l] ?? 0) * 100))}${PCT}`,
   watchtower: (l) =>
     l >= 2
       ? 'يكشف أعداد كل نوع في الجيش اللي جاي عليك'
@@ -88,6 +96,51 @@ export const SLOT_EFFECT: Record<SlotBuilding, (level: number, rate?: number) =>
   quarry: producerEffect('quarry'),
   iron_mine: producerEffect('iron_mine'),
 };
+
+/** Whole numbers, and a gain that is always the difference of the two rates the player reads. */
+const rateGain = (now: number, next: number): string => {
+  const to = Math.round(next);
+  const gain = to - Math.round(now);
+  return now > 0
+    ? `بعد الترقية: +${arDigits(to)} في الساعة (زيادة ${arDigits(gain)})`
+    : `لما تبنيه: +${arDigits(to)} في الساعة`;
+};
+
+/** What each other slot building gives at `level`, for the line about the next level. */
+const NEXT_EFFECT: Record<Exclude<SlotBuilding, SlotProducer>, (level: number) => string> = {
+  barracks: (l) => {
+    const factor = (level: number) => barracksDef(level, true)?.speedFactor ?? 1;
+    const cut = Math.round((1 - factor(l) / factor(l - 1)) * 100);
+    return `دفعة لحد ${arDigits(maxBatch(l, true))}، ووقت التدريب أقل ${arDigits(cut)}${PCT}`;
+  },
+  fort: (l) => SLOT_EFFECT.fort(l),
+  watchtower: () => 'يكشف أنواع الجيش اللي جاي',
+  storehouse: (l) => SLOT_EFFECT.storehouse(l),
+};
+
+/**
+ * What the next level gives: the rate and the gain for a resource building, the effect for the rest.
+ * Null at the top level, on an empty slot, or on land that is not the player's.
+ */
+export function nextLevelLine(r: MapViewRegion, t: Pick<BuildTarget, 'target' | 'position'>): string | null {
+  if (t.target === 'site') {
+    const s = r.sites?.[t.position];
+    if (!s || s.level === undefined || s.level >= SITE_MAX_LEVEL) return null;
+    // An older server does not send the next rate: use the plain rate of the level.
+    const next =
+      s.nextRatePerHour ?? realRate(seasonClock(), siteOutputPerHour(s.kind, s.stars, s.level + 1));
+    return rateGain(s.ratePerHour ?? 0, next);
+  }
+  const s = r.slots?.[t.position];
+  if (!s?.building) return null;
+  const b = s.building as SlotBuilding;
+  if (s.level >= slotMaxLevel(b)) return null;
+  if (isSlotProducer(b)) {
+    const plain = (l: number) => realRate(seasonClock(), slotOutputPerHour(b, l));
+    return rateGain(s.ratePerHour ?? plain(s.level), s.nextRatePerHour ?? plain(s.level + 1));
+  }
+  return `بعد الترقية: ${NEXT_EFFECT[b as Exclude<SlotBuilding, SlotProducer>](s.level + 1)}`;
+}
 
 const blockedText = (a: Extract<Action, { ok: false }>): string =>
   a.reason === 'max'
