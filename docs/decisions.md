@@ -1560,3 +1560,9 @@ he found 20 points too low, because a good player with a small lead should not b
 - The leader gets half the landmark points only when at least 40 points ahead of second place at the reading, before that night's
   points (`LANDMARKS.leaderGap`). Below that they are paid in full. Resource production was never cut.
 - Claude proposed 40; Hesham approved it and its release into the running season without a simulation first ("ادمج وارفع").
+
+## 2026-12-24 · Patch notes hold important changes only (owner decision)
+
+Narrows the 2026-12-15 rule that every noticeable change gets a note. Hesham: "عايزين الحاجات المهمة المؤثرة ف اللعبة بس نكتبها".
+
+- Only important changes that affect the game get an entry. Small fixes get none; the first one left out is the Diwan scroll fix.

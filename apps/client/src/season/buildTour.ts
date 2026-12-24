@@ -60,7 +60,7 @@ export function tourPager(ids: readonly string[], current: string, onStep: (step
     h,
     sig: 'tour-pager',
     data,
-    draw: ({ scene, parent, w, latest }) => {
+    draw: ({ scene, parent, w, scrolled, latest }) => {
       const label = kitText(scene, w / 2, h / 2, data.text, {
         size: 14,
         bold: true,
@@ -93,7 +93,7 @@ export function tourPager(ids: readonly string[], current: string, onStep: (step
         zone.on('pointerout', () => g.setAlpha(1));
         zone.on('pointerup', () => {
           g.setAlpha(1);
-          ((latest().data as PagerData | undefined) ?? data).onStep(step);
+          if (!scrolled()) ((latest().data as PagerData | undefined) ?? data).onStep(step);
         });
         parent.add([g, zone]);
       }

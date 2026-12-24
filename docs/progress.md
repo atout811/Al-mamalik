@@ -6,6 +6,15 @@
 
 ### Checkout and state
 
+- **2026-12-24 · Scrolling the Diwan no longer opens a kingdom (Claude, owner's report).** Branch `fix/diwan-scroll-tap`, worktree
+  `../Al-Mamalik-diwantap`, from 7c118ca. Merged into `codex/deploy-playtest` on the owner's word. Client only, no rule changed.
+  - **Cause:** the Diwan row's own touch zone never asked the panel whether the finger had scrolled (`scrolled()`). The report card
+    buttons (`inboxCard.ts`) and the region arrows (`buildTour.ts`) had the same gap; all three now ask. No patch note: the owner wants only important changes there.
+  - **Checked:** three new tests in `seasonM3.test.ts`; the Diwan and report ones pass only with the fix. All client, shared, server
+    and worker tests pass (worker run again in parts after a runner error with no failed test). Typecheck and lint have no errors. In the
+    local client at 390x700, a drag that began on a row scrolled the list and opened nothing, and a tap opened the kingdom.
+  - **Open:** no real phone; the report buttons and arrows were checked by tests only. Launch entries `diwan-api` / `diwan-client`.
+
 - **2026-12-24 · Leader cut only from a 40-point lead (Claude), merged into `codex/deploy-playtest` on the owner's word ("ادمج وارفع").** Branch `fix/leader-gap`, worktree `../Al-Mamalik-leadergap`,
   from 955bdcf. `runawayLeader` in shared `season/landmarks.ts`, used by the nightly reading and the landmark card, whose text now says
   points, not resources. No migration; a running season follows it from its next reading. Patch note `2026-12-24-leader-gap`.

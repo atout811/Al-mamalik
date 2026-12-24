@@ -139,7 +139,7 @@ function diwanRowBlock(row: DiwanRow, onTap: (() => void) | null): Block {
     h: ROW_H,
     sig: `diwan:${row.kingdom.id}:${row.rank}:${row.regionCount}:${subtitle}:${onTap ? 1 : 0}`,
     data: onTap,
-    draw: ({ scene, parent, w, latest }) => {
+    draw: ({ scene, parent, w, scrolled, latest }) => {
       const g = scene.add.graphics();
       g.fillStyle(row.isMe ? 0xf7ebd0 : WORLD.paper, 1).fillRoundedRect(0, 0, w, ROW_H, 12);
       g.lineStyle(row.isMe ? 2.5 : 1.5, WORLD.ink, row.isMe ? 1 : 0.75).strokeRoundedRect(0, 0, w, ROW_H, 12);
@@ -193,6 +193,7 @@ function diwanRowBlock(row: DiwanRow, onTap: (() => void) | null): Block {
         zone.on('pointerout', () => g.setAlpha(1));
         zone.on('pointerup', () => {
           g.setAlpha(1);
+          if (scrolled()) return;
           const fn = latest().data as (() => void) | null | undefined;
           fn?.();
         });

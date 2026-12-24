@@ -82,7 +82,7 @@ export function resultCard(
     h: CARD_H,
     sig: `result:${item.id}:${title}:${detail}:${onWatch ? 1 : 0}:${onRegion ? 1 : 0}:${onWarning ? 1 : 0}:${onWhy ? 1 : 0}`,
     data,
-    draw: ({ scene, parent, w, latest }) => {
+    draw: ({ scene, parent, w, scrolled, latest }) => {
       const g = scene.add.graphics();
       g.fillStyle(WORLD.paper, 1).fillRoundedRect(0, 0, w, CARD_H, 14);
       g.lineStyle(3, WORLD.ink, 1).strokeRoundedRect(0, 0, w, CARD_H, 14);
@@ -110,9 +110,9 @@ export function resultCard(
       buttons.forEach((button, index) => {
         const bwi = button.w ?? bw;
         x -= bwi;
-        pill(scene, parent, x, y, bwi, button.label, index === 0 && !!(onWatch || onWarning), () =>
-          button.tap((latest().data as ResultCardData | undefined) ?? data),
-        );
+        pill(scene, parent, x, y, bwi, button.label, index === 0 && !!(onWatch || onWarning), () => {
+          if (!scrolled()) button.tap((latest().data as ResultCardData | undefined) ?? data);
+        });
         x -= 6;
       });
     },

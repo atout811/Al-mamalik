@@ -2,6 +2,9 @@ import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { KingdomEconomyView, MapViewRegion, SeasonMapView } from '@mamalik/shared';
 import type * as KitTextMod from '../ui/kit/text.ts';
+import type { Block } from '../ui/panel/blocks.ts';
+import type * as DiwanMod from './diwanCard.ts';
+import type * as InboxMod from './inboxCard.ts';
 
 const m3Mocks = vi.hoisted(() => ({
   recycleSpy: vi.fn(),
@@ -112,6 +115,7 @@ class MockGraphics extends EventEmitter {
   fillRoundedRect = vi.fn().mockReturnThis();
   fillRect = vi.fn().mockReturnThis();
   fillCircle = vi.fn().mockReturnThis();
+  fillTriangle = vi.fn().mockReturnThis();
   lineStyle = vi.fn().mockReturnThis();
   strokeRoundedRect = vi.fn().mockReturnThis();
   strokeCircle = vi.fn().mockReturnThis();
@@ -1040,5 +1044,76 @@ describe('M3 Season Cards, everySecond Ticker & In-Place Patching', () => {
 
     (parent as unknown as MockContainer).destroy();
     expect(scene.timerEvents[1]?.removed).toBe(true);
+  });
+});
+
+describe('a scroll that starts on a row is not a tap', () => {
+  const zonesOf = async (block: Block, scrolled: () => boolean) => {
+    const Phaser = (await import('phaser')).default;
+    if (block.k !== 'custom') throw new Error('expected custom');
+    const scene = new Phaser.Scene() as unknown as Phaser.Scene;
+    const parent = scene.add.container(0, 0);
+    block.draw({
+      scene,
+      parent,
+      w: 360,
+      lockScroll: vi.fn(),
+      scrolled,
+      toLocal: () => ({ x: 0, y: 0 }),
+      tick: vi.fn(),
+      latest: () => block,
+    });
+    return collectZones(parent);
+  };
+
+  const cases: [string, (onTap: () => void) => Promise<Block>][] = [
+    [
+      'diwan row',
+      async (onTap) => {
+        const { diwanSheet } = await import('./diwanCard.ts');
+        const model = diwanSheet({
+          map: makeMap(makeRegion(), makeEconomy()),
+          now: T0,
+          inbox: null,
+          journalRanking: null,
+          onSelectKingdom: onTap,
+          onClose: vi.fn(),
+        } as unknown as Parameters<typeof DiwanMod.diwanSheet>[0]);
+        const row = model.blocks.find((b) => b.k === 'custom' && b.sig?.startsWith('diwan:'));
+        if (!row) throw new Error('no diwan row');
+        return row;
+      },
+    ],
+    [
+      'report card',
+      async (onTap) =>
+        (await import('./inboxCard.ts')).resultCard(
+          {
+            id: 'i1',
+            kind: 'warning',
+            createdAt: T0,
+            data: { regionName: 'القاهرة' },
+          } as unknown as Parameters<typeof InboxMod.resultCard>[0],
+          null,
+          onTap,
+        ),
+    ],
+    ['region arrows', async (onTap) => (await import('./buildTour.ts')).tourPager(['a', 'b'], 'a', onTap)],
+  ];
+
+  it.each(cases)('%s', async (_name, make) => {
+    const onTap = vi.fn();
+    let scrolled = true;
+    const zones = await zonesOf(await make(onTap), () => scrolled);
+    expect(zones.length).toBeGreaterThan(0);
+    for (const z of zones) {
+      z.emit('pointerdown');
+      z.emit('pointerup');
+    }
+    expect(onTap).not.toHaveBeenCalled();
+    scrolled = false;
+    zones[0]?.emit('pointerdown');
+    zones[0]?.emit('pointerup');
+    expect(onTap).toHaveBeenCalledTimes(1);
   });
 });

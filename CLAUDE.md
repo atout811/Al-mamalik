@@ -99,13 +99,14 @@ Change the schema through SQL migrations in `supabase/migrations/`, step by step
   section; never promote a candidate to an approved rule by documenting it. No separate handoff files.
 - Small steps: one feature per branch/PR, each ending with passing tests and a short demo note in the PR, not a
   new file in `docs/`.
-- **Patch notes with every update (owner decision, 2026-12-15):** every change that players can notice (feature,
-  balance, fix, look) must add its patch note in the same branch, before it is merged to the deploy branch. Add an
+- **Patch notes for important changes only (owner decision, 2026-12-24, narrows 2026-12-15):** a change that matters to
+  players and affects the game must add its patch note in the same branch, before it is merged to the deploy branch.
+  Small fixes (such as a scroll that counted as a tap) get no entry. Add an
   entry at the top of `PATCH_NOTES` in `apps/client/src/updates/patchNotes.ts` with a new unique `id` and the Cairo
   date. Never reuse or edit the `id` of a released entry: players would not see the new note. Say exactly what
   changed for the player, in short, plain Egyptian Arabic, with real numbers when a number changed; no internal
   names and nothing that is not in this update. Write ASCII digits (the sheet converts them). Changes players
-  cannot notice (docs, tests, refactors, tooling) get no entry; say so in the handoff.
+  cannot notice (docs, tests, refactors, tooling) get no entry either; say so in the handoff.
 - When a game rule is unclear, check `docs/GDD.md`. If it's still unclear, ask instead of guessing, and note the
   decision in `docs/decisions.md`.
 - When a screen needs something `docs/visual-language.md` doesn't cover, propose the addition to the user first.
