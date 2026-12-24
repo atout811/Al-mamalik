@@ -1,4 +1,3 @@
-import type { SimUnit } from '@mamalik/shared';
 /**
  * Free armies on the map (docs/visual-language.md: Army banner, Ring menu), drawn and hit-tested in Phaser:
  * - the banner of every own standing army: a pole with a pennant in the owner colour, three soldiers, and a
@@ -16,8 +15,7 @@ import { drawEmblemSymbol, emblemColors, emblemForColor, emblemIconKey } from '.
 import { markDirty } from '../ui/gameLife.ts';
 import { COLORS, kitText, playerColor, setKitText, WORLD } from '../ui/kit/index.ts';
 
-import { unitArt, unitScale, markerRole } from '../gallery/unitArt.ts';
-import { playFrom } from './mapLife.ts';
+import { mapSoldierTexture, mapSoldierUnit, poseSoldier, roadFacing, SOLDIER_FEET } from './mapSoldiers.ts';
 import type { Pt } from './mapGeometry.ts';
 import {
   armyChipText,
@@ -38,7 +36,10 @@ type Layer = Phaser.GameObjects.Layer;
 const GOLD = 0xffd54a;
 /** Banners stand above buildings and sites, with the road markers (mapArmies.ts). */
 const BANNER_DEPTH = 2900;
-const FIGURE_SCALE = 0.22;
+/** Side of a soldier's square drawing in world units. */
+const FIGURE_SIZE = 25;
+/** Standing soldiers look towards the player. */
+const STANDING = { dir: 'se', flip: false } as const;
 const CHIP_H = 24;
 const HIT = 28;
 const RING_R = 104;
@@ -218,20 +219,19 @@ export class MapArmyUi {
   private make(a: MapArmyView, at: Pt): Banner {
     const { scene, world, hud } = this.h;
     const colour = playerColor(a.color);
-    const role = markerRole(a);
-    const key = unitArt(scene, role, a.color, 'idle', this.h.reduced());
+    const key = mapSoldierTexture(scene, mapSoldierUnit(a), a.color);
     const c = scene.add.container(at[0], at[1]).setDepth(BANNER_DEPTH + at[1] / 10_000);
     const shadow = scene.add.graphics();
     shadow.fillStyle(WORLD.ink, 0.28).fillEllipse(0, 4, 48, 11);
     c.add(shadow);
     const figures: Phaser.GameObjects.Sprite[] = [];
-    if (scene.textures.exists(key)) {
+    if (key) {
       [-11, -2, 7].forEach((fx, n) => {
         const s = scene.add
           .sprite(fx, n === 1 ? 6 : 3, key, 0)
-          .setOrigin(0.5, 78 / 88)
-          .setScale(unitScale(role, 76 * FIGURE_SCALE));
-        if (!this.h.reduced() && scene.anims.exists(key)) playFrom(s, key, fx + 11);
+          .setOrigin(0.5, SOLDIER_FEET)
+          .setDisplaySize(FIGURE_SIZE, FIGURE_SIZE);
+        poseSoldier(s, 'idle', STANDING, !this.paused && !this.h.reduced(), fx + 11);
         figures.push(s);
       });
       figures.sort((p, q) => p.y - q.y);
@@ -338,22 +338,15 @@ export class MapArmyUi {
     this.paused = paused;
     for (const b of this.banners)
       for (const f of b.figures) {
-        if (paused || this.h.reduced()) {
-          if (f.anims?.isPlaying) f.anims.pause();
-        } else if (f.anims?.isPaused) {
-          f.anims.resume();
-        } else if (!f.anims?.isPlaying && this.h.scene.anims.exists(f.texture.key)) {
-          playFrom(f, f.texture.key, f.x + 11);
-        }
+        if (!paused) poseSoldier(f, 'idle', STANDING, !this.h.reduced(), f.x + 11);
+        else if (f.anims?.isPlaying) f.anims.pause();
       }
   }
 
   motionChanged() {
     for (const b of this.banners)
-      for (const f of b.figures) {
-        if (this.h.reduced()) f.stop().setFrame(0);
-        else if (!this.paused && this.h.scene.anims.exists(f.texture.key)) f.play(f.texture.key);
-      }
+      for (const f of b.figures)
+        poseSoldier(f, 'idle', STANDING, !this.paused && !this.h.reduced(), f.x + 11);
   }
 
   // ----------------------------------------------------------------- ring
@@ -646,22 +639,22 @@ export class MapArmyUi {
    * A finished batch: three soldiers walk from the barracks to the banner (or the reserve spot), then vanish
    * into it. Skipped under reduced motion.
    */
-  walk(from: Pt, to: Pt, color: number, role: SimUnit) {
+  walk(from: Pt, to: Pt, color: number, unit: string) {
     if (this.h.reduced() || this.h.far()) return;
     const s = this.h.scene;
 
-    const key = unitArt(s, role, color, 'run');
-    if (!s.textures.exists(key)) return;
+    const key = mapSoldierTexture(s, unit, color);
+    if (!key) return;
+    const facing = roadFacing(Math.atan2(to[1] - from[1], to[0] - from[0]));
     const dist = Math.hypot(to[0] - from[0], to[1] - from[1]);
     const duration = Phaser.Math.Clamp(dist * 14, 450, 1400);
     [-7, 0, 7].forEach((off, i) => {
       const sprite = s.add
         .sprite(from[0] + off, from[1] + 6 + Math.abs(off) * 0.3, key, 0)
-        .setOrigin(0.5, 78 / 88)
-        .setScale(unitScale(role, 76 * FIGURE_SCALE))
-        .setDepth(BANNER_DEPTH + 1)
-        .setFlipX(to[0] < from[0]);
-      if (s.anims.exists(key)) sprite.play(key);
+        .setOrigin(0.5, SOLDIER_FEET)
+        .setDisplaySize(FIGURE_SIZE, FIGURE_SIZE)
+        .setDepth(BANNER_DEPTH + 1);
+      poseSoldier(sprite, 'walk', facing, true, i * 4);
       this.h.world.add(sprite);
       s.tweens.add({
         targets: sprite,

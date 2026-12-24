@@ -313,11 +313,21 @@ export const ROAD_SPAN = { from: 0.22, to: 0.78 } as const;
 export const onRoad = (progress: number): number =>
   ROAD_SPAN.from + (ROAD_SPAN.to - ROAD_SPAN.from) * Math.min(1, Math.max(0, progress));
 
-/** h:mm, or minutes ("45 د") under an hour, in Arabic-Indic digits: calm, it changes once a minute. */
+/** Time left with its units: "1 س و26 د", "2 س", "45 د". It changes once a minute. */
 export function chipTime(ms: number): string {
   const min = Math.max(1, Math.ceil(ms / 60_000));
   if (min < 60) return `${arDigits(min)} د`;
-  return arDigits(`${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`);
+  const h = `${arDigits(Math.floor(min / 60))} س`;
+  return min % 60 ? `${h} و${arDigits(min % 60)} د` : h;
+}
+
+/** `chipTime` for places redrawn every second: under an hour it also counts seconds, "45 د و10 ث". */
+export function liveChipTime(ms: number): string {
+  const s = Math.max(1, Math.ceil(ms / 1000));
+  if (s >= 3600) return chipTime(ms);
+  if (s < 60) return `${arDigits(s)} ث`;
+  const m = `${arDigits(Math.floor(s / 60))} د`;
+  return s % 60 ? `${m} و${arDigits(s % 60)} ث` : m;
 }
 
 /** Owned regions with stationed forces that can reach `targetId` (or `fromId` if specified). */

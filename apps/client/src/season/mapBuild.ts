@@ -40,7 +40,7 @@ import {
   type TrayRect,
   type TrayViewModel,
 } from './buildTray.ts';
-import { countdown, num } from './economyView.ts';
+import { dockTime, num } from './economyView.ts';
 import { gameNow } from './gameClock.ts';
 import { SITE_ICON, STAR_EMPTY_KEY, STAR_KEY } from './siteArt.ts';
 import {
@@ -52,6 +52,7 @@ import {
   type MoveStarts,
 } from './workDock.ts';
 import type { Pt } from './mapGeometry.ts';
+import { mapSoldierFrame } from './mapSoldiers.ts';
 
 type Layer = Phaser.GameObjects.Layer;
 
@@ -75,7 +76,8 @@ export type BuildHost = {
   sitePos: (regionId: string, position: number) => Pt | null;
   slotPos: (regionId: string, position: number) => Pt | null;
   slotTexture: (b: SlotBuilding) => string;
-  unitTexture: (u: SimUnit) => string;
+  /** The painted soldier in my colour, or null while it loads. */
+  unitTexture: (u: SimUnit) => string | null;
   addClose: (o: Phaser.GameObjects.GameObject) => void;
   dropClose: (list: Phaser.GameObjects.GameObject[]) => void;
   focusAt: (p: Pt) => void;
@@ -997,9 +999,8 @@ export class MapBuild {
       return img.setScale(32 / Math.max(img.width, img.height));
     }
     const key = this.h.unitTexture(art.type === 'army' ? 'swordsman' : art.unit);
-    if (!s.textures.exists(key)) return null;
-    const img = s.add.image(0, 2, key, 0);
-    return img.setOrigin(0.5, 0.61).setScale(32 / 58);
+    if (!key) return null;
+    return s.add.image(0, 1, key, mapSoldierFrame('se', 'idle', 0)).setDisplaySize(42, 42);
   }
 
   private buildDock(items: DockItem[]) {
@@ -1091,7 +1092,7 @@ export class MapBuild {
           .arc(0, 0, r - 1, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * item.progress)
           .strokePath();
       const t = cell.c.getByName('time') as Phaser.GameObjects.Text;
-      const label = item.done ? 'خلص' : countdown(item.leftMs);
+      const label = item.done ? 'خلص' : dockTime(item.leftMs);
       if (t.getData('label') !== label) {
         t.setData('label', label);
         setKitText(t, label);

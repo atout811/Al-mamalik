@@ -6,7 +6,6 @@ import {
   loadSeasonEnvironment,
   siteSheetKey,
 } from './seasonEnvironment.ts';
-import { unitArt } from '../gallery/unitArt.ts';
 /**
  * The season's world map (step 3), the home screen of a running season. One round island in the Tiny Swords
  * diorama style (docs/visual-language.md): territories with owner-colour borders, roads, site sprites with ★,
@@ -31,6 +30,7 @@ import {
 } from '@mamalik/shared';
 import { gameNow } from './gameClock.ts';
 import { MapArmies } from './mapArmies.ts';
+import { keepMapSoldiers, mapSoldierTexture, preloadMapSoldiers } from './mapSoldiers.ts';
 import {
   liveProgress,
   onRoad,
@@ -474,6 +474,7 @@ export class SeasonMapScene extends AtlasScene {
     loadArabianBiomes(this);
     loadSeasonEnvironment(this);
     loadLandmarkArt(this);
+    preloadMapSoldiers(this);
     loadSeasonBuildings(this, true);
     // Colours 4–11 are palette swaps of the blue sheets (factionArt.ts).
     const factions = factionsFor(this.view_.kingdoms.map((k) => k.color));
@@ -546,6 +547,7 @@ export class SeasonMapScene extends AtlasScene {
   }
 
   override create() {
+    keepMapSoldiers(this);
     super.create();
     createSeasonEnvironmentAnims(this);
     if (this.pendingFocusRegionId) {
@@ -1610,7 +1612,7 @@ export class SeasonMapScene extends AtlasScene {
         sitePos: (id, pos) => this.sitePos.get(`${id}:${pos}`) ?? null,
         slotPos: (id, pos) => this.slotPos(id, pos),
         slotTexture: (b) => slotBuildingKey(this, b, this.myColor()),
-        unitTexture: (u) => unitArt(this, u, this.myColor(), 'idle', true),
+        unitTexture: (u) => mapSoldierTexture(this, u, this.myColor()),
         addClose: (o) => {
           (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(this.tier !== 'far');
           this.closeObjects.push(o);

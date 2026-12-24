@@ -45,13 +45,14 @@ import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { everySecond } from './buildUi.ts';
 import { durationText, stockNow } from './economyView.ts';
 import { gameNow } from './gameClock.ts';
-import { chipTime } from './mapArmies.ts';
 import {
   activeWarnings,
   arrivalText,
+  chipTime,
   fillArmy,
   goalsFor,
   leavesEmpty,
+  liveChipTime,
   SIZE_NAME,
   stayingHome,
   v6OutcomeHint,
@@ -709,7 +710,7 @@ export function warningBanner(
       let lastText = '';
       const tick = () => {
         const d = (latest().data as WarnBannerData | undefined) ?? data;
-        const text = `⚠ جيش ${d.who} جاي على ${d.regionName} · ${chipTime(d.w.arrivesAt - gameNow())}${d.more}`;
+        const text = `⚠ جيش ${d.who} جاي على ${d.regionName} · ${liveChipTime(d.w.arrivesAt - gameNow())}${d.more}`;
         if (lastText !== text) {
           lastText = text;
           setKitText(t, text);

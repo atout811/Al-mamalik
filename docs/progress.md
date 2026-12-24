@@ -6,6 +6,19 @@
 
 ### Checkout and state
 
+- **2026-12-24 · Painted soldiers on the map, carved sheet frame, times with units (owner request; branch
+  `fix/map-soldiers-card-frames`, worktree `../Al-Mamalik-polish`, from b7d5523; merged into `codex/deploy-playtest` on the owner's word ("ادمج")).** Client only,
+  patch note `2026-12-24-map-soldiers`.
+  - **Built:** `season/mapSoldiers.ts` cuts the battle soldiers into one small sheet per unit and player colour. Marching
+    armies, standing banners, trained soldiers walking out and the training icon use it. An own army shows its biggest
+    group; everyone else's shows Sanad, so nothing leaks through the fog. `Banner.png` is the frame of `WoodTable.png` over
+    parchment (`tools/art/build_sheet_frame.py`, run after `build_ui.py`), so every big sheet changed, not only the region
+    card. `chipTime`, `liveChipTime` and `countdown` write units; map times count seconds in the last hour.
+  - **Seen in headless Edge at 390x844 and 360x640** on local data with five injected armies: map near, zoomed and far,
+    region card, training tab, armies list, More.
+  - **Not checked:** a real phone, a march sent through the server, and memory with 20 players on one map.
+  - **Next:** look at it on a real phone during the trial season.
+
 - **2026-12-24 · New-player guide reordered (Claude), merged into `codex/deploy-playtest` on the owner's word ("ادمج").** Worktree
   `../Al-Mamalik-guide`, from 0b1126d with 7f3baf7 (home layout) merged in. Approved by the owner; rules in `docs/decisions.md`.
   Patch note `2026-12-24-guide`. Client only, no migration.

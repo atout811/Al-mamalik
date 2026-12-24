@@ -5,6 +5,7 @@ import {
   arrivalText,
   attackOption,
   chipTime,
+  liveChipTime,
   onRoad,
   ROAD_SPAN,
   goalsFor,
@@ -279,9 +280,13 @@ describe('army marker placement', () => {
     expect(onRoad(0.5)).toBeCloseTo((ROAD_SPAN.from + ROAD_SPAN.to) / 2);
   });
   it('timer chips use Arabic-Indic digits and change once a minute', () => {
-    expect(chipTime(9 * 3_600_000 + 36 * 60_000)).toBe('٩:٣٦');
+    expect(chipTime(9 * 3_600_000 + 36 * 60_000)).toBe('٩ س و٣٦ د');
     expect(chipTime(45 * 60_000)).toBe('٤٥ د');
     expect(chipTime(10_000)).toBe('١ د');
+    expect(chipTime(7_200_000)).toBe('٢ س');
+    expect(liveChipTime(86 * 60_000)).toBe('١ س و٢٦ د');
+    expect(liveChipTime(45 * 60_000 + 10_000)).toBe('٤٥ د و١٠ ث');
+    expect(liveChipTime(9_000)).toBe('٩ ث');
   });
 });
 

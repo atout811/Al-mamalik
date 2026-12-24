@@ -120,10 +120,10 @@ describe('site and slot actions', () => {
 
 describe('time text', () => {
   it('reads in Arabic-Indic digits', () => {
-    expect(durationText(200_000)).toBe('٣:٢٠');
+    expect(durationText(200_000)).toBe('٣ د ٢٠ ث');
     expect(durationText(3 * 60_000)).toBe('٣ د');
     expect(durationText(150 * 60_000)).toBe('ساعتين و٣٠ د');
-    expect(countdown(65_000)).toBe('١:٠٥');
-    expect(countdown(HOUR + 2_000)).toBe('١:٠٠:٠٢');
+    expect(countdown(65_000)).toBe('١ د ٥ ث');
+    expect(countdown(HOUR + 2_000)).toBe('١ س');
   });
 });

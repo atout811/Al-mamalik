@@ -105,9 +105,10 @@ export function drawPips(
 export const frame = (scene: Phaser.Scene, y: number, w: number, h: number, warm: boolean) => {
   const row = scene.add.container(0, y, [new Patch(scene, 'paper', 0, 0, w, h, 0.5)]);
   if (warm) {
-    row.add(scene.add.rectangle(4, 4, w - 8, h - 8, 0xffd54a, 0.22).setOrigin(0, 0));
+    // Lit from inside, so the carved frame stays whole.
+    row.add(scene.add.rectangle(8, 9, w - 16, h - 18, 0xffd54a, 0.3).setOrigin(0, 0));
     const g = scene.add.graphics();
-    g.lineStyle(2.5, 0xc99a2e, 1).strokeRoundedRect(3, 3, w - 6, h - 6, 8);
+    g.lineStyle(2.5, 0xc99a2e, 1).strokeRoundedRect(9, 10, w - 18, h - 20, 3);
     row.add(g);
   }
   return row;
@@ -147,7 +148,7 @@ function typeGrid(r: MapViewRegion, ui: TrainUi, v6: TrainV6Ui, available: reado
           bold: true,
           align: 'center',
         }).setOrigin(0.5);
-        if (name.width > rc.w - 6) name.setScale((rc.w - 6) / name.width);
+        if (name.width > rc.w - 22) name.setScale((rc.w - 22) / name.width);
         tile.add(name);
         const zone = scene.add.zone(0, 0, rc.w, rc.h).setOrigin(0, 0).setInteractive({ useHandCursor: true });
         zone.on('pointerup', () => {
@@ -179,9 +180,9 @@ function detailCard(ui: TrainUi, d: Detail): Block {
     draw: ({ scene, parent, w }) => {
       const card = frame(scene, 0, w, h, false);
       const tok = drawFighterToken(scene, d.unit, d.level, { r: 22 });
-      tok.setPosition(w - 36, 38);
+      tok.setPosition(w - 44, 40);
       card.add(tok);
-      const tx = w - 74;
+      const tx = w - 82;
       const name = kitText(scene, tx, 20, V6_UNIT_NAMES[d.unit].nameAr, { size: 17, bold: true }).setOrigin(
         1,
         0.5,

@@ -198,14 +198,21 @@ export function durationText(ms: number): string {
   return `${hours(h)} و${mins(m)}`;
 }
 
-/** Live countdown: "4:07" or "1:02:35". */
+/** Live countdown with its units: "4 د 7 ث", or "1 س 2 د" from an hour up. */
 export function countdown(ms: number): string {
   const s = Math.max(0, Math.ceil(ms / 1000));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const sec = s % 60;
-  const p = (n: number) => String(n).padStart(2, '0');
-  return arDigits(h > 0 ? `${h}:${p(m)}:${p(sec)}` : `${m}:${p(sec)}`);
+  if (h > 0) return arDigits(m ? `${h} س ${m} د` : `${h} س`);
+  if (m > 0) return arDigits(sec ? `${m} د ${sec} ث` : `${m} د`);
+  return arDigits(`${sec} ث`);
+}
+
+/** Countdown for the narrow pill under a map work icon: only its biggest unit under an hour. */
+export function dockTime(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return s >= 60 && s < 3600 ? arDigits(`${Math.ceil(s / 60)} د`) : countdown(ms);
 }
 
 /** Whole numbers for display, Arabic-Indic digits, no separators (narrow HUD cells). */

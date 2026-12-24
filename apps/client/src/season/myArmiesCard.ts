@@ -9,7 +9,7 @@ import { aidBrief } from './aidCard.ts';
 import { unitsLine } from './armyCard.ts';
 import { headCount, unitsOf } from './armyView.ts';
 import { dangerChip } from './buildUi.ts';
-import { activeWarnings, arrivalText } from './marchView.ts';
+import { activeWarnings, chipTime } from './marchView.ts';
 import type { RegionTab } from './regionBuildCard.ts';
 import { countTotal } from './trainView.ts';
 
@@ -24,20 +24,17 @@ function shortUnits(units: Parameters<typeof unitsLine>[0]): string {
   return `${unitsLine(top)} · و${arDigits(countTotal(units) - countTotal(top))} غيرهم`;
 }
 
-function armySubtitle(map: SeasonMapView, a: MapArmyView, now: number): string {
+function armySubtitle(map: SeasonMapView, a: MapArmyView): string {
   const units = unitsLine(unitsOf(a));
   if (a.status === 'idle') return `واقف في ${regionName(map, a.regionId)} — ${units}`;
   if (a.status === 'moving') {
-    const eta = a.arrivesAt ? ` — يوصل ${arrivalText(a.arrivesAt, now)}` : '';
-    return `تحريك لـ ${regionName(map, a.targetRegionId ?? a.to)}${eta}`;
+    return `تحريك لـ ${regionName(map, a.targetRegionId ?? a.to)}`;
   }
   if (a.status === 'marching') {
-    const eta = a.arrivesAt ? ` — ${arrivalText(a.arrivesAt, now)}` : '';
-    return `هجوم على ${regionName(map, a.targetRegionId ?? a.to)}${eta}`;
+    return `هجوم على ${regionName(map, a.targetRegionId ?? a.to)}`;
   }
   if (a.status === 'fighting') return `بيحارب في ${regionName(map, a.targetRegionId ?? a.to)}`;
-  const eta = a.arrivesAt ? ` — يوصل ${arrivalText(a.arrivesAt, now)}` : '';
-  return `راجع لـ ${regionName(map, a.targetRegionId ?? a.to)}${eta}`;
+  return `راجع لـ ${regionName(map, a.targetRegionId ?? a.to)}`;
 }
 
 export function myArmiesSheet(opts: {
@@ -58,8 +55,8 @@ export function myArmiesSheet(opts: {
       const attacker = map.kingdoms.find((k) => k.id === w.attackerKingdomId)?.name ?? 'عدو';
       blocks.push({
         k: 'row',
-        title: `هجوم من ${attacker} على ${regionName(map, w.regionId)}`,
-        subtitle: `يوصل ${arrivalText(w.arrivesAt, now)} · دوس للتفاصيل وتجهيز الدفاع`,
+        title: `${attacker} جاي على ${regionName(map, w.regionId)}`,
+        subtitle: `يوصل بعد ${chipTime(w.arrivesAt - now)} · جهّز الدفاع`,
         value: '‹',
         h: 64,
         onTap: () => opts.onFocusWarning(w),
@@ -91,8 +88,8 @@ export function myArmiesSheet(opts: {
       blocks.push({
         k: 'row',
         title: `${arDigits(headCount(a))} جندي — ${unitsLine(unitsOf(a))}`,
-        subtitle: armySubtitle(map, a, now),
-        value: '‹',
+        subtitle: armySubtitle(map, a),
+        value: a.arrivesAt && a.arrivesAt > now ? chipTime(a.arrivesAt - now) : '‹',
         h: 68,
         onTap: () => opts.onFocusArmy(a),
       });

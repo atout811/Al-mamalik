@@ -74,17 +74,18 @@ export const PATCHES = {
       [256, 43],
     ],
   ),
+  /** The big sheet: the carved frame of `table` over parchment (tools/art/build_sheet_frame.py), same cells. */
   banner: paper(
     'ts:ui:banner',
     [
-      [28, 100],
+      [44, 84],
       [192, 64],
       [320, 84],
     ],
     [
-      [60, 68],
+      [43, 85],
       [192, 64],
-      [320, 111],
+      [320, 103],
     ],
   ),
   table: paper(

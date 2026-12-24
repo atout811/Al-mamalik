@@ -16,7 +16,7 @@ import { T_SHADOW } from '../ui/tsAssets.ts';
 import type { Pt } from './mapGeometry.ts';
 import {
   aidMarchGroup,
-  chipTime,
+  liveChipTime,
   groupArmies,
   liveProgress,
   onRoad,
@@ -24,13 +24,11 @@ import {
   type ArmyGroup,
 } from './marchView.ts';
 
-export { chipTime } from './marchView.ts';
-import { unitArt, unitScale, markerRole } from '../gallery/unitArt.ts';
-import { playFrom } from './mapLife.ts';
+import { mapSoldierTexture, mapSoldierUnit, poseSoldier, roadFacing, SOLDIER_FEET } from './mapSoldiers.ts';
 
 const DANGER = 0x8a2a20;
-/** 30% larger than the first cut so an army reads at 360 px; scale relative to the original 76px figure. */
-const FIGURE_SCALE = 0.25;
+/** Side of a soldier's square drawing in world units; the man fills about three quarters of it. */
+const FIGURE_SIZE = 28;
 const FIGURES: readonly Pt[] = [
   [-12, -1],
   [0, 4],
@@ -39,7 +37,8 @@ const FIGURES: readonly Pt[] = [
 /** Finger radius around a marker, in screen px (a 48 px target). */
 const HIT = 24;
 const CHIP_H = 24;
-const CHIP_LIFT = 44;
+/** The chip floats above the owner's medallion at any zoom. */
+const chipLift = (zoom: number): number => Math.max(44, 38 * zoom + 14);
 /** Markers stand above buildings and sites, under the clouds of the fog. */
 const MARKER_DEPTH = 2900;
 
@@ -57,6 +56,8 @@ type Marker = {
   pts: Pt[];
   close: Phaser.GameObjects.Container;
   figures: Phaser.GameObjects.Sprite[];
+  /** The direction the soldiers are drawn in now. */
+  facing: ReturnType<typeof roadFacing> | null;
   far: Phaser.GameObjects.Graphics;
   chip: Chip | null;
   chipText: string;
@@ -124,9 +125,7 @@ export class MapArmies {
   private make(group: ArmyGroup, pts: Pt[]): Marker {
     const { scene, world, hud } = this.h;
     const colour = playerColor(group.lead.color);
-    // The owner's colour on the pack soldier (colours 4–11 are palette swaps of the blue sheet).
-    const role = markerRole(group.lead);
-    const key = unitArt(scene, role, group.lead.color, 'run', this.h.reduced());
+    const key = mapSoldierTexture(scene, mapSoldierUnit(group.lead), group.lead.color);
     const close = scene.add.container(0, 0);
     // The pack's soft shadow under the soldiers so they read on any ground.
     if (scene.textures.exists(T_SHADOW))
@@ -137,7 +136,7 @@ export class MapArmies {
       close.add(shadow);
     }
     const figures: Phaser.GameObjects.Sprite[] = [];
-    if (!scene.textures.exists(key)) {
+    if (!key) {
       // Sprites not loaded: three small drawn soldiers in the owner's colour, so the army is never invisible.
       const g = scene.add.graphics();
       for (const [fx, fy] of FIGURES) {
@@ -152,9 +151,8 @@ export class MapArmies {
       for (const [fx, fy] of FIGURES) {
         const s = scene.add
           .sprite(fx, fy, key, 0)
-          .setOrigin(0.5, 78 / 88)
-          .setScale(unitScale(role, 76 * FIGURE_SCALE));
-        if (!this.h.reduced() && scene.anims.exists(key)) playFrom(s, key, fx + 12);
+          .setOrigin(0.5, SOLDIER_FEET)
+          .setDisplaySize(FIGURE_SIZE, FIGURE_SIZE);
         figures.push(s);
       }
       // Back figures first so the front one overlaps them.
@@ -226,6 +224,7 @@ export class MapArmies {
       pts,
       close,
       figures,
+      facing: null,
       far,
       chip,
       chipText: '',
@@ -268,8 +267,7 @@ export class MapArmies {
         .setVisible(!far)
         .setPosition(p.x, p.y)
         .setDepth(MARKER_DEPTH + p.y / 10_000);
-      const left = Math.cos(p.angle) < 0;
-      for (const f of m.figures) f.setFlipX(left);
+      this.face(m);
       m.far
         .setVisible(far)
         .setPosition(p.x, p.y)
@@ -288,7 +286,7 @@ export class MapArmies {
 
       if (!m.chip) continue;
       const at = m.group.chipAt ?? now;
-      const time = chipTime(at - now);
+      const time = liveChipTime(at - now);
       const lead = m.group.lead;
       this.paintChip(
         m,
@@ -301,8 +299,18 @@ export class MapArmies {
               : time,
       );
       const [sx, sy] = this.h.screen([p.x, p.y]);
-      m.chip.c.setVisible(!far).setPosition(sx, sy - CHIP_LIFT);
+      m.chip.c.setVisible(!far).setPosition(sx, sy - chipLift(zoom));
     }
+  }
+
+  /** Turn the soldiers along the road. A paused marker keeps its pose until it moves again. */
+  private face(m: Marker, again = false) {
+    const next = roadFacing(m.at.angle);
+    const same = m.facing?.dir === next.dir && m.facing.flip === next.flip;
+    if (m.facing && !again && (same || this.paused)) return;
+    m.facing = next;
+    const moving = !this.paused && !this.h.reduced();
+    for (const f of m.figures) poseSoldier(f, 'walk', next, moving, f.x + 12);
   }
 
   private spawnLeaves(m: Marker, fxNow: number) {
@@ -384,7 +392,8 @@ export class MapArmies {
       if (d > HIT) d = Infinity;
       if (m.chip?.c.visible) {
         const half = Math.max(22, m.chip.t.width / 2 + 16);
-        if (Math.abs(tx - sx) <= half && Math.abs(ty - (sy - CHIP_LIFT)) <= 22) d = Math.min(d, 0);
+        if (Math.abs(tx - sx) <= half && Math.abs(ty - (sy - chipLift(this.h.zoom()))) <= 22)
+          d = Math.min(d, 0);
       }
       if (d < bestD) {
         best = m;
@@ -398,24 +407,14 @@ export class MapArmies {
     if (this.paused === paused) return;
     this.paused = paused;
     if (paused) this.clearLeaves();
-    for (const m of this.markers)
-      for (const f of m.figures) {
-        if (paused || this.h.reduced()) {
-          if (f.anims?.isPlaying) f.anims.pause();
-        } else if (f.anims?.isPaused) {
-          f.anims.resume();
-        } else if (!f.anims?.isPlaying && this.h.scene.anims.exists(f.texture.key)) {
-          playFrom(f, f.texture.key, f.x + 12);
-        }
-      }
+    for (const m of this.markers) {
+      if (!paused) this.face(m, true);
+      else for (const f of m.figures) if (f.anims?.isPlaying) f.anims.pause();
+    }
   }
 
   motionChanged() {
     if (this.h.reduced()) this.clearLeaves();
-    for (const m of this.markers)
-      for (const f of m.figures) {
-        if (this.h.reduced()) f.stop().setFrame(0);
-        else if (!this.paused && this.h.scene.anims.exists(f.texture.key)) f.play(f.texture.key);
-      }
+    for (const m of this.markers) this.face(m, true);
   }
 }

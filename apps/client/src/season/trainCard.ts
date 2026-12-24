@@ -138,9 +138,9 @@ function unitIcon(
 function rowFrame(scene: Phaser.Scene, y: number, w: number, h: number, warm: boolean) {
   const row = scene.add.container(0, y, [new Patch(scene, 'paper', 0, 0, w, h, 0.5)]);
   if (warm) {
-    row.add(scene.add.rectangle(4, 4, w - 8, h - 8, 0xffd54a, 0.22).setOrigin(0, 0));
+    row.add(scene.add.rectangle(8, 9, w - 16, h - 18, 0xffd54a, 0.3).setOrigin(0, 0));
     const g = scene.add.graphics();
-    g.lineStyle(2.5, 0xc99a2e, 1).strokeRoundedRect(3, 3, w - 6, h - 6, 8);
+    g.lineStyle(2.5, 0xc99a2e, 1).strokeRoundedRect(9, 10, w - 18, h - 20, 3);
     row.add(g);
   }
   return row;
