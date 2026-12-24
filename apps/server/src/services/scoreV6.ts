@@ -11,7 +11,7 @@ import {
   objectivePoints,
   objectiveSlot,
   leaderOfV6,
-  soleLeaderV6,
+  runawayLeader,
   rankScoresV6,
   landPointsV6,
   todayObjectivesV6,
@@ -238,7 +238,7 @@ export async function awardLandmarks(
   const clock = await scoreClock(q, seasonId);
   if (nextAt !== null && clock?.endsAt && sameScoreDay(clock.speed, clock.startsAt, at, clock.endsAt)) return;
   // The standing before tonight's points: they cannot change who counts as the leader.
-  const leader = soleLeaderV6(await rankingV6(q, seasonId, at))?.kingdomId;
+  const leader = runawayLeader(await rankingV6(q, seasonId, at))?.kingdomId;
   for (const a of awards)
     await awardObjective(q, {
       seasonId,

@@ -25,8 +25,10 @@ export const LANDMARKS = {
   points: { castle: 12, tower: 8 } as Readonly<Record<LandmarkKind, number>>,
   /** Share of its points the best, second, … landmark of one player pays; past the list it pays nothing. */
   rankShare: [1, 0.5] as readonly number[],
-  /** The sole leader at the reading gets this share of the landmark points; everyone else gets them in full. */
+  /** A leader far enough ahead at the reading gets this share of the landmark points; everyone else gets them in full. */
   leaderShare: 0.5,
+  /** Points ahead of second place from which `leaderShare` applies. A smaller lead costs nothing. */
+  leaderGap: 40,
   /** The season's last reading, at its very end, counts this many times. */
   finalNightMultiplier: 2,
   /** A landmark pays only if held for this long before the reading. */

@@ -28,9 +28,10 @@ const castle = (o: Partial<LandmarkView> = {}): LandmarkView => ({
   ...o,
 });
 
-function setup(place: LandmarkView, ranks: [number, number] = [1, 2], extra: object = {}) {
+function setup(place: LandmarkView, scores: [number, number] = [163, 123], extra: object = {}) {
   const onPick = vi.fn();
   const onAnnounce = vi.fn();
+  const rank = (i: 0 | 1) => (scores[i] < Math.max(...scores) ? 2 : 1);
   const map = {
     myKingdomId: 'me',
     kingdoms: [
@@ -40,8 +41,8 @@ function setup(place: LandmarkView, ranks: [number, number] = [1, 2], extra: obj
     regions: [{ id: 'x', name: 'سهل المها', ownerId: 'me' }],
     scoreV6: {
       board: [
-        { rank: ranks[0], name: 'هشام', points: 1, mine: true },
-        { rank: ranks[1], name: 'كريم', points: 1, mine: false },
+        { rank: rank(0), name: 'هشام', points: scores[0], mine: true },
+        { rank: rank(1), name: 'كريم', points: scores[1], mine: false },
       ],
     },
     landmarks: {
@@ -57,16 +58,22 @@ function setup(place: LandmarkView, ranks: [number, number] = [1, 2], extra: obj
 }
 
 describe('landmark card', () => {
-  it('tells the sole leader they get half and why', () => {
+  it('tells a runaway leader they get half and why', () => {
     const { text } = setup(castle());
     expect(text()).toContain('هتاخد ٦ نقط');
-    expect(text()).toContain('إنت الأول لوحدك');
+    expect(text()).toContain('سابق التاني بـ ٤٠ نقطة أو أكتر');
+  });
+
+  it('gives a close leader full points and says when that ends', () => {
+    const { text } = setup(castle(), [129, 123]);
+    expect(text()).toContain('هتاخد ١٢ نقطة');
+    expect(text()).toContain('إنت الأول وبتاخد النقط كاملة');
   });
 
   it('gives full points on a shared first place', () => {
-    const { text } = setup(castle(), [1, 1]);
+    const { text } = setup(castle(), [123, 123]);
     expect(text()).toContain('هتاخد ١٢ نقطة');
-    expect(text()).not.toContain('إنت الأول لوحدك');
+    expect(text()).not.toContain('إنت الأول');
   });
 
   it('says a late hold does not count, and marks a sealed castle', () => {

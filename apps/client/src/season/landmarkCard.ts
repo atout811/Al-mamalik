@@ -7,6 +7,7 @@ import {
   LANDMARK_AR,
   LANDMARKS,
   landmarkForecast,
+  runawayLeader,
   soleLeaderV6,
   type CastlePower,
   type LandmarkView,
@@ -121,11 +122,12 @@ export function landmarkCard(o: {
 
   if (me) {
     const board = map.scoreV6?.board ?? [];
-    const soleLeader = !!soleLeaderV6(board)?.mine;
+    const runaway = !!runawayLeader(board)?.mine;
+    const gap = pointsText(LANDMARKS.leaderGap);
     const shieldUntil = map.kingdoms.find((k) => k.id === me)?.shieldUntil ?? null;
     if (mine) {
       const shielded = shieldUntil !== null && shieldUntil > reading.at;
-      const points = landmarkForecast(view, me, { soleLeader, shieldUntil });
+      const points = landmarkForecast(view, me, { runaway, shieldUntil });
       const early = place.heldSince !== null && reading.at - place.heldSince < reading.minHeldMs;
       const several = view.places.filter((p) => p.ownerId === me).length > 1;
       blocks.push(
@@ -149,14 +151,21 @@ export function landmarkCard(o: {
         });
     }
     blocks.push(
-      soleLeader
+      runaway
         ? {
             k: 'text',
             size: 14,
             tone: 'gold',
-            text: 'إنت الأول لوحدك، فبتاخد نص نقط القلعة والأبراج، عشان الباقي يفضل عنده فرصة يلحقك.',
+            text: `سابق التاني بـ ${gap} أو أكتر، فبتاخد نص نقط القلعة والأبراج بس. مواردك زي ما هي.`,
           }
-        : { k: 'text', size: 14, tone: 'muted', text: 'اللي في المركز الأول لوحده بياخد نص النقط بس.' },
+        : {
+            k: 'text',
+            size: 14,
+            tone: 'muted',
+            text: soleLeaderV6(board)?.mine
+              ? `إنت الأول وبتاخد النقط كاملة. لو سبقت التاني بـ ${gap} أو أكتر هتاخد نصها.`
+              : `الأول بياخد نص النقط بس لو سابق التاني بـ ${gap} أو أكتر.`,
+          },
     );
   }
 

@@ -17,9 +17,15 @@ export function landmarkPoints(kinds: readonly LandmarkKind[], finalNight = fals
   return Math.round(total * (finalNight ? LANDMARKS.finalNightMultiplier : 1));
 }
 
-/** What a kingdom really gets of its landmark points: the sole leader only a share. */
-export const landmarkPay = (points: number, soleLeader: boolean): number =>
-  soleLeader ? Math.round(points * LANDMARKS.leaderShare) : points;
+/** The leader whose landmark points are cut: first by at least `LANDMARKS.leaderGap`; null while the race is close. */
+export function runawayLeader<T extends { rank: number; points: number }>(rows: readonly T[]): T | null {
+  const [first, second] = [...rows].sort((a, b) => b.points - a.points);
+  return first && second && first.points - second.points >= LANDMARKS.leaderGap ? first : null;
+}
+
+/** What a kingdom really gets of its landmark points: a runaway leader only a share. */
+export const landmarkPay = (points: number, runaway: boolean): number =>
+  runaway ? Math.round(points * LANDMARKS.leaderShare) : points;
 
 /** Held long enough to pay at `at`? `heldSince` null = nobody has taken it. */
 export const heldLongEnough = (heldSince: UtcMillis | null, at: UtcMillis, clock: SeasonClock): boolean =>
@@ -74,7 +80,7 @@ export interface LandmarksView {
 export function landmarkForecast(
   view: LandmarksView,
   kingdomId: string,
-  o: { soleLeader: boolean; shieldUntil?: UtcMillis | null },
+  o: { runaway: boolean; shieldUntil?: UtcMillis | null },
 ): number {
   const { at, minHeldMs, final } = view.reading;
   if (o.shieldUntil && o.shieldUntil > at) return 0;
@@ -86,7 +92,7 @@ export function landmarkForecast(
       held.map((p) => p.kind),
       final,
     ),
-    o.soleLeader,
+    o.runaway,
   );
 }
 

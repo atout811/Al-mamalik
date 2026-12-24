@@ -12,7 +12,7 @@ import {
 import { buildApp } from './app.ts';
 import { activeCastlePower, landmarkTaken, readLandmarks } from './services/landmarks.ts';
 import { completeJournal } from './services/journal.ts';
-import { awardObjective, completeScoreRead } from './services/scoreV6.ts';
+import { awardObjective, completeScoreRead, rankingV6 } from './services/scoreV6.ts';
 import { completeSeasonEnd } from './services/seasonEnd.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
@@ -48,8 +48,8 @@ const own = async (region: string, who: number, since: number) => {
 };
 const read = (at: number) => completeScoreRead(db, { seasonId, phase: 'hold' }, at);
 /** Puts a kingdom far ahead with points from an earlier day. */
-const lead = (who: number) =>
-  awardObjective(db, { seasonId, kingdomId: kingdoms[who] ?? '', kind: 'repel', at: T0 + HOUR, points: 90 });
+const lead = (who: number, by = 90) =>
+  awardObjective(db, { seasonId, kingdomId: kingdoms[who] ?? '', kind: 'repel', at: T0 + HOUR, points: by });
 const points = async () => {
   const rows = await db.query<{ kingdom_id: string; points: number }>(
     `select kingdom_id, points from score_events where season_id = $1 and slot = 'key_hold' order by awarded_at`,
@@ -161,7 +161,20 @@ describe('landmark season', () => {
     expect(await points()).toEqual([[0, 16]]);
   });
 
-  it('pays the sole leader half and everyone else in full', async () => {
+  it.each([
+    [39, 12],
+    [40, 6],
+  ])('a lead of %i points pays the castle holder %i', async (by, paid) => {
+    await own(castle, 0, NIGHT - 5 * HOUR);
+    const [first, second] = await rankingV6(db, seasonId, NIGHT);
+    await lead(0, by - ((first?.points ?? 0) - (second?.points ?? 0))); // the castle already adds land points
+    const [top, next] = await rankingV6(db, seasonId, NIGHT);
+    expect((top?.points ?? 0) - (next?.points ?? 0)).toBe(by);
+    await read(NIGHT);
+    expect(await points()).toEqual([[0, paid]]);
+  });
+
+  it('pays a runaway leader half and everyone else in full', async () => {
     await lead(0);
     await own(castle, 0, NIGHT - 5 * HOUR);
     await own(towers[0] ?? '', 1, NIGHT - 5 * HOUR);

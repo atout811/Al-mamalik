@@ -1551,3 +1551,12 @@ Hesham saw the side-by-side video and approved the look and finishing it ("عج�
 - Neither changes a rule, the server or the battle log.
 - **Chosen while building, not yet confirmed by Hesham:** at most three lands in a row, lost ones first; one tap skips them all; the
   news card waits until the scene ends.
+
+## 2026-12-24 · The leader is cut only when far ahead (owner decision)
+
+Replaces "the sole leader gets half" of 2026-12-22. Hesham saw it hit a leader on 129 points against 123 and asked for a threshold;
+he found 20 points too low, because a good player with a small lead should not be cut.
+
+- The leader gets half the landmark points only when at least 40 points ahead of second place at the reading, before that night's
+  points (`LANDMARKS.leaderGap`). Below that they are paid in full. Resource production was never cut.
+- Claude proposed 40; Hesham approved it and its release into the running season without a simulation first ("ادمج وارفع").

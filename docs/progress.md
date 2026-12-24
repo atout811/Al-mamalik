@@ -6,6 +6,13 @@
 
 ### Checkout and state
 
+- **2026-12-24 · Leader cut only from a 40-point lead (Claude), merged into `codex/deploy-playtest` on the owner's word ("ادمج وارفع").** Branch `fix/leader-gap`, worktree `../Al-Mamalik-leadergap`,
+  from 955bdcf. `runawayLeader` in shared `season/landmarks.ts`, used by the nightly reading and the landmark card, whose text now says
+  points, not resources. No migration; a running season follows it from its next reading. Patch note `2026-12-24-leader-gap`.
+  - **Checked:** leads of 39 and 40 points at a real nightly reading, and the three card texts. Typecheck and lint clean. Two unrelated
+    tests failed once in full runs (`march.test.ts` file read error, `app.test.ts` setup timeout under load) and passed when run again.
+  - **Open:** no simulation of the first-to-last gap, no phone check of the card.
+
 - **2026-12-24 · Clearer soldier upgrade sheet (Claude).** Branch `feat/upgrade-wording` (worktree `../Al-Mamalik-upgrade`) from
   955bdcf, merged into `codex/deploy-playtest` on the owner's word ("ادمج وارفع"). Players asked what "+5%" means.
   Wording only, no number changed: each row names the stats
