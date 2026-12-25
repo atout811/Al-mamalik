@@ -92,11 +92,29 @@ export class MapLife {
     private readonly reduced: () => boolean,
   ) {}
 
+  /**
+   * Add an entry to its group until its picture is destroyed. A redraw can remove a picture without clearing the
+   * group (a building's flag), and animating a destroyed one throws, which stops the whole map.
+   */
+  private keep<T>(
+    groups: Map<LifeGroup, T[]>,
+    group: LifeGroup,
+    entry: T,
+    pictures: readonly Phaser.GameObjects.GameObject[],
+  ) {
+    const list = groups.get(group) ?? [];
+    list.push(entry);
+    groups.set(group, list);
+    const forget = () => {
+      const at = list.indexOf(entry);
+      if (at >= 0) list.splice(at, 1);
+    };
+    for (const o of pictures) o.once('destroy', forget);
+  }
+
   /** Register a looping sheet (texture key = animation key) standing at world (x, y). */
   loop(s: Phaser.GameObjects.Sprite, x: number, y: number, group: LifeGroup = 'world') {
-    const list = this.loops.get(group) ?? [];
-    list.push({ s, x, y });
-    this.loops.set(group, list);
+    this.keep(this.loops, group, { s, x, y }, [s]);
     s.setData('start', Math.floor(Math.abs(x * 7 + y * 3)) % 8);
     this.lastCull = -1e9;
   }
@@ -110,9 +128,7 @@ export class MapLife {
     amp = 0.045,
     group: LifeGroup = 'world',
   ) {
-    const list = this.sways.get(group) ?? [];
-    list.push({ s, x, y, phase, amp });
-    this.sways.set(group, list);
+    this.keep(this.sways, group, { s, x, y, phase, amp }, [s]);
   }
 
   /** Rising puffs: warm visible chimney smoke or dark smoke over a fire. Returns the puffs (caller owns them). */
@@ -130,9 +146,8 @@ export class MapLife {
         .setDepth(3200 + y),
     );
     this.world.add(puffs);
-    const list = this.smokes.get(group) ?? [];
-    list.push({ puffs, x, y, phase, rise: chimney ? 38 : 42, size: chimney ? 3.8 : 4.5 });
-    this.smokes.set(group, list);
+    const smoke = { puffs, x, y, phase, rise: chimney ? 38 : 42, size: chimney ? 3.8 : 4.5 };
+    this.keep(this.smokes, group, smoke, puffs);
     return puffs;
   }
 
@@ -204,9 +219,7 @@ export class MapLife {
     drift = 0,
     group: LifeGroup = 'world',
   ) {
-    const list = this.glints.get(group) ?? [];
-    list.push({ obj, x, y, baseScale: obj.scaleX || 1, phase, drift });
-    this.glints.set(group, list);
+    this.keep(this.glints, group, { obj, x, y, baseScale: obj.scaleX || 1, phase, drift }, [obj]);
   }
 
   /** Forget a group's loops, glints and smoke (their objects are destroyed by the caller). */

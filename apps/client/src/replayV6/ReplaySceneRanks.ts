@@ -5,6 +5,7 @@
  * are all read from the log. Ends with the breakdown card (`whyBattleRanks`).
  */
 import Phaser from 'phaser';
+import { FrameShare } from '../ui/frameShare.ts';
 import { buffIconKey, loadBuffIcons, type BuffIcon } from '../ui/buffIcons.ts';
 import {
   BATTLE_KIT,
@@ -89,8 +90,6 @@ export interface ReplaySceneRanksOpts {
 const HEADER = 56;
 const CONTROLS = 76;
 const SPEEDS = [1, 2, 4] as const;
-/** Preparing time taken from each frame before the field opens. */
-const OPENING_FRAME_MS = 12;
 const INTRO_MS = 900;
 const GOLD = 0xf2c14e;
 const SIDE_COLOR = { attacker: 0x2a9d8f, defender: 0xc0463a } as const;
@@ -293,6 +292,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
 
   /** The soldiers' pictures, made over a few frames before the field opens; null: the field is open. */
   private opening: Generator<unknown, void, undefined> | null = null;
+  private readonly openingShare = new FrameShare(12, 200, 2);
 
   create() {
     this.cameras.main.setBackgroundColor(0x1e150e);
@@ -909,14 +909,10 @@ export class ReplaySceneRanks extends Phaser.Scene {
 
   override update(_time: number, delta: number) {
     if (this.opening) {
-      const until = performance.now() + OPENING_FRAME_MS;
-      do
-        if (this.opening.next().done) {
-          this.opening = null;
-          this.open();
-          return;
-        }
-      while (performance.now() < until);
+      const opening = this.opening;
+      if (this.openingShare.run(() => !opening.next().done)) return;
+      this.opening = null;
+      this.open();
       return;
     }
     const dt = Math.min(50, delta);

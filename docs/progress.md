@@ -6,6 +6,22 @@
 
 ### Checkout and state
 
+- **2026-12-25 · The map stopped moving under the finger; slow opening on weak phones (Claude, players' complaint and a player's video).**
+  Branch `fix/performance` (worktree `../Al-Mamalik-perf`) from 23eb61f. Merged into `codex/deploy-playtest` on the owner's word, during the trial season. Client only; look and
+  rules unchanged. Patch note `2026-12-25-map-stuck`.
+  - **Cause of the stuck map:** a slot building of level 3 carries a waving flag. A map refresh redraws the buildings and destroys that flag,
+    but `MapLife` kept animating it and threw; Phaser asks for no next frame after an error, so the map stopped drawing while taps and
+    sheets still worked. Since 537e463 (2026-12-24), when a refresh stopped clearing the flags' group. Reproduced with one ordinary refresh
+    for a kingdom with a level 3 fort, also on 319c4a1 (before the "Lighter game" release).
+  - **Cause of the slow opening:** a regression of "Lighter game": painting took a fixed 12 ms of every frame, so slow frames painted little.
+  - **Changed:** `MapLife` forgets a picture when it is destroyed; an error in a frame is reported once and no longer stops any on-demand
+    game (`guarded` in `ui/gameLife.ts`); opening work takes a share of the frame time (`ui/frameShare.ts`), nothing is drawn before the
+    map stands, and small images skip the early unpacking.
+  - **Measured** (software graphics, 4x slower processor, dev build): the map stands after 8.5 s before "Lighter game", 22.4 s in the
+    released version, 9.3 and 11.0 s now. Refresh, land won, land lost and land between others: the map keeps drawing, no errors.
+  - **Not checked:** a real phone; the complaining player's own account.
+  - **Open:** opening the map holds about 8 WebGL canvases (measured); phone browsers may allow fewer than desktop ones, and the oldest one goes blank past the limit.
+
 - **2026-12-25 · Clear all finished dock circles (Claude, owner's request).** Branch `feat/clear-finished-chips` (worktree
   `../Al-Mamalik-clear`) from f97952d. The owner approved the look and the release ("اعمل وارفع"), during the trial season. Client only.
   No patch note: the owner keeps the updates card for important changes.

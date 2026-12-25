@@ -126,6 +126,7 @@ vi.mock('phaser', () => {
           strokePath: vi.fn(() => g),
           generateTexture: vi.fn(),
           destroy: vi.fn(),
+          once: vi.fn(),
         };
         return g;
       }),
@@ -147,6 +148,7 @@ vi.mock('phaser', () => {
           draw: vi.fn(() => rt),
           render: vi.fn(() => rt),
           destroy: vi.fn(),
+          once: vi.fn(),
         };
         return rt;
       }),
@@ -183,6 +185,7 @@ vi.mock('phaser', () => {
             (name: string) => c.list.find((item) => (item as { name?: string })?.name === name) ?? null,
           ),
           destroy: vi.fn(),
+          once: vi.fn(),
         };
         return chainable(c);
       }),
@@ -206,6 +209,7 @@ vi.mock('phaser', () => {
           }),
           setRadius: vi.fn(() => a),
           destroy: vi.fn(),
+          once: vi.fn(),
         };
         return a;
       }),
@@ -225,6 +229,7 @@ vi.mock('phaser', () => {
             return r;
           }),
           destroy: vi.fn(),
+          once: vi.fn(),
         };
         return r;
       }),
@@ -256,6 +261,7 @@ vi.mock('phaser', () => {
           setData: vi.fn(() => im),
           getData: vi.fn(),
           destroy: vi.fn(),
+          once: vi.fn(),
         };
         return im;
       }),
@@ -280,6 +286,7 @@ vi.mock('phaser', () => {
           stop: vi.fn(() => sp),
           setFrame: vi.fn(() => sp),
           destroy: vi.fn(),
+          once: vi.fn(),
         };
         return sp;
       }),
@@ -351,6 +358,7 @@ vi.mock('../ui/kit/index.ts', async (importOriginal) => {
         setData: vi.fn(() => t),
         getData: vi.fn(),
         destroy: vi.fn(),
+        once: vi.fn(),
       };
       createdTexts.push(t);
       return t;

@@ -13,6 +13,12 @@ export type PatchNote = {
 
 export const PATCH_NOTES: readonly PatchNote[] = [
   {
+    id: '2026-12-25-map-stuck',
+    date: '2026-12-25',
+    title: 'تحسين الأداء',
+    items: ['تم تحسين أداء اللعبة.'],
+  },
+  {
     id: '2026-12-25-lighter-game',
     date: '2026-12-25',
     title: 'اللعبة بقت أخف',
