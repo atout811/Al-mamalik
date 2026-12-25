@@ -169,6 +169,13 @@ function attackBlocks(
       { k: 'text', text: 'مفيش جنود في أرضك اللي جنبها — درّب في الثكنة.', tone: 'bad', size: 14 },
       { k: 'button', label: 'روح للثكنة', onTap: f.onTrain },
     );
+  else if (f.option.kind === 'mountains')
+    out.push({
+      k: 'text',
+      text: 'بينكم جبل: مفيش طريق من أرضك ليها. علشان تهاجمها لازم توصل لها من ناحية تانية.',
+      tone: 'bad',
+      size: 14,
+    });
   else
     out.push({
       k: 'text',

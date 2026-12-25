@@ -185,10 +185,26 @@ async function slotsBy(db: Queryable, regionIds: readonly string[]) {
   return out;
 }
 
+/** Regions across a mountain wall from `own` land: seen over the peaks, though no road goes there. */
+export function overMountains(walls: readonly (readonly [string, string])[], own: ReadonlySet<string>) {
+  return new Set(walls.flatMap(([a, b]) => [...(own.has(a) ? [b] : []), ...(own.has(b) ? [a] : [])]));
+}
+
 /** Records the kingdom's current view of every region it sees, for the fog's "last seen" memory. */
 export async function refreshSightings(db: Queryable, seasonId: string, kingdomId: string, now: UtcMillis) {
-  const ids = [...(await visibleIds(db, seasonId, kingdomId))];
-  await saveSightings(db, kingdomId, now, ids);
+  const [ids, own, seasons] = await Promise.all([
+    visibleIds(db, seasonId, kingdomId),
+    db.query<{ id: string }>('select id from regions where season_id = $1 and owner_kingdom_id = $2', [
+      seasonId,
+      kingdomId,
+    ]),
+    db.query<{ walls: [string, string][] | null }>(
+      "select config->'kingdomsMap'->'walls' as walls from seasons where id = $1",
+      [seasonId],
+    ),
+  ]);
+  const across = overMountains(seasons[0]?.walls ?? [], new Set(own.map((r) => r.id)));
+  await saveSightings(db, kingdomId, now, [...new Set([...ids, ...across])]);
 }
 
 /** Freeze each partner's own border view, never a copy of another alliance's intelligence. */
@@ -351,13 +367,20 @@ export async function readSeasonMap(
       if (sight.has(road.region_b)) visible.add(road.region_a);
     }
   }
+  const kingdomsMap =
+    calendar?.config && typeof calendar.config === 'object' && 'kingdomsMap' in calendar.config
+      ? (calendar.config.kingdomsMap as NonNullable<SeasonMapView['season']['kingdomsMap']>)
+      : undefined;
+  // Over the mountains only the land itself shows, not armies or smoke, so it stays out of `visible`.
+  const inView = new Set([...visible, ...overMountains(kingdomsMap?.walls ?? [], own)]);
   const visibleList = [...visible];
+  const inViewList = [...inView];
   const [sites, ownSlots, burns, garrisons, armiesView] = await Promise.all([
-    visibleList.length
-      ? sitesBy(db, visibleList)
+    inViewList.length
+      ? sitesBy(db, inViewList)
       : Promise.resolve(new Map<string, { kind: string; stars: number; level: number }[]>()),
-    visibleList.length
-      ? slotsBy(db, visibleList)
+    inViewList.length
+      ? slotsBy(db, inViewList)
       : Promise.resolve(new Map<string, { building: string | null; level: number }[]>()),
     visibleList.length
       ? db.query<{ region_id: string; target: 'site' | 'slot'; position: number; at: Date }>(
@@ -419,7 +442,7 @@ export async function readSeasonMap(
       y: r.map_y,
       isCapital: capitals.has(r.id),
     };
-    if (visible.has(r.id)) {
+    if (inView.has(r.id)) {
       const mine = own.has(r.id);
       const slots = ownSlots.get(r.id) ?? [];
       const regionEco = mine ? (eco?.regions.get(r.id) ?? null) : null;
@@ -531,9 +554,7 @@ export async function readSeasonMap(
       calendar.config.arabianDawn === true
         ? { arabianDawn: true }
         : {}),
-      ...(calendar?.config && typeof calendar.config === 'object' && 'kingdomsMap' in calendar.config
-        ? { kingdomsMap: calendar.config.kingdomsMap as NonNullable<SeasonMapView['season']['kingdomsMap']> }
-        : {}),
+      ...(kingdomsMap ? { kingdomsMap } : {}),
       ...(eraPlan ? { eraPlan } : {}),
       ...(seasonHasBattleKit(calendar?.config) ? { battleKit: true as const } : {}),
       ...(seasonHasBattlePlan(calendar?.config) ? { battlePlan: true as const } : {}),

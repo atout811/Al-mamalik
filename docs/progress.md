@@ -6,6 +6,18 @@
 
 ### Checkout and state
 
+- **2026-12-25 · Land across a mountain is seen (Claude, owner's report with a screenshot).** Branch `feat/see-over-mountains` (worktree
+  `../Al-Mamalik-mountains`) from 178b991. **Not merged, not released**: waits for the owner's word. Patch note `2026-12-25-over-mountains`.
+  - **Cause:** sight followed roads only, and the kingdoms map has touching regions with a mountain wall and no road (`kingdomsMap.walls`).
+    The card then told the owner of the land beside it to get land beside it.
+  - **Changed:** `overMountains` in `seasonMap.ts` adds the other side of a wall to the view and to the last-seen memory, for the player's own
+    land only; armies and smoke still follow road sight. `attackOption` has a `mountains` answer and the card says no road leads there.
+  - **Checked:** all 2,108 tests, typecheck, lint; 4 new server tests (land shown, nothing for others, memory, army hidden); local season in headless
+    Edge at 390x844 and 360x640. Generated maps for 3 to 20 players, two seeds: every shared border is a road or a wall, except corners of
+    at most 17 units that touch a few regions on maps from 10 players up, left as they were.
+  - **Seen, not changed:** at 360 px the neutral owner row (`ownerRow`) runs its second line out of the frame.
+  - **Not checked:** a real phone; the live season.
+
 - **2026-12-25 · The map stopped moving under the finger; slow opening on weak phones (Claude, players' complaint and a player's video).**
   Branch `fix/performance` (worktree `../Al-Mamalik-perf`) from 23eb61f. Merged into `codex/deploy-playtest` on the owner's word, during the trial season. Client only; look and
   rules unchanged. Patch note `2026-12-25-map-stuck`.

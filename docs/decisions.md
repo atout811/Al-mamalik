@@ -1581,3 +1581,12 @@ Hesham: a passage is useless if the target behind it cannot be seen. He approved
 
 Owner request, approved from screenshots ("اعمل وارفع"). From two finished orders in the work dock, a gold button `شيلهم` clears every
 finished one in one tap, also those behind "+n". Running orders stay, and tapping one circle still flies to its land.
+
+## 2026-12-25 · Land across a mountain is seen (owner decision)
+
+Hesham's own land touched a region that stayed "unknown", because sight followed roads and mountains close that border. He
+approved seeing over the mountain ("تمام اعمل"), on a branch of its own, not yet released into the running season.
+
+- A player sees every region that borders their own land, also across a mountain wall: name, owner, terrain, sites and stars.
+- The mountain still closes the road: no attack from that side, and the card says so. Armies marching there stay hidden.
+- Only the player's own land counts. A partner's land or a passage still shows what its roads reach, as before.
