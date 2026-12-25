@@ -55,6 +55,7 @@ import { readArmies } from './march.ts';
 import { gatherRanking } from './journal.ts';
 import { scoreViewV6 } from './scoreV6.ts';
 import { insertLandmarks, landmarksView } from './landmarks.ts';
+import { readBeast } from './beastEvent.ts';
 
 export type MapMaker = (players: number, seed: string) => SeasonMapV2;
 
@@ -208,7 +209,7 @@ export async function rememberPassage(
   await saveSightings(db, traveler, now, [...(await visibleIds(db, seasonId, owner))]);
 }
 
-async function saveSightings(db: Queryable, kingdomId: string, now: number, ids: string[]) {
+export async function saveSightings(db: Queryable, kingdomId: string, now: number, ids: string[]) {
   if (!ids.length) return;
   const [regions, sites, slots] = await Promise.all([
     db.query<RegionRow>(
@@ -520,8 +521,10 @@ export async function readSeasonMap(
   const expedition = kingdomId ? await readExpedition(db, kingdomId, now) : undefined;
   const eraPlan = eraPlanFrom(calendar?.config);
   const landmarks = await landmarksView(db, season.id, kingdomId, now);
+  const beast = await readBeast(db, season.id, kingdomId, now);
   const seenIds = new Set(view.filter((r) => r.fog !== 'unseen').map((r) => r.id));
   return {
+    ...(beast ? { beast } : {}),
     season: {
       ...season,
       clock,

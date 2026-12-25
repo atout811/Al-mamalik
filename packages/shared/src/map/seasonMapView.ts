@@ -21,6 +21,7 @@ import type { DailyDecree } from '../config/decrees.ts';
 import type { PublicPact, ScoutReport } from '../season/politics.ts';
 import type { FinalStanding, NextSeasonVotes } from '../season/finalStandings.ts';
 
+import type { BeastEventView } from '../season/beastEvent.ts';
 import type { ExpeditionView } from '../season/expeditions.ts';
 import type { ScoreV6View } from '../season/scoreV6.ts';
 
@@ -136,6 +137,8 @@ export interface SeasonMapView {
   scoreV6?: ScoreV6View | null;
   /** Landmark seasons only: the castle and the towers, public to everyone. */
   landmarks?: LandmarksView;
+  /** The scorpion event, from its sandstorm on. */
+  beast?: BeastEventView;
 }
 
 export type ArmySizeBucketView = 'small' | 'medium' | 'large';

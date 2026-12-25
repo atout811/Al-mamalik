@@ -60,7 +60,8 @@ import {
   makeFxTextures,
   type PillStyle,
 } from './ranksSprites.ts';
-import { battleCues, BattleSounds } from './ranksSound.ts';
+import { battleCues, BattleSounds, type BattleCue } from './ranksSound.ts';
+import { battleUiKey, LIVE_HEADER, LiveHud, preloadBattleUi, resultButton } from './liveHud.ts';
 import { knockBack, preloadRanksFx, RanksFx } from './ranksFx.ts';
 import {
   FEET,
@@ -76,7 +77,58 @@ import { drawSquadPill, PILL_H, PILL_W, pillSpot } from './squadPill.ts';
 import type { ResultCardV6 } from './resultV6.ts';
 import { cheer, ENDING, EndFlag, endCard, flagSpot, flight } from './ending.ts';
 
+/** Somebody on the field who is no squad (the scorpion trial): it draws itself and speaks for its side of the screen. */
+export interface ReplayGuest {
+  readonly intro: string;
+  readonly cues: readonly BattleCue[];
+  /** Runs before the ground is queued, so a guest may bring its own. */
+  preload(scene: Phaser.Scene): void;
+  create(scene: Phaser.Scene, ox: number, put: <T extends Phaser.GameObjects.GameObject>(o: T) => T): void;
+  /** Returns how hard the field shakes. */
+  draw(m: {
+    readonly tick: number;
+    readonly still: boolean;
+    readonly over: boolean;
+    readonly endT: number;
+  }): number;
+  /** The other side's bar and the words beside it. */
+  bar(tick: number): { readonly share: number; readonly label: string };
+  /** A word over the field at this moment. */
+  word(tick: number): { readonly text: string; readonly color: string } | null;
+}
+
+/** A battle still being fought (the scorpion trial): the log grows while it is shown, and touches are orders. */
+export interface ReplayLive {
+  /** Pictures the controls need, and the two emblems of the health bars. */
+  readonly pictures: readonly (readonly [key: string, url: string])[];
+  readonly emblems: { readonly mine: string; readonly foe: string };
+  /** Height of the band under the field. */
+  readonly controls: number;
+  /** Fights on up to `tick`; true once the battle is over. */
+  advance(tick: number): boolean;
+  /** The guest's sounds from after `from` up to `to`. */
+  cues(from: number, to: number): readonly BattleCue[];
+  create(at: {
+    readonly scene: Phaser.Scene;
+    readonly ox: number;
+    readonly put: <T extends Phaser.GameObjects.GameObject>(o: T) => T;
+    /** The band under the field, in screen units. */
+    readonly band: { readonly y: number; readonly w: number; readonly h: number };
+    /** A finger's place on the field, in field units; it may lie outside. */
+    readonly place: (p: Phaser.Input.Pointer) => Point;
+    /** Where a place on the field is on the screen, in screen units. */
+    readonly onScreen: (p: Point) => Point;
+  }): void;
+  draw(m: { readonly tick: number; readonly over: boolean; readonly still: boolean }): void;
+  touch(kind: 'down' | 'move' | 'up', at: Point): void;
+  /** What stands over the field. */
+  title(tick: number): string;
+  card(): ResultCardV6;
+}
+
 export interface ReplaySceneRanksOpts {
+  readonly guest?: ReplayGuest;
+  readonly live?: ReplayLive;
   readonly log: CombatRanksLog;
   readonly card: ResultCardV6;
   readonly place: string;
@@ -87,11 +139,35 @@ export interface ReplaySceneRanksOpts {
 }
 
 const HEADER = 56;
+/** The kit's sheets that the result card of a live battle is made of. */
+const LIVE_SHEETS = [
+  ['ts:ui:banner', '/assets/ui/painted/Banner.png'],
+  ['ts:ui:btnBlue', '/assets/ui/painted/BigBlueButton_Regular.png'],
+  ['ts:ui:btnBluePressed', '/assets/ui/painted/BigBlueButton_Pressed.png'],
+] as const;
 const CONTROLS = 76;
 const SPEEDS = [1, 2, 4] as const;
 /** Preparing time taken from each frame before the field opens. */
 const OPENING_FRAME_MS = 12;
 const INTRO_MS = 900;
+/** What a battle still being fought may need: its sounds cannot be read ahead. */
+const LIVE_SOUNDS = [
+  'arrows',
+  'arrowsHit',
+  'aimed',
+  'potThrow',
+  'potSmash',
+  'clash',
+  'heal',
+  'horn',
+  'charge',
+  'brace',
+  'shieldWall',
+  'stakes',
+  'storm',
+  'sandPit',
+  'burst',
+] as const;
 const GOLD = 0xf2c14e;
 const SIDE_COLOR = { attacker: 0x2a9d8f, defender: 0xc0463a } as const;
 
@@ -214,6 +290,8 @@ export class ReplaySceneRanks extends Phaser.Scene {
   private bw = 0;
   private bh = 0;
 
+  private header = HEADER;
+  private hud?: LiveHud | undefined;
   private atkBar!: Phaser.GameObjects.Rectangle;
   private defBar!: Phaser.GameObjects.Rectangle;
   private atkCountTxt!: Phaser.GameObjects.Text;
@@ -253,6 +331,10 @@ export class ReplaySceneRanks extends Phaser.Scene {
   private introLeft = INTRO_MS;
   private endLeft: number = ENDING.cardAt;
   private speedIdx = 0;
+  /** Height of the band under the field. */
+  private controls = CONTROLS;
+  private liveDone = false;
+  private liveFinger: number | null = null;
   private paused = false;
   private sounds!: BattleSounds;
   /** Real time played, for the gaps between sounds. */
@@ -266,6 +348,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
   private momentArt: { img: Phaser.GameObjects.Image; txt: Phaser.GameObjects.Text }[] = [];
   private mirrorAt = -999;
   private horns: Phaser.GameObjects.Image[] = [];
+  private bannerPlate?: Phaser.GameObjects.Image | undefined;
   private bannerImg?: Phaser.GameObjects.Image;
   private endFlag: EndFlag | undefined;
   private landed = false;
@@ -279,9 +362,13 @@ export class ReplaySceneRanks extends Phaser.Scene {
   }
 
   preload() {
+    this.opts.guest?.preload(this);
     preloadRanksAssets(this, this.opts.log.terrain, false);
     preloadRanksFx(this);
     // The result card's ribbon; the kit cuts it in `create`.
+    if (this.opts.live) {
+      preloadBattleUi(this, [...LIVE_SHEETS, ...this.opts.live.pictures]);
+    }
     if (!this.textures.exists('ts:ui:ribbons'))
       this.load.image('ts:ui:ribbons', `${location.origin}/assets/ui/painted/BigRibbons.png`);
     if (this.opts.log.kit) loadBuffIcons(this);
@@ -313,6 +400,8 @@ export class ReplaySceneRanks extends Phaser.Scene {
     prepareKit(this);
     this.w = this.scale.width / this.dpr;
     this.h = this.scale.height / this.dpr;
+    this.controls = this.opts.live?.controls ?? CONTROLS;
+    this.header = this.opts.live ? LIVE_HEADER : HEADER;
     this.resultGroup = undefined;
     this.headSig = '';
     this.touches.clear();
@@ -322,21 +411,25 @@ export class ReplaySceneRanks extends Phaser.Scene {
     const lastFrame = this.opts.log.frames.at(-1);
     this.durationMs = Math.max(BATTLE_SIM_RANKS.tickMs, (lastFrame?.tick ?? 1) * BATTLE_SIM_RANKS.tickMs);
     this.timeline = buildCasualtyTimeline(this.opts.log);
-    this.sounds = new BattleSounds(battleCues(this.opts.log, this.timeline.outOfAmmoAt));
-    prepare([...this.sounds.names(), 'hitHeavy', 'win', 'lose']);
-    this.slowAt = this.opts.log.sim_version === 15 ? turningPoints(this.opts.log) : [];
+    this.sounds = new BattleSounds(
+      [...battleCues(this.opts.log, this.timeline.outOfAmmoAt), ...(this.opts.guest?.cues ?? [])].sort(
+        (a, b) => a.tick - b.tick,
+      ),
+    );
+    prepare([...this.sounds.names(), ...(this.opts.live ? LIVE_SOUNDS : []), 'hitHeavy', 'win', 'lose']);
+    this.slowAt = this.opts.log.sim_version === 15 && !this.opts.live ? turningPoints(this.opts.log) : [];
     this.endFlag = undefined;
     // The last blow is seen slowly.
-    this.slowAt.push((lastFrame?.tick ?? 1) - 5);
+    if (!this.opts.live) this.slowAt.push((lastFrame?.tick ?? 1) - 5);
 
     // Compute centered 400:540 battlefield rect
     const availW = Math.min(480, this.w - 12);
-    const availH = Math.max(180, this.h - HEADER - CONTROLS - 8);
+    const availH = Math.max(180, this.h - this.header - this.controls - 8);
     const scale = Math.min(availW / BATTLE_SIM_RANKS.width, availH / BATTLE_SIM_RANKS.height);
     this.bw = Math.round(BATTLE_SIM_RANKS.width * scale);
     this.bh = Math.round(BATTLE_SIM_RANKS.height * scale);
     this.bx = Math.round((this.w - this.bw) / 2);
-    this.by = Math.round(HEADER + 4 + (availH - this.bh) / 2);
+    this.by = Math.round(this.header + 4 + (availH - this.bh) / 2);
 
     this.world = this.add.layer();
     this.battleCam = this.cameras.add(
@@ -352,9 +445,10 @@ export class ReplaySceneRanks extends Phaser.Scene {
     this.applyView();
 
     this.buildField();
-    this.createChrome();
+    if (!this.opts.live) this.createChrome();
     this.createHud();
-    this.createControls();
+    if (this.opts.live) this.createLive(this.opts.live);
+    else this.createControls();
     this.createGestures();
     this.createKit();
     this.renderFrame(0);
@@ -595,6 +689,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
           .setVisible(false),
       ),
     );
+    this.opts.guest?.create(this, OX, (o) => this.put(o));
     this.pills = Array.from({ length: 4 }, () => this.sprite('ranks-fx-ring', 7));
   }
 
@@ -602,7 +697,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
     const gap = 8;
     const bw = Math.min(86, Math.floor((this.w - 28 - gap * 3) / 4));
     const start = (this.w - (bw * 4 + gap * 3)) / 2 + bw / 2;
-    return { bw, xs: [0, 1, 2, 3].map((i) => start + (bw + gap) * i), y: this.h - CONTROLS / 2 };
+    return { bw, xs: [0, 1, 2, 3].map((i) => start + (bw + gap) * i), y: this.h - this.controls / 2 };
   }
 
   private barRect() {
@@ -620,7 +715,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
     c.scale(res, res);
     c.fillStyle = 'rgba(43,33,24,0.96)';
     c.fillRect(0, 0, this.w, HEADER);
-    c.fillRect(0, this.h - CONTROLS, this.w, CONTROLS);
+    c.fillRect(0, this.h - this.controls, this.w, this.controls);
     const bar = this.barRect();
     c.fillStyle = '#150e08';
     for (const x of [bar.left, this.w - bar.left - bar.w]) {
@@ -633,13 +728,14 @@ export class ReplaySceneRanks extends Phaser.Scene {
     c.strokeRect(this.bx - 1, this.by - 1, this.bw + 2, this.bh + 2);
     const row = this.buttonRow();
     c.strokeStyle = '#3a2210';
-    row.xs.forEach((x, i) => {
-      c.fillStyle = i === 2 ? '#f2c14e' : '#e3d3a8';
-      c.beginPath();
-      c.roundRect(x - row.bw / 2, row.y - 24, row.bw, 48, 10);
-      c.fill();
-      c.stroke();
-    });
+    if (!this.opts.live)
+      row.xs.forEach((x, i) => {
+        c.fillStyle = i === 2 ? '#f2c14e' : '#e3d3a8';
+        c.beginPath();
+        c.roundRect(x - row.bw / 2, row.y - 24, row.bw, 48, 10);
+        c.fill();
+        c.stroke();
+      });
     tex.refresh();
     this.add
       .image(0, 0, key)
@@ -656,16 +752,13 @@ export class ReplaySceneRanks extends Phaser.Scene {
       .setDepth(31);
   }
 
-  private createHud() {
-    const log = this.opts.log;
-    const extras: string[] = [];
-    if (log.defenderFortLevel && log.defenderFortLevel > 0)
-      extras.push(`حصن م${arDigits(log.defenderFortLevel)}`);
-    if (log.loadout?.attackerRelic) extras.push(LOADOUT_V12.relics[log.loadout.attackerRelic].nameAr);
-    if (log.loadout?.defenderRelic) extras.push(LOADOUT_V12.relics[log.loadout.defenderRelic].nameAr);
-    const title = extras.length ? `${this.opts.place} · ${extras.join(' · ')}` : this.opts.place;
-
-    const headTxt = kitText(this, this.w / 2, 14, title, { size: 12.5, color: COLORS.cream, align: 'center' })
+  private createHeadTexts(title: string) {
+    const { log } = this.opts;
+    const headTxt = kitText(this, this.w / 2, 14, title, {
+      size: 12.5,
+      color: COLORS.cream,
+      align: 'center',
+    })
       .setOrigin(0.5, 0.5)
       .setDepth(32);
     if (headTxt.width > this.w - 24) headTxt.setScale((this.w - 24) / headTxt.width);
@@ -687,22 +780,51 @@ export class ReplaySceneRanks extends Phaser.Scene {
     })
       .setOrigin(0.5, 0.5)
       .setDepth(32);
+  }
+
+  private createHud() {
+    const log = this.opts.log;
+    const extras: string[] = [];
+    if (log.defenderFortLevel && log.defenderFortLevel > 0)
+      extras.push(`حصن م${arDigits(log.defenderFortLevel)}`);
+    if (log.loadout?.attackerRelic) extras.push(LOADOUT_V12.relics[log.loadout.attackerRelic].nameAr);
+    if (log.loadout?.defenderRelic) extras.push(LOADOUT_V12.relics[log.loadout.defenderRelic].nameAr);
+    const title = extras.length ? `${this.opts.place} · ${extras.join(' · ')}` : this.opts.place;
+
+    if (!this.opts.live) this.createHeadTexts(title);
 
     const spec = BATTLE_SIM_RANKS.terrains[log.terrain];
-    this.banner = kitText(this, this.w / 2, this.by + 18, `${spec.nameAr} • ${spec.shortRuleAr}`, {
-      size: 12,
-      bold: true,
-      color: '#ffe9b0',
-      align: 'center',
-    })
+    this.banner = kitText(
+      this,
+      this.w / 2,
+      this.by + 18,
+      this.opts.guest?.intro ?? `${spec.nameAr} • ${spec.shortRuleAr}`,
+      {
+        size: 12,
+        bold: true,
+        color: '#ffe9b0',
+        align: 'center',
+      },
+    )
       .setOrigin(0.5)
       .setDepth(20)
       .setBackgroundColor('#241710')
       .setPadding(10, 4, 10, 4);
     if (this.banner.width > this.bw - 12) this.banner.setScale((this.bw - 12) / this.banner.width);
+    this.bannerPlate = undefined;
+    if (this.opts.live) {
+      this.banner
+        .setBackgroundColor('rgba(0,0,0,0)')
+        .setFontSize(17)
+        .setY(this.by + 40);
+      this.bannerPlate = this.add
+        .image(this.w / 2, this.by + 40, battleUiKey('clock'))
+        .setDisplaySize(168, 60)
+        .setDepth(19.9);
+    }
 
     // Under the field when the phone leaves room there, else in its bottom corner.
-    const below = this.h - CONTROLS - (this.by + this.bh) >= 24;
+    const below = this.h - this.controls - (this.by + this.bh) >= 24;
     this.viewHint = kitText(
       this,
       this.bx + 6,
@@ -785,6 +907,55 @@ export class ReplaySceneRanks extends Phaser.Scene {
     this.addBtn(nth(xs, 3), y, bw, 48, 'قفل', null, () => this.opts.onClose());
   }
 
+  private createLive(live: ReplayLive) {
+    this.liveDone = false;
+    this.liveFinger = null;
+    this.hud = new LiveHud(this, {
+      w: this.w,
+      h: this.h,
+      controls: this.controls,
+      field: { x: this.bx, y: this.by, w: this.bw, h: this.bh },
+      emblems: live.emblems,
+      onClose: () => this.opts.onClose(),
+    });
+    live.create({
+      scene: this,
+      ox: OX,
+      put: (o) => this.put(o),
+      band: { y: this.h - this.controls, w: this.w, h: this.controls },
+      place: (p) => {
+        const unit = BATTLE_SIM_RANKS.width / this.bw;
+        return { x: (p.x / this.dpr - this.bx) * unit, y: (p.y / this.dpr - this.by) * unit };
+      },
+      onScreen: (p) => {
+        const unit = BATTLE_SIM_RANKS.width / this.bw;
+        return { x: this.bx + p.x / unit, y: this.by + p.y / unit };
+      },
+    });
+  }
+
+  /** Fights on to the moment about to be drawn, and takes in what happened since. */
+  private advanceLive(live: ReplayLive, tick: number) {
+    if (this.liveDone) return;
+    const { log } = this.opts;
+    const was = log.frames.at(-1)?.tick ?? 0;
+    this.liveDone = live.advance(Math.ceil(tick));
+    const now = log.frames.at(-1)?.tick ?? 0;
+    this.durationMs = this.liveDone ? now * BATTLE_SIM_RANKS.tickMs : Infinity;
+    if (now === was) return;
+    this.timeline = buildCasualtyTimeline(log);
+    const since = {
+      ...log,
+      frames: log.frames.slice(log.frames.findLastIndex((f) => f.tick <= was) + 1),
+      events: log.events.filter((e) => e.tick > was),
+    };
+    this.sounds.add(
+      [...battleCues(since, this.timeline.outOfAmmoAt), ...live.cues(was, now)].sort(
+        (a, b) => a.tick - b.tick,
+      ),
+    );
+  }
+
   /* ------------------------------------------------------------------ gestures and camera */
 
   private onField(p: Point): boolean {
@@ -794,7 +965,22 @@ export class ReplaySceneRanks extends Phaser.Scene {
   private createGestures() {
     this.input.addPointer(1);
     const at = (p: Phaser.Input.Pointer): Point => ({ x: p.x / this.dpr, y: p.y / this.dpr });
+    /** One finger at a time gives orders in a battle still being fought. */
+    const order = (kind: 'down' | 'move' | 'up', p: Phaser.Input.Pointer): boolean => {
+      const { live } = this.opts;
+      if (!live || this.liveDone || this.mode === 'end') return false;
+      const pt = at(p);
+      if (kind === 'down') {
+        if (this.liveFinger !== null || !this.onField(pt)) return true;
+        this.liveFinger = p.id;
+      } else if (this.liveFinger !== p.id) return true;
+      if (kind === 'up') this.liveFinger = null;
+      const unit = BATTLE_SIM_RANKS.width / this.bw;
+      live.touch(kind, { x: (pt.x - this.bx) * unit, y: (pt.y - this.by) * unit });
+      return true;
+    };
     const down = (p: Phaser.Input.Pointer) => {
+      if (order('down', p)) return;
       const pt = at(p);
       if (this.resultGroup || !this.onField(pt)) return;
       if (!this.touches.size) {
@@ -804,6 +990,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
       this.touches.set(p.id, pt);
     };
     const move = (p: Phaser.Input.Pointer) => {
+      if (order('move', p)) return;
       const before = this.touches.get(p.id);
       if (!before || !p.isDown) return;
       const now = at(p);
@@ -834,6 +1021,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
       this.applyView();
     };
     const up = (p: Phaser.Input.Pointer) => {
+      if (order('up', p)) return;
       if (!this.touches.delete(p.id) || this.touches.size) return;
       if (this.dragged > 8 || this.pinched || this.resultGroup) return;
       // A tap during the ending goes straight to the result.
@@ -870,7 +1058,8 @@ export class ReplaySceneRanks extends Phaser.Scene {
 
   /** Ease toward the clash; a decisive event outside the current view pulls the camera quickly. */
   private followClash(dt: number, tick: number) {
-    if (this.manual || this.still) return;
+    // A guest fills the field: the whole of it stays in view.
+    if (this.manual || this.still || this.opts.guest) return;
     const decisive: Point[] = [];
     const events = this.opts.log.events;
     for (const e of events) {
@@ -932,6 +1121,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
       const slow = !this.still && this.slowAt.some((t) => at >= t - 3 && at <= t + 5);
       this.simT += dt * (SPEEDS[this.speedIdx] as 1 | 2 | 4) * (slow ? 0.4 : 1);
       this.playedMs += delta;
+      if (this.opts.live) this.advanceLive(this.opts.live, this.simT / BATTLE_SIM_RANKS.tickMs);
       for (const name of this.sounds.due(this.simT / BATTLE_SIM_RANKS.tickMs, this.playedMs)) play(name);
       if (this.simT >= this.durationMs) {
         this.simT = this.durationMs;
@@ -996,7 +1186,14 @@ export class ReplaySceneRanks extends Phaser.Scene {
     const thud = this.mode === 'end' ? (this.endFlag?.draw(this.endT, this.still) ?? 0) : 0;
     if (thud && !this.landed) play('hitHeavy');
     this.landed = thud > 0;
-    this.shake(kick + thud, thud ? this.endT / 40 : tick);
+    const stomp =
+      this.opts.guest?.draw({ tick, still: this.still, over: this.mode === 'end', endT: this.endT }) ?? 0;
+    this.shake(kick + thud + (this.still ? 0 : stomp), thud ? this.endT / 40 : tick);
+    if (this.opts.live) {
+      this.opts.live.draw({ tick, over: this.mode === 'end' || this.liveDone, still: this.still });
+      this.hud?.time(this.opts.live.title(tick));
+      this.hud?.draw(this.game.loop.delta, this.still);
+    }
     this.drawKit(tick, fx);
     this.drawLabels();
     this.drawEventPills(tick);
@@ -1341,6 +1538,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
   /** The last blow has fallen: choose where the winners' flag goes. */
   private startEnding() {
     this.endFlag = undefined;
+    if (this.opts.guest) return;
     const { winner } = this.opts.log.summary;
     if (winner !== 'attacker' && winner !== 'defender') return;
     this.endSpot = flagSpot(this.squads, winner);
@@ -1415,7 +1613,8 @@ export class ReplaySceneRanks extends Phaser.Scene {
     for (let i = events.length - 1; i >= 0; i--) {
       const ev = events[i] as CombatRanksEvent;
       if (ev.tick > tick) continue;
-      if (tick - ev.tick >= PILL_TICKS || this.mode === 'end') break;
+      // A battle led by hand explains itself on the field, not in words.
+      if (tick - ev.tick >= PILL_TICKS || this.mode === 'end' || this.opts.live) break;
       // These cover a whole army: the large picture says it.
       if (!EVENT_STYLE[ev.kind] || ev.buff === 'mirror_shield' || ev.buff === 'sandstorm') continue;
       if (SHOWN_NOT_SAID.has(ev.kind) || ev.buff === 'victory_call') continue;
@@ -1494,6 +1693,8 @@ export class ReplaySceneRanks extends Phaser.Scene {
     const log = this.opts.log;
     const introA = this.simT < 1600 ? 1 : Math.max(0, (2200 - this.simT) / 600);
     this.banner?.setAlpha(introA * 0.94);
+    this.bannerPlate?.setAlpha(introA);
+    this.drawGuestHud(tick);
     const zoomed = this.view.zoom > 1.02;
     const hint = this.mode === 'play' && !this.still && (zoomed || this.manual);
     this.viewHint.setVisible(hint);
@@ -1514,27 +1715,71 @@ export class ReplaySceneRanks extends Phaser.Scene {
       else def += s.n;
     }
     const sig = `${atk}:${def}`;
+    if (this.opts.guest) def = 0;
     if (sig === this.headSig && tick >= 0) return;
     this.headSig = sig;
+    if (this.hud) {
+      this.hud.set(true, atk / Math.max(1, log.summary.attacker.start), arDigits(atk));
+      return;
+    }
     setKitText(this.atkCountTxt, arDigits(atk));
-    setKitText(this.defCountTxt, arDigits(def));
+    if (!this.opts.guest) setKitText(this.defCountTxt, arDigits(def));
     const bar = this.barRect().w;
     this.atkBar.setSize(bar * (atk / Math.max(1, log.summary.attacker.start)), 10).setVisible(atk > 0);
+    if (this.opts.guest) return;
     this.defBar.setSize(bar * (def / Math.max(1, log.summary.defender.start)), 10).setVisible(def > 0);
     // A rectangle keeps its old origin offset after a resize.
     this.defBar.setDisplayOrigin(this.defBar.width, 0);
+  }
+
+  private guestSig = '';
+  private guestWord?: Phaser.GameObjects.Text | undefined;
+
+  private drawGuestHud(tick: number) {
+    const { guest } = this.opts;
+    if (!guest) return;
+    const { share, label } = guest.bar(tick);
+    if (this.hud) {
+      this.hud.set(false, share, label);
+      return;
+    }
+    this.defBar.setSize(this.barRect().w * share, 10).setVisible(share > 0);
+    this.defBar.setDisplayOrigin(this.defBar.width, 0);
+    const word = this.mode === 'play' && this.simT > 1600 ? guest.word(tick) : null;
+    const sig = `${label}|${word?.text ?? ''}`;
+    if (sig === this.guestSig) return;
+    this.guestSig = sig;
+    setKitText(this.defCountTxt, label);
+    this.guestWord?.destroy();
+    this.guestWord = undefined;
+    if (!word) return;
+    this.guestWord = kitText(this, this.w / 2, this.by + 20, word.text, {
+      size: 17,
+      bold: true,
+      color: word.color,
+      align: 'center',
+    })
+      .setOrigin(0.5)
+      .setDepth(21)
+      .setBackgroundColor('#241710')
+      .setPadding(14, 5, 14, 5);
+    this.battleCam.ignore(this.guestWord);
   }
 
   private openEndCard(root: Phaser.GameObjects.Container) {
     endCard(this, root, {
       w: this.w,
       h: this.h,
-      card: this.opts.card,
+      card: this.opts.live?.card() ?? this.opts.card,
       log: this.opts.log,
       mine: this.opts.viewer ?? 'attacker',
       still: this.still,
+      sheet: !!this.opts.live,
       buttons: this.resultButtons(),
-      addButton: (x, y, w, b, into) => this.addBtn(x, y, w, 46, b.label, b.fill, b.onTap, into),
+      addButton: (x, y, w, b, into) => {
+        if (this.opts.live) into.add(resultButton(this, x, y, w, b));
+        else this.addBtn(x, y, w, 46, b.label, b.fill, b.onTap, into);
+      },
     });
     markDirty(this.game);
   }
@@ -1542,7 +1787,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
   private resultButtons(): { label: string; fill: number; onTap: () => void }[] {
     return [
       {
-        label: 'تاني',
+        label: this.opts.live ? 'اتفرج تاني' : 'تاني',
         fill: 0xe3d3a8,
         onTap: () => {
           this.resultGroup?.destroy();
@@ -1567,7 +1812,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
 
   private showResultCard() {
     if (this.resultGroup) return;
-    const card: ResultCardV6 = this.opts.card;
+    const card: ResultCardV6 = this.opts.live?.card() ?? this.opts.card;
     const root = this.add.container(0, 0).setDepth(60);
     this.resultGroup = root;
     this.viewHint.setVisible(false);

@@ -24,6 +24,8 @@ const TrialBattle = lazy(() =>
   import('./replayV6/TrialBattle.tsx').then((m) => ({ default: m.TrialBattle })),
 );
 const trialBattle = import.meta.env.DEV && new URLSearchParams(location.search).has('trial');
+const BeastTrial = lazy(() => import('./beast/BeastTrial.tsx').then((m) => ({ default: m.BeastTrial })));
+const beastTrial = import.meta.env.DEV && new URLSearchParams(location.search).has('beast');
 const TrainDemoV6 = lazy(() => import('./season/TrainDemoV6.tsx').then((m) => ({ default: m.TrainDemoV6 })));
 const trainDemoV6 = import.meta.env.DEV && new URLSearchParams(location.search).has('trainv6');
 const loadingDemo = import.meta.env.DEV && new URLSearchParams(location.search).has('loading');
@@ -48,6 +50,10 @@ createRoot(root).render(
     ) : trialBattle ? (
       <Suspense fallback={null}>
         <TrialBattle />
+      </Suspense>
+    ) : beastTrial ? (
+      <Suspense fallback={null}>
+        <BeastTrial />
       </Suspense>
     ) : trainDemoV6 ? (
       <Suspense fallback={null}>

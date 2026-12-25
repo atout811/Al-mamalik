@@ -63,3 +63,4 @@ export * from './config/loadoutV12.ts';
 export * from './config/ruins.ts';
 export * from './season/ruins.ts';
 export * from './season/expeditions.ts';
+export * from './season/beastEvent.ts';

@@ -47,7 +47,8 @@ import {
   UpdateTemplateCommandAny,
   type UtcMillis,
 } from '@mamalik/shared';
-import { ExpeditionCommand } from '@mamalik/shared';
+import { BeastFinishCommand, BeastStartCommand, ExpeditionCommand } from '@mamalik/shared';
+import { finishBeastFight, startBeastFight } from './services/beastEvent.ts';
 import { commandExpedition } from './services/expeditions.ts';
 import { z, ZodError } from 'zod';
 import type { AuthUser, TokenVerifier } from './auth.ts';
@@ -379,6 +380,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.post('/rooms/:roomId/expedition', (req) =>
     politicsRoute(req, (k, at) => commandExpedition(deps.db, k, ExpeditionCommand.parse(req.body), at)),
+  );
+  app.post('/rooms/:roomId/beast/start', (req) =>
+    politicsRoute(req, (k, at) => startBeastFight(deps.db, k, BeastStartCommand.parse(req.body), at)),
+  );
+  app.post('/rooms/:roomId/beast/finish', (req) =>
+    politicsRoute(req, (k, at) => finishBeastFight(deps.db, k, BeastFinishCommand.parse(req.body), at)),
   );
   app.post('/rooms/:roomId/shield', (req) =>
     politicsRoute(req, async (k, at) => {

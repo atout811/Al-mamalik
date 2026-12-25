@@ -194,6 +194,8 @@ const hints: Record<RefusalDetails['code'], string> = {
   market_bad_quantity: 'Trade between 1 and 20 bundles at a time.',
   era_peace: 'Kingdoms cannot attack each other in the first era',
   landmark_sealed: 'The castle opens later in the season',
+  beast_gone: 'The scorpion is not here',
+  beast_wait: 'You attacked her less than two hours ago',
   landmark_power_unavailable: 'No castle power to choose now',
   market_price_changed: 'The price rose since it was shown. Check the new price and try again.',
   market_not_enough_gold: 'Wait for more gold or buy fewer bundles.',

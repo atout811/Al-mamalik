@@ -29,3 +29,4 @@ export * from './countersRanks.ts';
 export * from './battleBrain.ts';
 export * from './battleKit.ts';
 export * from './push.ts';
+export * from './beast.ts';

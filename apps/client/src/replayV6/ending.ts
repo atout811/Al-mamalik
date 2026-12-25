@@ -6,7 +6,7 @@ import Phaser from 'phaser';
 import type { CombatRanksLog } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { markDirty } from '../ui/gameLife.ts';
-import { COLORS, kitBanner, kitText, setKitText, shade, WORLD } from '../ui/kit/index.ts';
+import { COLORS, kitBanner, kitText, Patch, setKitText, shade, WORLD } from '../ui/kit/index.ts';
 import { RANKS_ATLAS_NAME } from './ranksCanvas.ts';
 import { soldierFrameId, soldierTexture } from './soldierArt.ts';
 import type { LossRow, ResultCardV6 } from './resultV6.ts';
@@ -160,6 +160,8 @@ export function endCard(
     readonly log: CombatRanksLog;
     readonly mine: Side;
     readonly still: boolean;
+    /** Drawn as the game's own brass sheet instead of plain paper. */
+    readonly sheet?: boolean;
     readonly buttons: readonly EndCardButton[];
     readonly addButton: (
       x: number,
@@ -209,10 +211,13 @@ export function endCard(
   root.add(box);
   const top = -ph / 2;
   const paper = scene.add.graphics();
-  paper.fillStyle(WORLD.ink, 0.35).fillRoundedRect(-pw / 2 + 3, top + 6, pw, ph, 16);
-  paper.fillStyle(WORLD.paper, 1).lineStyle(3, WORLD.ink, 1);
-  paper.fillRoundedRect(-pw / 2, top, pw, ph, 16).strokeRoundedRect(-pw / 2, top, pw, ph, 16);
-  paper.lineStyle(1.5, 0xc9982f, 0.8).strokeRoundedRect(-pw / 2 + 6, top + 6, pw - 12, ph - 12, 11);
+  if (o.sheet) box.add(new Patch(scene, 'banner', -pw / 2 - 6, top - 6, pw + 12, ph + 12, 0.5));
+  else {
+    paper.fillStyle(WORLD.ink, 0.35).fillRoundedRect(-pw / 2 + 3, top + 6, pw, ph, 16);
+    paper.fillStyle(WORLD.paper, 1).lineStyle(3, WORLD.ink, 1);
+    paper.fillRoundedRect(-pw / 2, top, pw, ph, 16).strokeRoundedRect(-pw / 2, top, pw, ph, 16);
+    paper.lineStyle(1.5, 0xc9982f, 0.8).strokeRoundedRect(-pw / 2 + 6, top + 6, pw - 12, ph - 12, 11);
+  }
   box.add(paper);
   if (!still) paper.setScale(1, 0.06);
   tween({ targets: paper, scaleY: 1, duration: 300, ease: 'Back.easeOut', easeParams: [1.1] });
@@ -249,7 +254,7 @@ export function endCard(
   const COUNT_AT = 480;
   const COUNT_MS = 900;
   const tally = (x: number, title: string, side: Side, colour: number) => {
-    const { start, lost } = log.summary[side];
+    const { start, lost } = (side !== o.mine && card.foe) || log.summary[side];
     const w = pw / 2 - 34;
     rise(centred(title, x, top + 82, 13, COLORS.inkSoft, true), 380);
     const num = rise(centred(arDigits(still ? lost : 0), x, top + 108, 30, COLORS.ink, true), 380);
@@ -329,7 +334,7 @@ export function endCard(
   for (const t of effects) line(t, 12.5, COLORS.ink);
   if (reasons.length) {
     y += 6;
-    line(card.tone === 'bad' ? 'ليه خسرت؟' : 'ليه المعركة اتحسمت؟', 13, '#7a4b12', true);
+    line(card.whyTitle ?? (card.tone === 'bad' ? 'ليه خسرت؟' : 'ليه المعركة اتحسمت؟'), 13, '#7a4b12', true);
     for (const t of reasons) line(`• ${t}`, 12, COLORS.ink);
   }
 

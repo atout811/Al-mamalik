@@ -82,6 +82,7 @@ import { cullOutside } from './mapCull.ts';
 import { MapLife } from './mapLife.ts';
 import { LANDMARK_HEIGHT, landmarkTexture, loadLandmarkArt } from './landmarkArt.ts';
 import { mapRoad } from './mapPasses.ts';
+import { CastleOmen, loadOmenArt, omenArtReady, type OmenStage } from './castleOmen.ts';
 import { buildIslandsGeometry } from './islandsGeometry.ts';
 import { paintMist } from './mapWoods.ts';
 import { MapHomeUi, type HomeUiHandlers, type HomeUiState } from './mapHomeUi.ts';
@@ -435,6 +436,13 @@ export class SeasonMapScene extends AtlasScene {
   private homeUiState: HomeUiState | null = null;
   onSpotlightTrain: ((regionId: string) => void) | null = null;
   onSpotlightFormation: ((regionId: string) => void) | null = null;
+  /** What is happening at the castle: nothing, a sandstorm, or the scorpion out of it. */
+  private omenStage: OmenStage | null = null;
+  /** Sanad's sheet is over a map that is being shown: it goes on moving, unlike under any other sheet. */
+  staged = false;
+  /** A tap on what is at the castle. */
+  onOmen: (() => void) | null = null;
+  private omen: CastleOmen | null = null;
   private build: MapBuild | null = null;
   private spotlightRegionId: string | null = null;
   private spotlightGfx: Phaser.GameObjects.Graphics | null = null;
@@ -1376,6 +1384,54 @@ export class SeasonMapScene extends AtlasScene {
     this.noteActivity();
   }
 
+  /** Raises the sandstorm at the castle, or brings the scorpion out of it. */
+  setOmen(stage: OmenStage | null) {
+    if (stage === this.omenStage) return;
+    this.omenStage = stage;
+    if (this.ready) this.drawOmen();
+  }
+
+  private castleAt(): Pt | null {
+    const id = this.view_.landmarks?.places.find((p) => p.kind === 'castle')?.regionId;
+    return this.geo.centres[this.view_.regions.findIndex((r) => r.id === id)] ?? null;
+  }
+
+  private drawOmen() {
+    const at = this.castleAt();
+    const stage = this.omenStage;
+    if (!stage || !at) {
+      this.omen?.destroy();
+      this.omen = null;
+      return;
+    }
+    if (!omenArtReady(this)) {
+      loadOmenArt(this);
+      this.load.once('complete', () => this.drawOmen());
+      this.load.start();
+      return;
+    }
+    this.omen ??= new CastleOmen(this, this.world, at, this.reduced);
+    this.omen.show(stage);
+    this.noteActivity();
+  }
+
+  /** Fly to what is happening at the castle; `covered`: how much of the screen's foot a sheet hides. */
+  focusOmen(covered = 0) {
+    const at = this.castleAt();
+    if (!at || !this.ready) return;
+    this.closeRing();
+    // From the storm's crown to the name under her, in what is left of the screen.
+    const zoom = Math.min(OPENING_ZOOM, (this.view.height - covered - 16) / 340);
+    this.focus(at[0], at[1] - 82 + covered / (2 * zoom), zoom);
+  }
+
+  /** Back over my own capital. */
+  focusHome(covered = 0) {
+    const mine = this.view_.kingdoms.find((k) => k.id === this.view_.myKingdomId);
+    const at = this.geo.centres[this.view_.regions.findIndex((r) => r.id === mine?.capitalRegionId)];
+    if (at) this.focus(at[0], at[1] + covered / (2 * OPENING_ZOOM), OPENING_ZOOM);
+  }
+
   /** Fly to a region and highlight it. */
   focusRegion(id: string) {
     const i = this.view_.regions.findIndex((r) => r.id === id);
@@ -1970,6 +2026,7 @@ export class SeasonMapScene extends AtlasScene {
     this.drawRegionsArt();
     this.drawBuildings();
     this.drawClouds();
+    if (this.omenStage) this.drawOmen();
     this.selection = this.add.graphics().setDepth(4000);
     this.world.add(this.selection);
     this.dimGfx = this.add.graphics().setDepth(3980);
@@ -3258,6 +3315,11 @@ export class SeasonMapScene extends AtlasScene {
       this.onArmy(army);
       return;
     }
+    if (!this.targets && this.onOmen && this.omen?.contains(x, y)) {
+      this.spawnTapRipple(x, y);
+      this.onOmen();
+      return;
+    }
     const i = this.geo.regionAt(x, y);
     if (i === null) {
       this.selected = null;
@@ -3378,7 +3440,7 @@ export class SeasonMapScene extends AtlasScene {
       worldSize: this.geo.size,
     });
     const busy = this.hasActiveMotionOrTransientWork();
-    const hardPause = this.reduced || this.dockHidden_;
+    const hardPause = this.reduced || (this.dockHidden_ && !this.staged);
     if (hardPause) {
       if (!this.ambientPaused) this.setAmbientPaused(true);
       if (this.targets && this.targetGfx) this.targetGfx.setAlpha(0.95);
@@ -3424,6 +3486,8 @@ export class SeasonMapScene extends AtlasScene {
     this.sea?.tick(time, view);
     this.riverFlow?.tick(time, view);
     this.life?.tick(time, view, this.tier !== 'far');
+    // Its first seconds are played at full pace; after that it turns with the rest of the living map.
+    if (this.omen?.tick(time)) this.noteActivity();
     this.atmosphere?.tick(time);
     this.syncBannerWind(time);
     if (this.targetGfx && this.targets) this.targetGfx.setAlpha(0.65 + 0.35 * Math.sin(time / 260));

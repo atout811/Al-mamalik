@@ -58,6 +58,10 @@ export interface ResultCardV6 {
   };
   /** Factual Egyptian Arabic tactical breakdown lines (`whyBattleRanks`) for Ranks battles. */
   readonly whyLines: readonly string[];
+  /** A single big enemy: health it lost of what it had, in place of the other side's men. */
+  readonly foe?: { readonly lost: number; readonly start: number };
+  /** Heading of the reasons, when the usual one does not fit. */
+  readonly whyTitle?: string;
   readonly effectLines: readonly string[];
   readonly objectiveLines: readonly string[];
 }

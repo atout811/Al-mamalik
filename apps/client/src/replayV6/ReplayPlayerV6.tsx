@@ -13,8 +13,8 @@ import { destroyGame } from '../ui/gameLife.ts';
 import { setBattleMusic } from '../ui/sound.ts';
 import { PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
 import { ReplaySceneHex } from './ReplaySceneHex.ts';
-import { ReplaySceneRanks } from './ReplaySceneRanks.ts';
-import { replayNames, resultCardV6, shareMessageV6, type Viewer } from './resultV6.ts';
+import { ReplaySceneRanks, type ReplayGuest, type ReplayLive } from './ReplaySceneRanks.ts';
+import { replayNames, resultCardV6, shareMessageV6, type ResultCardV6, type Viewer } from './resultV6.ts';
 
 const dpr = () => Math.min(window.devicePixelRatio || 1, 2);
 
@@ -24,6 +24,9 @@ export function ReplayPlayerV6({
   viewer,
   publicPage = false,
   shareToken,
+  guest,
+  live,
+  card,
   onClose,
 }: {
   battle: BattleReplayView;
@@ -31,6 +34,11 @@ export function ReplayPlayerV6({
   viewer: Viewer;
   publicPage?: boolean;
   shareToken?: string;
+  /** The scorpion trial: her layer, and a result card of her own. */
+  guest?: ReplayGuest;
+  /** Fought while it is shown. */
+  live?: ReplayLive;
+  card?: ResultCardV6;
   onClose: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -80,7 +88,7 @@ export function ReplayPlayerV6({
       if (game || stopped) return;
       const names = replayNames(battle);
       const baseOpts = {
-        card: resultCardV6(battle, log, viewer),
+        card: card ?? resultCardV6(battle, log, viewer),
         place: battle.regionName ? `معركة ${battle.regionName}` : 'ساحة التدريب',
         names,
         viewer,
@@ -88,7 +96,10 @@ export function ReplayPlayerV6({
         ...(onShare ? { onShare } : {}),
       };
       scene = isCombatRanksLog(log)
-        ? new ReplaySceneRanks({ ...baseOpts, log }, ratio)
+        ? new ReplaySceneRanks(
+            { ...baseOpts, log, ...(guest ? { guest } : {}), ...(live ? { live } : {}) },
+            ratio,
+          )
         : new ReplaySceneHex({ ...baseOpts, log }, ratio);
       game = new Phaser.Game({
         type: Phaser.AUTO,
@@ -136,7 +147,7 @@ export function ReplayPlayerV6({
       scene = null;
       destroyGame(game);
     };
-  }, [battle, log, viewer, publicPage, shareToken]);
+  }, [battle, log, viewer, publicPage, shareToken, guest, live, card]);
 
   return createPortal(
     <div className="replay-overlay" role={publicPage ? 'main' : 'dialog'} aria-label="ساحة المعركة" dir="rtl">

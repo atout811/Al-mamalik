@@ -131,6 +131,16 @@ The loader swaps a pack path for its painted copy through `apps/client/src/ui/pa
 `tools/art/painted-files.cjs`). Still Tiny Swords on screen: none found in the map, card, nav or battle screens;
 unused pack files stay in `public/assets/ts/`. The river (`season/mapRivers.ts`) is painted in code with smooth colour ramps, vector reeds, rocks, fields and bridge (2026-12-21). The old pixel site and palm sheets (`src/season/site-*.png`, `palm1/2.png`) are no longer loaded anywhere (map and loading screen use the painted ones).
 
+## 2026-12-25 · Scorpion trial (`?beast=1`)
+
+`public/assets/beast/*.webp`: body, cracked body, two claws, tail plate, stinger, small scorpion and arena, made with Codex GPT image
+and cut out by `tools/art/build_beast.py`, which also joins `pose.webp` and `pose_rage.webp`. Used only on the trial page. `storm.webp`, the sandstorm over the castle, was made
+the same way and cut out by `tools/art/build_storm.py`.
+
+`public/assets/ui/painted/battle/*.webp`: ability niche, clock plate, health bar, close button, field frame, cedar panel and seven
+ability icons (`skills/`), made with Codex GPT image on 2026-12-25 with our own frame and icons as references, and cut out by
+`tools/art/build_battle_ui.py`. Used only by battles led by hand (`replayV6/liveHud.ts`).
+
 ## 2026-12-23 · Mobile crown
 
 `apps/client/public/crown-*.png` and `crown-splash.webp` were generated with OpenAI ImageGen from the project's approved crown concept and exported with FFmpeg. No external art pack. The splash replaces the island and palms in the loading scene.

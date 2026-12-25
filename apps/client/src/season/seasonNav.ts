@@ -24,6 +24,7 @@ export type OverlayId =
   | 'stock'
   | 'market'
   | 'ruins'
+  | 'beast'
   | 'menu'
   | 'editor'
   | 'arena'

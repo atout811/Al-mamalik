@@ -3,9 +3,10 @@ import { mkdir, open, realpath, rm, unlink } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { MAX_SEASON_PLAYERS, MIN_SEASON_PLAYERS } from '@mamalik/shared';
+import { BEAST, MAX_SEASON_PLAYERS, MIN_SEASON_PLAYERS } from '@mamalik/shared';
 import { buildApp } from '../../../server/src/app.ts';
 import { supabaseVerifier } from '../../../server/src/auth.ts';
+import { placeBeast } from '../../../server/src/services/beastEvent.ts';
 import { createRoom, joinRoom, setSeasonSettings, startSeason } from '../../../server/src/services/rooms.ts';
 import { islandsMapMaker, kingdomsMapMaker } from '../../../server/src/services/seasonMap.ts';
 import { createTestDb } from '../../../server/src/test/testDb.ts';
@@ -43,6 +44,8 @@ const { values } = parseArgs({
     kit: { type: 'boolean' },
     /** With --kit: targets, newer cues, the side ambush and the scout in words. */
     plan: { type: 'boolean' },
+    /** Scorpion event, with --landmarks: the storm rises this many minutes after the season starts. */
+    beast: { type: 'string' },
     'starts-at': { type: 'string' },
   },
 });
@@ -155,6 +158,12 @@ try {
     );
     seasonId = started.season?.id;
     if (!seasonId) throw new Error('season did not start');
+    if (values.beast !== undefined) {
+      const minutes = Number(values.beast);
+      if (!Number.isFinite(minutes) || minutes < 0) throw new Error('--beast must be minutes');
+      const omenAt = startsAt + minutes * 60_000;
+      await placeBeast(localDb, seasonId, { omenAt, opensAt: omenAt + BEAST.event.omenHours * 3_600_000 });
+    }
     console.log(`Room ${room.name} · code ${room.inviteCode}`);
   }
   if (saved && requestedSpeed !== undefined) clock.apply(clock.next({ speed }));

@@ -5,6 +5,8 @@ import type {
   SendMessageCommand,
   BookOfKingsView,
   CastlePower,
+  BeastFinishCommand,
+  BeastStartCommand,
   ExpeditionCommand,
   NextSeasonVotes,
   PushLevel,
@@ -186,6 +188,10 @@ export function shareUrl(token: string): string {
 let roomsInFlight: Promise<{ rooms: RoomSummary[] }> | null = null;
 
 const realApi = {
+  beastStart: (roomId: string, body: BeastStartCommand) =>
+    request<{ fightId: string; seed: string; health: number }>('POST', `/rooms/${roomId}/beast/start`, body),
+  beastFinish: (roomId: string, body: BeastFinishCommand) =>
+    request<{ damage: number; left: number; slain: boolean }>('POST', `/rooms/${roomId}/beast/finish`, body),
   expedition: (roomId: string, body: ExpeditionCommand) =>
     request<{ battleId: string | null }>('POST', `/rooms/${roomId}/expedition`, body),
   me: () => request<Me>('GET', '/me'),

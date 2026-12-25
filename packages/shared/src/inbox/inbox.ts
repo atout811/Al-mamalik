@@ -75,7 +75,15 @@ export interface InboxAidData {
   readonly loot?: Readonly<Record<string, number>>;
 }
 
+/** The scorpion: her storm, her arrival and how it ended for me. */
+export type InboxBeastData =
+  | { readonly event: 'omen' }
+  | { readonly event: 'here'; readonly closesAt: UtcMillis; readonly health: number }
+  | { readonly event: 'slain'; readonly reward: Readonly<Record<string, number>> | null }
+  | { readonly event: 'survived'; /** Names of my lands. */ readonly lost: readonly string[] };
+
 export type InboxItemView =
+  | { id: string; kind: 'beast'; createdAt: UtcMillis; data: InboxBeastData }
   | { id: string; kind: 'aid'; createdAt: UtcMillis; data: InboxAidData }
   | { id: string; kind: 'battle'; createdAt: UtcMillis; data: InboxBattleData }
   | { id: string; kind: 'returned'; createdAt: UtcMillis; data: InboxReturnedData }
@@ -158,6 +166,28 @@ const powerEffect: Record<CastlePower, string> = {
 };
 
 export function inboxText(item: InboxItemView): { title: string; detail: string } {
+  if (item.kind === 'beast') {
+    const d = item.data;
+    switch (d.event) {
+      case 'omen':
+        return { title: 'دوامة رمل عند القلعة', detail: 'الظاهر إن في حاجة هتحصل هناك' };
+      case 'here':
+        return {
+          title: 'أم العقارب ظهرت!',
+          detail: `دمها ${digits(Math.round(d.health / 1000))} ألف علينا كلنا. لازم نهزمها سوا`,
+        };
+      case 'slain':
+        return {
+          title: 'أم العقارب وقعت!',
+          detail: d.reward ? `نصيبك وصل المخزن: ${inboxLootText(d.reward)}` : 'مهاجمتهاش، فمفيش نصيب',
+        };
+      case 'survived':
+        return {
+          title: 'أم العقارب كسبت',
+          detail: d.lost.length ? `خسرت ${d.lost.join('، ')}` : 'أراضيك سليمة المرة دي',
+        };
+    }
+  }
   if (item.kind === 'landmark') {
     const d = item.data;
     return d.event === 'taken'

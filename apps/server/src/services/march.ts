@@ -78,7 +78,7 @@ import { newSeed, recordBattle } from './battles.ts';
 import { advanceLane, cancelBuildsForTarget, lockStock, recomputeEconomy, writeStock } from './build.ts';
 import { cancelTrainingIn } from './train.ts';
 import { passageOwners } from './passage.ts';
-import { refreshSightings } from './seasonMap.ts';
+import { refreshSightings, saveSightings, visibleIds } from './seasonMap.ts';
 import {
   assertUnitIdsForSeason,
   marchFormationV6,
@@ -120,6 +120,7 @@ import {
   type ArmyRow,
   type ArmyLeg,
   type ActiveArmy,
+  addToReserve,
 } from './armyRoster.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 
@@ -1251,6 +1252,48 @@ async function occupy(
     until,
     `region_stabilized:${regionId}:${until}`,
   );
+}
+
+/**
+ * Lands a kingdom loses to nobody (the scorpion): their buildings stay, the soldiers in them walk to the nearest own
+ * land with room, and to the capital when there is none, so nobody dies. Returns the names of the lands.
+ */
+export async function loseLands(
+  tx: Queryable,
+  seasonId: string,
+  kingdomId: string,
+  capitalId: string | null,
+  regionIds: readonly string[],
+  at: UtcMillis,
+): Promise<string[]> {
+  if (!regionIds.length) return [];
+  const seen = [...(await visibleIds(tx, seasonId, kingdomId))];
+  const names: string[] = [];
+  for (const id of regionIds) {
+    await cancelBuildsIn(tx, id, at);
+    await cancelTrainingIn(tx, id, at);
+    const [r] = await tx.query<{ name: string }>(
+      'update regions set owner_kingdom_id = null, stabilizing_until = null where id = $1 returning name',
+      [id],
+    );
+    if (r) names.push(r.name);
+    await landmarkTaken(tx, id, at, kingdomId);
+    await tx.query('update season_landmarks set held_since = null where region_id = $1', [id]);
+    await tx.query('delete from formations where region_id = $1', [id]);
+  }
+  for (const id of regionIds) {
+    const troops = await regionTroops(tx, id);
+    await settleDefenders(tx, id, {}, at);
+    const near = await connectedOwnRegions(tx, seasonId, kingdomId, id);
+    const { left } = await placeUnderCap(tx, near, troops, at);
+    if (capitalId) await addToReserve(tx, capitalId, left, at);
+    await recallAidAfterOccupation(tx, id, at);
+  }
+  await rerouteOrphanedReturns(tx, kingdomId, at);
+  await recomputeEconomy(tx, kingdomId, at);
+  // The kingdom saw its lands go, also those it no longer borders.
+  await saveSightings(tx, kingdomId, at, seen);
+  return names;
 }
 
 /** Burn (GDD §8): one chosen building goes down a level. Returns its id for the replay, or null if nothing stood. */

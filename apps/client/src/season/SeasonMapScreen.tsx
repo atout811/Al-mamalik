@@ -93,6 +93,9 @@ import {
 } from '@mamalik/shared';
 import { ReplayPlayerV6 } from '../replayV6/ReplayPlayerV6.tsx';
 import { ruinsSheet, ruinPlan } from './ruinsCard.ts';
+import { BeastEvent, beastCovers, type BeastPhase } from '../beast/BeastEvent.tsx';
+import { beastRow } from '../beast/beastSheet.ts';
+import { beastNew, beastSeen, markBeastSeen, omenShown } from '../beast/beastState.ts';
 import type { HomeUiState } from './mapHomeUi.ts';
 import { buildableRegions, freeBuilders, tourPager, tourStep } from './buildTour.ts';
 import { bundlesText, marketSheet } from './marketCard.ts';
@@ -463,6 +466,9 @@ export function SeasonMapScreen({
     (text) => say(text, 'bad'),
   );
   const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [beastPhase, setBeastPhase] = useState<BeastPhase | null>(null);
+  /** The last stage of the scorpion event shown on this device. */
+  const [beastTold, setBeastTold] = useState(() => beastSeen(safeStorage()));
   // The Book of Kings opens inside the Diwan sheet (same nav entry), so back returns to the Diwan.
   const [book, setBook] = useState<{ view: BookOfKingsView | null; error: string | null } | null>(null);
   const openBook = () => {
@@ -1145,6 +1151,14 @@ export function SeasonMapScreen({
   /** Nothing is open over the map: a land changing hands would be seen. */
   const mapClearRef = useRef(false);
   const [landShowing, setLandShowing] = useState(false);
+  const beastTap = useRef<() => void>(() => undefined);
+  const omen = map.finalStandings ? null : omenShown(map.beast, beastTold);
+  const omenRef = useRef(omen);
+  omenRef.current = omen;
+  useEffect(() => {
+    // Sanad raises it himself while he tells it.
+    if (beastPhase !== 'telling') scene.current?.setOmen(omen);
+  }, [omen, beastPhase]);
   const makeScene = useCallback(
     (host: HTMLDivElement, dpr: number) => {
       // Lands that changed hands since this device last showed the map start with their old owners.
@@ -1158,6 +1172,8 @@ export function SeasonMapScreen({
         s.onOwners = (owners) => writeOwners(safeStorage(), kingdom, owners);
         s.setMap(initialMap, fetchedAt.current);
       }
+      s.setOmen(omenRef.current);
+      s.onOmen = () => beastTap.current();
       s.onArmy = (g) => armyTap.current(g.armies.map((a) => a.id));
       s.onArmyAction = (id, armyId) => armyAction.current(id, armyId);
       s.onOrder = (t, o) => orderTap.current(t, o);
@@ -1636,6 +1652,22 @@ export function SeasonMapScreen({
     };
   }, [kid]);
   // What opened since the last visit: one card, after the away card and never over another sheet.
+  const beastSay = useCallback((text: string, kind?: Toast['kind']) => say(text, kind, false), [say]);
+  const openBeast = (phase: BeastPhase) => {
+    setBeastPhase(phase);
+    nav.open('beast');
+  };
+  const closeBeast = () => {
+    setBeastPhase(null);
+    nav.close('beast');
+  };
+  const beastWasSeen = () => map.beast && setBeastTold(markBeastSeen(safeStorage(), map.beast));
+  const openBeastRef = useRef(openBeast);
+  openBeastRef.current = openBeast;
+  beastTap.current = () => {
+    if (map.beast?.stage === 'omen') say('الظاهر إن في حاجة هتحصل هنا', 'info', false);
+    else if (map.beast) openBeast(beastNew(beastTold, map.beast) ? 'telling' : 'sheet');
+  };
   const seasonId = map.season.id;
   const eraPlan = map.season.eraPlan;
   const closeEra = () => {
@@ -1718,6 +1750,15 @@ export function SeasonMapScreen({
         return true;
       case 'market':
         setMarketOpen(false);
+        return true;
+      case 'beast':
+        // Back from the squads or the fight is her sheet; nothing goes back into Sanad's news.
+        if (beastPhase === 'pick' || beastCovers(beastPhase)) {
+          if (beastPhase === 'pick') setBeastPhase('sheet');
+          return false;
+        }
+        if (beastPhase === 'telling') beastWasSeen();
+        setBeastPhase(null);
         return true;
       case 'ruins':
         if (puzzle) {
@@ -3038,6 +3079,21 @@ export function SeasonMapScreen({
             h: 64,
             onTap: openSeasonInfo,
           },
+          ...(map.beast && map.beast.stage !== 'omen' && !map.finalStandings
+            ? [
+                {
+                  k: 'row' as const,
+                  title: 'أم العقارب',
+                  subtitle: beastRow(map.beast, now),
+                  value: '‹',
+                  h: 64,
+                  onTap: () => {
+                    closeMenu();
+                    beastTap.current();
+                  },
+                },
+              ]
+            : []),
           ...(chargeState && !map.finalStandings
             ? [
                 {
@@ -3152,7 +3208,14 @@ export function SeasonMapScreen({
   // A full-screen opaque overlay (SeasonFinalCard, formation board, battle replay, training arena) hides
   // the map completely: stop its loop so the phone draws one scene, not two. Translucent modal sheets keep
   // the map awake so spotlight/camera flights stay smooth, then M2's renderOnDemand settles to idle.
-  const mapCovered = !!(map.finalStandings || attackSource || formationFor || replay || arenaOpen);
+  const mapCovered = !!(
+    map.finalStandings ||
+    attackSource ||
+    formationFor ||
+    replay ||
+    arenaOpen ||
+    beastCovers(beastPhase)
+  );
   mapCoveredRef.current = mapCovered;
   useEffect(() => {
     setSeasonTimersPaused(mapCovered);
@@ -3179,6 +3242,7 @@ export function SeasonMapScreen({
     warningModel ||
     attackSource ||
     replay ||
+    beastPhase ||
     armyOrder
   );
   useEffect(() => {
@@ -3244,6 +3308,24 @@ export function SeasonMapScreen({
     t = window.setTimeout(show, 900);
     return () => window.clearTimeout(t);
   }, [eraClear, eraNext, eraPlan, kid, map.finalStandings, nav, seasonId]);
+  // News of the scorpion reaches the inbox before the map's own refresh: fetch the map as soon as it does.
+  const beastNews = inbox?.items.find((i) => i.kind === 'beast')?.id;
+  useEffect(() => {
+    if (beastNews) void reload().catch(() => undefined);
+  }, [beastNews, reload]);
+  // The storm, her arrival and the end interrupt once each, when nothing else is on the screen.
+  const beastFresh = !!kid && !map.finalStandings && beastNew(beastTold, map.beast);
+  const beastStage = map.beast?.stage;
+  useEffect(() => {
+    if (!eraClear || !beastFresh || landShowing) return;
+    const t = window.setTimeout(() => {
+      const told = beastStage === 'omen' || beastStage === 'here';
+      if (!told)
+        setBeastTold(markBeastSeen(safeStorage(), mapRef.current.beast as NonNullable<typeof map.beast>));
+      openBeastRef.current(told ? 'telling' : 'sheet');
+    }, 1200);
+    return () => window.clearTimeout(t);
+  }, [eraClear, beastFresh, beastStage, landShowing]);
   // The first battle's report is kept from the inbox, so it is not lost when its card is marked read.
   useEffect(() => {
     const result = guideResult(inbox, guide);
@@ -4322,6 +4404,20 @@ export function SeasonMapScreen({
               })}
             />
           )}
+          <BeastEvent
+            roomId={roomId}
+            view={map.beast}
+            phase={beastPhase}
+            onPhase={setBeastPhase}
+            onSeen={beastWasSeen}
+            onClose={closeBeast}
+            scene={scene}
+            me={map.myKingdomId}
+            nameOf={kingdomName}
+            say={beastSay}
+            reload={reload}
+            {...(toast ? { toast } : {})}
+          />
           {ruinsOpen && !card && !replay && !ruinEditor && expedition && chargeState && (
             <PanelCanvas
               mode="modal"

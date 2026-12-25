@@ -3,6 +3,7 @@ import type { UtcMillis } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { AGREEMENT_EVENT, completeAgreementEvent } from './agreements.ts';
 import { AID_ARRIVAL, AID_RETURN, completeAidArrival, completeAidReturn } from './aid.ts';
+import { BEAST_EVENT, completeBeastEvent } from './beastEvent.ts';
 import { ApiError } from '../errors.ts';
 import { ARMY_MOVE_EVENT, completeArmyMove } from './freeArmies.ts';
 import { BUILD_COMPLETE_EVENT, completeBuild } from './build.ts';
@@ -87,6 +88,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   [ARMY_RETURNS_EVENT]: completeReturn,
   [REGION_STABILIZED_EVENT]: completeStabilized,
   [ERA_OPENS_EVENT]: completeEraOpening,
+  [BEAST_EVENT]: completeBeastEvent,
   [DAILY_JOURNAL_EVENT]: completeJournal,
   [DAILY_SCORE_EVENT]: completeScoreRead,
   [DAILY_DECREE_EVENT]: completeDecree,

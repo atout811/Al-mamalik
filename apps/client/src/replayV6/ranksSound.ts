@@ -98,7 +98,16 @@ export class BattleSounds {
   private next = 0;
   private readonly last = new Map<SfxName, number>();
 
-  constructor(private readonly cues: readonly BattleCue[]) {}
+  private readonly cues: BattleCue[];
+
+  constructor(cues: readonly BattleCue[]) {
+    this.cues = [...cues];
+  }
+
+  /** More of a battle still being fought. */
+  add(cues: readonly BattleCue[]): void {
+    this.cues.push(...cues);
+  }
 
   /** The names in this battle, to load them before they are needed. */
   names(): SfxName[] {
