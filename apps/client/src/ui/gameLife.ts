@@ -8,6 +8,7 @@
  *   changed. A still panel costs almost nothing instead of a full redraw at 60 fps.
  */
 import Phaser from 'phaser';
+import './decodeImages.ts';
 
 type Ctl = { frames: number; last: number; asleep: boolean };
 const controls = new WeakMap<Phaser.Game, Ctl>();

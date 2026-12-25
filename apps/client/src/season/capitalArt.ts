@@ -22,7 +22,8 @@ export function buildingVariant(scene: Phaser.Scene, color: number, base: string
   const canvas = document.createElement('canvas');
   canvas.width = image.width;
   canvas.height = image.height;
-  const ctx = canvas.getContext('2d');
+  // Read back at once: kept in plain memory, or the read waits for the graphics card.
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return base;
   ctx.drawImage(image, 0, 0);
   const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);

@@ -97,12 +97,9 @@ function resample(pts: readonly Pt[], step: number): Pt[] {
   return out;
 }
 
-/** Lands painted in one piece of `groundPieces`. */
-const LANDS_A_PIECE = 3;
-
 /**
  * Paint the land into one texture and return it as an image at depth 1, or null when the tilesets did not
- * load (the scene then keeps its flat drawn island). It comes in pieces: take one per frame and nothing on the
+ * load (the scene then keeps its flat drawn island). It comes in pieces: spread them over frames and nothing on the
  * screen stops; the last one gives the image.
  */
 export function* groundPieces(
@@ -123,6 +120,9 @@ export function* groundPieces(
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
   ctx.scale(res, res);
+  // The browser puts painting off until somebody looks at the picture: look after every piece, or all of it is
+  // painted at once when the picture goes to the graphics card.
+  const settle = () => void ctx.getImageData(0, 0, 1, 1);
 
   const patterns = new Map<string, CanvasPattern | string>();
   const pattern = (set: TilesetN, [c, r]: Pt): CanvasPattern | string => {
@@ -197,6 +197,7 @@ export function* groundPieces(
       ctx.beginPath();
       traceCoasts(6);
       ctx.stroke();
+      yield settle();
     }
     ctx.restore();
   }
@@ -218,6 +219,8 @@ export function* groundPieces(
   ctx.fillStyle = pattern(1, GRASS);
   landPath(BUMP_R);
   ctx.fill('nonzero');
+
+  yield settle();
 
   // Terrain from the ground: organic feathered biome transitions (no hard straight Voronoi seams).
   const organicTrace = (pts: readonly Pt[], seedStr: string) => {
@@ -300,10 +303,9 @@ export function* groundPieces(
     }
   };
   for (const [i, r] of regions.entries()) {
-    if (i % LANDS_A_PIECE === 0) yield;
     paintRegion(r, i);
+    yield settle();
   }
-  yield;
   // Soft sunlit coastal rim along the island's edge for depth.
   ctx.strokeStyle = 'rgba(232, 218, 168, 0.26)';
   ctx.lineWidth = 6;
@@ -312,10 +314,10 @@ export function* groundPieces(
   ctx.stroke();
   // After the rim, so a river's mouth opens cleanly into the sea.
   paintRivers(ctx, geo, rivers);
-  yield;
+  yield settle();
   if (geo.kingdoms) {
     paintWoods(ctx, planWoods(geo, regions, roads));
-    yield;
+    yield settle();
     const ridges = planRidges(geo, regions, walls);
     paintPeaks(
       ctx,
@@ -324,7 +326,7 @@ export function* groundPieces(
   } else paintMountains(ctx, geo, mountains);
   ctx.restore();
   if (geo.bridges) paintBridges(ctx, geo.bridges);
-  yield;
+  yield settle();
 
   const key = `season:ground:${geo.size}`;
   if (scene.textures.exists(key)) scene.textures.remove(key);
@@ -617,6 +619,7 @@ export class SeaLife {
 
   /** The ripple redraws the whole screen; it can rest while something else needs the phone. */
   setRipple(on: boolean) {
+    if (this.rippleOn === on) return;
     this.rippleOn = on;
     this.applyMotion();
   }

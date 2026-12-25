@@ -116,6 +116,7 @@ vi.mock('phaser', () => {
           strokeRect: vi.fn(() => g),
           strokeRoundedRect: vi.fn(() => g),
           lineBetween: vi.fn(() => g),
+          setAlpha: vi.fn(() => g),
           beginPath: vi.fn(() => g),
           arc: vi.fn(() => g),
           moveTo: vi.fn(() => g),
@@ -493,11 +494,18 @@ function makeScene(dpr = 2, betrayal = true) {
     setPointerCapture: vi.fn(),
   });
   const scene = new SeasonMapScene(host as unknown as HTMLDivElement, dpr, sampleMap({ betrayal }), vi.fn());
-  scene.create();
+  openMap(scene);
   return { scene, host };
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+/** The map paints itself over several frames before it stands, and its words come in over the next ones. */
+function openMap(scene: InstanceType<typeof SeasonMapScene>) {
+  scene.create();
+  const inner = scene as unknown as { ready: boolean; steps: unknown[] };
+  for (let i = 0; i < 500 && (!inner.ready || inner.steps.length); i++) scene.update(i * 16, 16);
+}
 
 describe('SeasonMapScene M2 optimizations', () => {
   it('only routes map building picks directly to training, never to a construction tray', () => {
@@ -687,7 +695,7 @@ describe('SeasonMapScene M2 optimizations', () => {
     expect(priv.targets?.has('r2')).toBe(true);
 
     // Once create() runs, pending focusRegion selection and flight target are applied
-    scene.create();
+    openMap(scene);
     expect(priv.selected).toBe(1);
     expect(priv.target).not.toBeNull();
   });

@@ -30,7 +30,7 @@ import {
 } from '@mamalik/shared';
 import { gameNow } from './gameClock.ts';
 import { MapArmies } from './mapArmies.ts';
-import { keepMapSoldiers, mapSoldierTexture, preloadMapSoldiers } from './mapSoldiers.ts';
+import { mapSoldierTexture, preloadMapSoldiers } from './mapSoldiers.ts';
 import {
   liveProgress,
   onRoad,
@@ -78,6 +78,7 @@ import { GROUND_TILESETS, loadArabianBiomes, groundPieces, SeaLife, WATER_ROCKS 
 import { addCrossings, planRivers, RiverFlow, waterDistance, type River } from './mapRivers.ts';
 import { planMountains } from './mapMountains.ts';
 import { MapBake } from './mapBake.ts';
+import { cullOutside } from './mapCull.ts';
 import { MapLife } from './mapLife.ts';
 import { LANDMARK_HEIGHT, landmarkTexture, loadLandmarkArt } from './landmarkArt.ts';
 import { mapRoad } from './mapPasses.ts';
@@ -162,8 +163,6 @@ const TERRAIN_TINT: Record<string, { color: number; alpha: number }> = {
 const ROAD = { width: 5, colour: 0xd9c08a, edge: 0x8a5a3a, gap: 30 };
 const SITE_BOX = 26;
 const STAR = 12;
-/** World px round the screen that are still drawn while a land changes hands: walkers and tall trees reach in. */
-const AROUND = 120;
 /** Centre-to-centre distance between neighbouring site markers, so each ★ group reads as its own. */
 const SITE_STEP = 52;
 /** Centre-to-centre distance between neighbouring slot spots, widened cleanly in Spotlight mode. */
@@ -178,6 +177,10 @@ const HOUSE_SCALE = 0.27;
 const IDLE_SETTLE_MS = 1200;
 /** Gentle diorama cadence (~12 FPS) while idle on the open map; drops to 0 FPS under sheets or reduced motion. */
 const AMBIENT_FRAME_MS = 84;
+/** Painting time taken from each frame while the map opens. */
+const OPENING_FRAME_MS = 12;
+/** The same while the player is already looking at the map: what else moves needs its share. */
+const LAND_FRAME_MS = 5;
 
 /** Trim `trimPx` off both ends of a polyline so roads stop cleanly at settlement courtyards instead of stabbing under castles. */
 function trimPolyline(pts: readonly Pt[], trimStart: number, trimEnd: number): Pt[] {
@@ -333,6 +336,8 @@ type FarChip = {
   w: number;
   compactW: number;
 };
+
+type PaintedLand = { ground: Phaser.GameObjects.Image | null; rivers: readonly River[] };
 
 /** One piece of a map redraw; true: it has more to do and wants the next frame too. */
 type Step = () => unknown;
@@ -573,9 +578,52 @@ export class SeasonMapScene extends AtlasScene {
     return s;
   }
 
+  /** What must be painted before the map can stand: done over several frames, so the phone never stops for it. */
+  private opening: Generator<unknown, void, undefined> | null = null;
+  /** The first ground, painted while the map was opening; `landPieces` takes it. */
+  private firstLand: PaintedLand | null = null;
+
   override create() {
-    keepMapSoldiers(this);
+    this.opening = this.openingPieces();
+  }
+
+  private *openingPieces() {
+    const seen = () => this.view_.regions.map((r) => (r.fog === 'unseen' ? 0 : 1)).join('');
+    let known: string;
+    do {
+      // A newer map can arrive meanwhile and show more land: paint again.
+      known = seen();
+      this.firstLand?.ground?.destroy();
+      this.firstLand = yield* this.paintGround();
+    } while (known !== seen());
+    for (const k of this.view_.kingdoms) {
+      if (this.textures.exists(CAPITAL_KEY)) yield buildingVariant(this, k.color, CAPITAL_KEY);
+      if (this.textures.exists(HOUSE_KEY)) yield buildingVariant(this, k.color, HOUSE_KEY);
+      yield wavingFlagKey(this, k.color);
+    }
+  }
+
+  override update(time: number, delta: number) {
+    if (!this.opening) {
+      super.update(time, delta);
+      return;
+    }
+    const until = performance.now() + OPENING_FRAME_MS;
+    for (let first = true; first || performance.now() < until; first = false) {
+      if (!this.opening.next().done) continue;
+      // Standing the map up has a frame of its own.
+      if (first) {
+        this.opening = null;
+        this.stand();
+      }
+      return;
+    }
+  }
+
+  /** Everything is painted: put the map on the screen. */
+  private stand() {
     super.create();
+    if (this.guideRegionId) this.flyToGuide();
     createSeasonEnvironmentAnims(this);
     if (this.pendingFocusRegionId) {
       const id = this.pendingFocusRegionId;
@@ -1113,12 +1161,11 @@ export class SeasonMapScene extends AtlasScene {
     if (!latest || !this.world) return false;
     this.taking?.stop();
     this.taking = null;
-    this.showAround();
+    this.sea?.setRipple(true);
     this.onShowing?.(false);
     this.shown = 0;
     this.latest = null;
-    if (this.view_ !== latest.map) this.applyMap(latest.map, latest.fetchedAt);
-    else this.finishSteps();
+    if (this.view_ !== latest.map) this.applyMap(latest.map, latest.fetchedAt, true);
     this.onOwners?.(ownersOf(latest.map));
     return true;
   }
@@ -1138,7 +1185,7 @@ export class SeasonMapScene extends AtlasScene {
       return;
     }
     if (!this.mayShow()) {
-      this.applyMap(heldBack(latest.map, changes), latest.fetchedAt);
+      this.applyMap(heldBack(latest.map, changes), latest.fetchedAt, true);
       return;
     }
     this.shown += 1;
@@ -1187,7 +1234,7 @@ export class SeasonMapScene extends AtlasScene {
         this.applyMap(heldBack(latest.map, waiting), latest.fetchedAt, true, () => this.popLandmark(index));
       },
       done: () => {
-        this.showAround();
+        this.sea?.setRipple(true);
         this.taking = null;
         this.nextTaken();
       },
@@ -1196,35 +1243,16 @@ export class SeasonMapScene extends AtlasScene {
     this.noteActivity();
   }
 
-  /** When what stands outside the screen was last left out of the drawing (a land changes hands); null: nothing is. */
-  private aroundAt: number | null = null;
-
-  /** The camera rests during the scene, so what stands well outside the screen need not be drawn. */
-  private hideAround() {
-    const { id, worldView: v } = this.cameras.main;
-    for (const obj of this.world.list) {
-      const { x, y, displayWidth = 0 } = obj as unknown as { x?: number; y?: number; displayWidth?: number };
-      // The ground, the sea and the cloud shadows are too big to judge by their middle.
-      if (
-        x === undefined ||
-        y === undefined ||
-        displayWidth > AROUND ||
-        obj instanceof Phaser.GameObjects.Graphics
-      )
-        continue;
-      if (x > v.x - AROUND && x < v.right + AROUND && y > v.y - AROUND && y < v.bottom + AROUND)
-        obj.cameraFilter &= ~id;
-      else obj.cameraFilter |= id;
-    }
-    this.sea?.setRipple(false);
-  }
-
-  private showAround() {
-    if (this.aroundAt === null) return;
-    this.aroundAt = null;
-    const { id } = this.cameras.main;
-    for (const obj of this.world.list) obj.cameraFilter &= ~id;
-    this.sea?.setRipple(true);
+  /** Leave what stands outside the screen out of this frame (just before it is drawn). */
+  private cull() {
+    const halfW = this.view.width / (2 * this.zoom);
+    const halfH = this.view.height / (2 * this.zoom);
+    cullOutside(this.world.list, this.cameras.main.id, {
+      x: this.x - halfW,
+      y: this.y - halfH,
+      right: this.x + halfW,
+      bottom: this.y + halfH,
+    });
   }
 
   /**
@@ -1262,14 +1290,7 @@ export class SeasonMapScene extends AtlasScene {
     }
     if (changedOwners || politics !== this.politicsSig) {
       this.politicsSig = politics;
-      steps.push(() => {
-        this.makeNameplates();
-        this.makeMidKingdomLabels();
-        this.makeFarChips();
-        this.lastLayout = '';
-        this.tier = null;
-        this.zoomed();
-      });
+      steps.push(...this.labelSteps());
     }
     steps.push(() => {
       this.drawMarks();
@@ -1288,10 +1309,29 @@ export class SeasonMapScene extends AtlasScene {
     if (!spread) this.finishSteps();
   }
 
-  /** The ground as one step that takes as many frames as it has pieces. */
+  /** The ground as one step that takes as many frames as its pieces need. */
   private landStep(): Step {
     let pieces: Generator<undefined, void, undefined> | null = null;
-    return () => !(pieces ??= this.landPieces()).next().done;
+    return () => {
+      pieces ??= this.landPieces();
+      const until = performance.now() + LAND_FRAME_MS;
+      do if (pieces.next().done) return false;
+      while (performance.now() < until);
+      return true;
+    };
+  }
+
+  private labelSteps(): Step[] {
+    return [
+      () => this.makeNameplates(),
+      () => this.makeMidKingdomLabels(),
+      () => {
+        this.makeFarChips();
+        this.lastLayout = '';
+        this.tier = null;
+        this.zoomed();
+      },
+    ];
   }
 
   private nextStep() {
@@ -1942,9 +1982,8 @@ export class SeasonMapScene extends AtlasScene {
     this.world.add(this.targetGfx);
     this.warningGfx = this.add.graphics().setDepth(2800);
     this.world.add(this.warningGfx);
-    this.makeNameplates();
-    this.makeMidKingdomLabels();
-    this.makeFarChips();
+    // Words are slow to draw on a phone: they come in over the next frames.
+    this.steps = this.labelSteps();
     this.drawBuilders();
     this.ownerSig = this.ownersSig();
     this.politicsSig = this.politicsSignature();
@@ -1985,14 +2024,15 @@ export class SeasonMapScene extends AtlasScene {
     this.guideLayer = null;
     if (this.guideRegionId) {
       this.drawGuide();
-      this.events.once('create', () => this.flyToGuide());
     }
     this.drawTargets();
     this.drawWarningFocus();
     this.farDramaKey = null;
     this.drawFarDrama();
     this.lastActivityAt = performance.now();
+    this.events.on('prerender', this.cull, this);
     this.events.once('shutdown', () => {
+      this.events.off('prerender', this.cull, this);
       for (const b of this.banners) {
         b.img.filters?.internal?.clear();
         b.ctrl?.destroy();
@@ -2218,12 +2258,8 @@ export class SeasonMapScene extends AtlasScene {
 
   /** `paintLand` in pieces; the old ground stays until the new one is whole. */
   private *landPieces(): Generator<undefined, void, undefined> {
-    performance.mark('season-land-paint:start');
-    const { regions, roads } = this.view_;
-    const rivers = planRivers(this.geo, regions, roads);
-    const mountains = planMountains(this.geo, regions, roads, SITE_STEP);
-    const walls = this.view_.season.kingdomsMap?.walls;
-    const ground = yield* groundPieces(this, this.geo, regions, rivers, mountains, walls, roads);
+    const { ground, rivers } = this.firstLand ?? (yield* this.paintGround());
+    this.firstLand = null;
     for (const o of this.land) o.destroy();
     this.land = [];
     this.riverFlow?.destroy();
@@ -2239,7 +2275,17 @@ export class SeasonMapScene extends AtlasScene {
       this.rivers = [];
       this.drawLand();
     }
+  }
+
+  private *paintGround(): Generator<undefined, PaintedLand, undefined> {
+    performance.mark('season-land-paint:start');
+    const { regions, roads } = this.view_;
+    const rivers = planRivers(this.geo, regions, roads);
+    const mountains = planMountains(this.geo, regions, roads, SITE_STEP);
+    const walls = this.view_.season.kingdomsMap?.walls;
+    const ground = yield* groundPieces(this, this.geo, regions, rivers, mountains, walls, roads);
     performance.measure('season-land-paint', 'season-land-paint:start');
+    return { ground, rivers };
   }
 
   /** Regions whose ground and sites are known but not drawn yet. */
@@ -3322,13 +3368,8 @@ export class SeasonMapScene extends AtlasScene {
       this.nextStep();
       markDirty(this.game);
     }
-    if (this.taking?.started && !this.hasCameraMotion()) {
-      // Again now and then: birds and walkers move, and the redrawn buildings are new.
-      if (this.aroundAt === null || time - this.aroundAt > 400) {
-        this.aroundAt = time;
-        this.hideAround();
-      }
-    } else this.showAround();
+    // The ripple rests while a land changes hands.
+    this.sea?.setRipple(!(this.taking?.started && !this.hasCameraMotion()));
     // After the camera settled for this frame: redraw the still layers only if the view left the baked area.
     this.bake?.update(this.x, this.y, this.zoom, this.view.width, this.view.height, this.pixelRatio, {
       moving: this.hasCameraMotion(),

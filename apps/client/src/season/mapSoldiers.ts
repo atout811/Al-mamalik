@@ -1,12 +1,13 @@
 /**
  * The painted battle soldiers (`/assets/v6/soldiers/`) on the season map, with their cloth in the owner's colour.
- * One small texture per unit and colour holds only the standing and walking drawings. The large painted files leave
- * the graphics card right after loading; the images stay in memory so another colour can be cut later.
+ * One small texture per unit and colour holds only the standing and walking drawings. The large painted files never
+ * reach the graphics card: the images stay in plain memory and each colour is cut from them when it is needed.
  */
 import type Phaser from 'phaser';
 import { V6_UNITS, type V6Unit } from '@mamalik/shared';
 import { ART_OF } from '../formation/characterArt.ts';
 import { facingOf, soldierCell, SOLDIER_FRAMES, type SoldierDir } from '../replayV6/soldierArt.ts';
+import { loadSoldierSheet, soldierSheet } from '../replayV6/soldierSheets.ts';
 import { resolveKingdomHex } from './factionArt.ts';
 
 export type MapSoldierClip = 'idle' | 'walk';
@@ -22,13 +23,9 @@ const LOOP_MS = { idle: 1500, walk: 720, gallop: 460 } as const;
 /** Where the feet are inside a cell. */
 export const SOLDIER_FEET = 0.906;
 
-const sources = new Map<V6Unit, CanvasImageSource>();
-const sourceKey = (unit: V6Unit): string => `map-soldier-src:${unit}`;
-
 /** Call in `preload`, before anything sets a loader path. */
 export function preloadMapSoldiers(scene: Phaser.Scene): void {
-  for (const unit of V6_UNITS)
-    if (!sources.has(unit)) scene.load.image(sourceKey(unit), `/assets/v6/soldiers/${ART_OF[unit]}.webp`);
+  for (const unit of V6_UNITS) loadSoldierSheet(scene, ART_OF[unit]);
 }
 
 /** Place of a drawing in the map texture. */
@@ -77,14 +74,8 @@ export function mapSoldierTexture(scene: Phaser.Scene, unit: string, color: numb
   const dye = resolveKingdomHex(color);
   const key = `map-soldier:${known}:${dye.toString(16)}`;
   if (textures.exists(key)) return key;
-  let source = sources.get(known);
-  if (!source) {
-    const big = sourceKey(known);
-    if (!textures.exists(big)) return null;
-    source = textures.get(big).getSourceImage() as HTMLImageElement;
-    sources.set(known, source);
-    textures.remove(big);
-  }
+  const source = soldierSheet(ART_OF[known]);
+  if (!source) return null;
   const canvas = document.createElement('canvas');
   canvas.width = COLS * CELL;
   canvas.height = ROWS * CELL;
@@ -107,16 +98,6 @@ export function mapSoldierTexture(scene: Phaser.Scene, unit: string, color: numb
   if (!tex) return null;
   each((id) => tex.add(id, 0, ...at(id), CELL, CELL));
   return key;
-}
-
-/** Move the painted files from the graphics card to plain memory (call in `create`). */
-export function keepMapSoldiers(scene: Phaser.Scene): void {
-  for (const unit of V6_UNITS) {
-    const big = sourceKey(unit);
-    if (!scene.textures.exists(big)) continue;
-    sources.set(unit, scene.textures.get(big).getSourceImage() as HTMLImageElement);
-    scene.textures.remove(big);
-  }
 }
 
 /** The drawing for someone walking along `angle` (radians on the screen, 0 = right, clockwise). */

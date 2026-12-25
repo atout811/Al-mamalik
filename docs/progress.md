@@ -6,6 +6,22 @@
 
 ### Checkout and state
 
+- **2026-12-25 · Lighter game: no long stops, smoother map (Claude, players' complaint).** Branch `fix/performance` (worktree
+  `../Al-Mamalik-perf`) from 319c4a1. Merged into `codex/deploy-playtest` on the owner's word ("اعمل"), during the trial season. Client only; look and rules are meant to
+  be unchanged. Patch note `2026-12-25-lighter-game`.
+  - **Causes:** opening the map painted the whole ground, sent seven large soldier files to the graphics card (and dropped them at once) and
+    drew every label in one frame; every map object was drawn wherever it stood; newly seen land repainted the ground in one frame.
+  - **Changed:** the map and the replay prepare over several frames before they open (`openingPieces`); the ground really paints piece by piece
+    (`settle` in `groundPieces`); large soldier files stay in plain memory (`replayV6/soldierSheets.ts`); images are unpacked before
+    they reach the graphics card (`ui/decodeImages.ts`); objects outside the view are not drawn (`season/mapCull.ts`).
+  - **Measured** (old and new client on the same simulated 10-player season, day 3; 390x844, 4x slower processor, desktop graphics, dev build):
+    longest stop while opening 2257-3192 -> 464-946 ms (4 openings each) and the map stands after about 11.2 -> 9.1 s; one run each: pan
+    38.6 -> 58.8 fps, pinch 36.1 -> 53.9, far view 42.6 -> 55.0, refresh 47.8 -> 55.2; longest stop when a replay opens 1457 -> 402 ms.
+  - **Checked:** 1,292 client tests, typecheck, lint, format, client build; map (near, far), replay and formation board looked at on screen
+    beside the old version.
+  - **Not checked:** a real phone; the repaint when new land is seen in play was not timed. **Left as is:** a 400-600 ms stop
+    while a phone reads the code and when the first large card opens; the read-only Hex replay still opens in one frame.
+
 - **2026-12-25 · A passage shows the map (Claude).** Branch `feat/passage-sight` (worktree `../Al-Mamalik-passage`) from 537e463,
   release approved by the owner ("نفّذ ونزّله"). Rule: `docs/decisions.md`. Patch note `2026-12-25-passage-sight`. No migration.
   - **Changed:** `passageSightOwners` (`services/passage.ts`) feeds the fog in `readSeasonMap`; `rememberPassage` keeps the last view when a

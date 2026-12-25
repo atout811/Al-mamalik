@@ -89,6 +89,8 @@ export interface ReplaySceneRanksOpts {
 const HEADER = 56;
 const CONTROLS = 76;
 const SPEEDS = [1, 2, 4] as const;
+/** Preparing time taken from each frame before the field opens. */
+const OPENING_FRAME_MS = 12;
 const INTRO_MS = 900;
 const GOLD = 0xf2c14e;
 const SIDE_COLOR = { attacker: 0x2a9d8f, defender: 0xc0463a } as const;
@@ -289,9 +291,22 @@ export class ReplaySceneRanks extends Phaser.Scene {
     );
   }
 
+  /** The soldiers' pictures, made over a few frames before the field opens; null: the field is open. */
+  private opening: Generator<unknown, void, undefined> | null = null;
+
   create() {
+    this.cameras.main.setBackgroundColor(0x1e150e);
+    this.opening = this.openingPieces();
+  }
+
+  private *openingPieces() {
+    for (const s of this.opts.log.squads)
+      yield soldierTexture(this, RANKS_ATLAS_NAME[s.unit], s.side === 'attacker');
+  }
+
+  private open() {
     this.still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.cameras.main.setZoom(this.dpr).setOrigin(0, 0).setBackgroundColor(0x1e150e);
+    this.cameras.main.setZoom(this.dpr).setOrigin(0, 0);
     // The main camera only paints the background; the battle and the HUD each have their own above it.
     this.cameras.main.setScroll(-OX, 0);
     drawOnTimers(this);
@@ -480,7 +495,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
   }
 
   say(text: string, kind: ToastKind = 'info') {
-    if (!this.sys?.isActive()) return;
+    if (!this.sys?.isActive() || this.opening) return;
     this.battleCam.ignore(kitToast(this, text, kind));
     markDirty(this.game);
   }
@@ -893,6 +908,17 @@ export class ReplaySceneRanks extends Phaser.Scene {
   /* ------------------------------------------------------------------ playback */
 
   override update(_time: number, delta: number) {
+    if (this.opening) {
+      const until = performance.now() + OPENING_FRAME_MS;
+      do
+        if (this.opening.next().done) {
+          this.opening = null;
+          this.open();
+          return;
+        }
+      while (performance.now() < until);
+      return;
+    }
     const dt = Math.min(50, delta);
     if (this.mode === 'intro') {
       this.introLeft -= dt;

@@ -5,6 +5,7 @@
 import type Phaser from 'phaser';
 import { BATTLE_SIM_RANKS, type CombatRanksFrame } from '@mamalik/shared';
 import { recolorTealToRed } from '../formation/characterArt.ts';
+import { loadSoldierSheet, soldierSheet } from './soldierSheets.ts';
 
 export type SoldierDir = 'n' | 'ne' | 'e' | 'se' | 's';
 export type SoldierClip = 'idle' | 'walk' | 'attack' | 'hit' | 'fall';
@@ -69,8 +70,6 @@ export function soldierCell(dir: SoldierDir, clip: SoldierClip, n: number): { co
   return { col: i % COLS, row: Math.floor(i / COLS) };
 }
 
-const soldierKey = (name: string): string => `soldier-${name}`;
-
 /** Sheets at the size they are shown, kept for the next battle: the painted file is resized only once. */
 interface SoldierSheet {
   readonly cell: number;
@@ -80,11 +79,7 @@ interface SoldierSheet {
 const sheets = new Map<string, SoldierSheet>();
 
 export function preloadSoldiers(scene: Phaser.Scene, names: readonly string[]): void {
-  for (const name of names) {
-    const key = soldierKey(name);
-    if (!sheets.has(name) && !scene.textures.exists(key))
-      scene.load.image(key, `/assets/v6/soldiers/${name}.webp`);
-  }
+  for (const name of names) if (!sheets.has(name)) loadSoldierSheet(scene, name);
 }
 
 /** The two small copies of a painted sheet: own colours, and the team cloth in red for the enemy. */
@@ -248,19 +243,18 @@ export class SoldierLayer {
     for (let i = from; i < box.list.length; i++) (box.list[i] as Phaser.GameObjects.Image).setVisible(false);
   }
 
-  /** The texture of this soldier at screen size; made on first use, after which the large painted file is dropped. */
+  /** The texture of this soldier at screen size; made on first use. */
   private texture(m: FieldSoldier): string | undefined {
     const { textures } = this.scene;
-    const key = `${soldierKey(m.name)}-${m.mine ? 'mine' : 'enemy'}`;
+    const key = `soldier-${m.name}-${m.mine ? 'mine' : 'enemy'}`;
     if (textures.exists(key)) return key;
     let sheet = sheets.get(m.name);
     if (!sheet) {
-      const big = soldierKey(m.name);
-      if (!textures.exists(big)) return undefined;
+      const painted = soldierSheet(m.name);
+      if (!painted) return undefined;
       const cell = Math.min(CELL, Math.ceil(m.size * this.rect.scale * this.dpr));
-      sheet = shrink(textures.get(big).getSourceImage() as HTMLImageElement, cell);
+      sheet = shrink(painted, cell);
       sheets.set(m.name, sheet);
-      textures.remove(big);
     }
     const tex = textures.addCanvas(key, m.mine ? sheet.mine : sheet.enemy);
     if (!tex) return undefined;
@@ -342,11 +336,7 @@ export function preloadReplaySoldiers(
   scene: Phaser.Scene,
   squads: readonly { readonly name: string; readonly mine: boolean }[],
 ): void {
-  for (const { name, mine } of squads) {
-    const key = soldierKey(name);
-    if (!ringed.has(ringedKey(name, mine)) && !scene.textures.exists(key))
-      scene.load.image(key, `/assets/v6/soldiers/${name}.webp`);
-  }
+  for (const { name, mine } of squads) if (!ringed.has(ringedKey(name, mine))) loadSoldierSheet(scene, name);
 }
 
 /** One soldier's texture for one side, framed by `soldierFrameId`; undefined until its file has loaded. */
@@ -356,14 +346,14 @@ export function soldierTexture(scene: Phaser.Scene, name: string, mine: boolean)
   if (textures.exists(key)) return key;
   let canvas = ringed.get(key);
   if (!canvas) {
-    const big = soldierKey(name);
-    if (!textures.exists(big)) return undefined;
+    const painted = soldierSheet(name);
+    if (!painted) return undefined;
     canvas = document.createElement('canvas');
     canvas.width = COLS * CELL;
     canvas.height = ROWS * CELL;
     const c = canvas.getContext('2d', { willReadFrequently: true });
     if (!c) return undefined;
-    c.drawImage(textures.get(big).getSourceImage() as HTMLImageElement, 0, 0);
+    c.drawImage(painted, 0, 0);
     if (!mine) {
       const px = c.getImageData(0, 0, canvas.width, canvas.height);
       recolorTealToRed(px.data);
