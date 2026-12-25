@@ -145,7 +145,7 @@ import { FormationEditorV6, type AttackSourceV6 } from '../formation/FormationEd
 import { levelsState, refreshLevels, subscribeLevels } from '../formation/levelsV6.ts';
 import { v6api } from '../formation/v6api.ts';
 import { upgradeSheetV6 } from './upgradeCardV6.ts';
-import { BARRACKS_MAX } from './trainV6.ts';
+import { BARRACKS_MAX, fitCounts, regionRoom } from './trainV6.ts';
 import {
   ambushText,
   armySheet,
@@ -156,7 +156,7 @@ import {
   warningSheet,
   type MarchDraft,
 } from './marchCard.ts';
-import { mergeSheet, movePanel, moveTroopsSheet, renameSheet, splitSheet } from './armyCard.ts';
+import { mergeSheet, movePanel, moveTroopsSheet, renameSheet, roomLine, splitSheet } from './armyCard.ts';
 import {
   halfSplit,
   mergePartners,
@@ -753,7 +753,13 @@ export function SeasonMapScreen({
       } else if (regionPicker === 'transfer' && order?.kind === 'moveTroops') {
         if (!regionMoveTargets(currentMap, order.fromId).includes(id))
           return say('اختار إقليم منوّر بالدهبي', 'bad');
-        setArmyOrder({ ...order, toId: id });
+        const { room } = regionRoom(currentMap, id);
+        // A full region still opens the sheet: the picker's own panel would cover the reason here.
+        const counts = room > 0 ? fitCounts(order.counts, room) : order.counts;
+        if (room <= 0) say(roomLine(currentMap, id), 'bad');
+        else if (countTotal(counts) < countTotal(order.counts))
+          say(`المكان الفاضي يكفي ${arDigits(room)}، فظبطنا العدد عليه.`);
+        setArmyOrder({ ...order, toId: id, counts });
       } else if (regionPicker === 'attack-source' && m?.target) {
         const source = availableAttackRegions(currentMap, m.target).find((region) => region.id === id);
         if (!source) return say('اختار إقليم منوّر بالدهبي', 'bad');

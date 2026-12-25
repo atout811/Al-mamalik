@@ -1,6 +1,6 @@
 /**
  * Combat V6 arrival helpers (step 4): losses from the sim, region protection, and placing fighters into
- * barracks that hold at most 18 (`FORMATION_V6.garrisonMax`). The orchestration is `completeArrival` in march.ts.
+ * barracks that hold at most 150 (`FORMATION_V6.garrisonMax`). The orchestration is `completeArrival` in march.ts.
  */
 import {
   FORMATION_V6,

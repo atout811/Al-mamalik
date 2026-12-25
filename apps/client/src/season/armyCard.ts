@@ -24,6 +24,7 @@ import {
 } from './armyView.ts';
 import { durationText } from './economyView.ts';
 import { arrivalText } from './marchView.ts';
+import { BARRACKS_MAX, fitCounts, regionRoom } from './trainV6.ts';
 import { UNIT_PLURAL } from './trainView.ts';
 
 const regionName = (map: Pick<SeasonMapView, 'regions'>, id: string | null | undefined) =>
@@ -35,6 +36,19 @@ export function unitsLine(units: SimCounts): string {
     .filter((u) => (units[u] ?? 0) > 0)
     .map((u) => `${arDigits(units[u] ?? 0)} ${UNIT_PLURAL[u]}`);
   return parts.length ? parts.join(' · ') : 'مفيش جنود';
+}
+
+/** How full one of my regions is, counting training and soldiers on the way, and how many more fit. */
+export function roomLine(map: SeasonMapView, regionId: string): string {
+  const { load, room } = regionRoom(map, regionId);
+  const parts = [
+    load.queued ? `${arDigits(load.queued)} بيتدربوا` : '',
+    load.incoming ? `${arDigits(load.incoming)} جايين في السكة` : '',
+  ].filter(Boolean);
+  const inside = parts.length ? `، منهم ${parts.join(' و')}` : '';
+  return `في ${regionName(map, regionId)} ${arDigits(load.total)} من ${arDigits(BARRACKS_MAX)} جندي${inside}. ${
+    room > 0 ? `فاضل مكان لـ ${arDigits(room)}.` : 'مفيش مكان فاضي.'
+  }`;
 }
 
 export type SplitUi = {
@@ -223,6 +237,10 @@ export function moveTroopsSheet(ui: MoveTroopsUi): PanelModel {
   const garrison = from?.garrison ?? {};
   const moved = armyTotal(ui.counts);
   const totalHere = armyTotal(garrison);
+  const room = ui.toRegionId ? regionRoom(ui.map, ui.toRegionId).room : Infinity;
+  // A full destination keeps the choice as it is: the button below says why it cannot go.
+  const fit = (c: SimCounts) => (room > 0 ? fitCounts(c, room) : { ...c });
+  const most = armyTotal(fit(garrison));
   const blocks: Block[] = [
     { k: 'title', text: `تحريك قوات من ${regionName(ui.map, ui.fromRegionId)}`, color: 'blue' },
   ];
@@ -237,11 +255,15 @@ export function moveTroopsSheet(ui: MoveTroopsUi): PanelModel {
     blocks.push({
       k: 'chips',
       items: [
-        { label: 'الكل', on: moved === totalHere, onTap: () => ui.onSetAll({ ...garrison }) },
+        {
+          label: most < totalHere ? `أقصى عدد (${arDigits(most)})` : 'الكل',
+          on: moved === most,
+          onTap: () => ui.onSetAll(fit(garrison)),
+        },
         {
           label: 'النص',
-          on: moved > 0 && moved < totalHere && moved === armyTotal(half),
-          onTap: () => ui.onSetAll(armyTotal(half) > 0 ? half : { ...garrison }),
+          on: moved > 0 && moved < most && moved === armyTotal(half),
+          onTap: () => ui.onSetAll(fit(armyTotal(half) > 0 ? half : garrison)),
         },
       ],
     });
@@ -255,7 +277,7 @@ export function moveTroopsSheet(ui: MoveTroopsUi): PanelModel {
       label: `${UNIT_PLURAL[u]} (عندك ${arDigits(have)})`,
       value: ui.counts[u] ?? 0,
       min: 0,
-      max: have,
+      max: Math.min(have, (ui.counts[u] ?? 0) + Math.max(0, room - moved)),
       step: have >= 50 ? 5 : 1,
       onChange: (n) => ui.onCount(u, n),
     });
@@ -263,6 +285,13 @@ export function moveTroopsSheet(ui: MoveTroopsUi): PanelModel {
 
   if (ui.toRegionId) {
     blocks.push({ k: 'text', text: 'الوجهة: ' + regionName(ui.map, ui.toRegionId) });
+    blocks.push({
+      k: 'text',
+      liveKey: 'movetroops-room',
+      text: roomLine(ui.map, ui.toRegionId),
+      size: 14,
+      tone: moved > room || room <= 0 ? 'bad' : 'muted',
+    });
   }
   if (ui.canChooseTarget) {
     blocks.push({
@@ -279,11 +308,15 @@ export function moveTroopsSheet(ui: MoveTroopsUi): PanelModel {
 
   const blocker = !ui.toRegionId
     ? 'اختار الإقليم اللي القوات رايحاله'
-    : moved <= 0
-      ? 'اختار الجنود اللي هيتحركوا'
-      : !ui.preview
-        ? 'مفيش طريق متصل بين الإقليمين'
-        : null;
+    : room <= 0
+      ? roomLine(ui.map, ui.toRegionId)
+      : moved <= 0
+        ? 'اختار الجنود اللي هيتحركوا'
+        : moved > room
+          ? `المكان الفاضي يكفي ${arDigits(room)} بس. قلّل العدد.`
+          : !ui.preview
+            ? 'مفيش طريق متصل بين الإقليمين'
+            : null;
 
   if (ui.toRegionId && ui.preview && moved > 0) {
     const roads = ui.preview.path.length - 1;
@@ -356,6 +389,7 @@ export function movePanel(ui: MovePanelUi): PanelModel {
     };
   }
   const roads = ui.preview.path.length - 1;
+  const fits = headCount(ui.army) <= regionRoom(ui.map, ui.target).room;
   return {
     blocks: [
       {
@@ -366,13 +400,28 @@ export function movePanel(ui: MovePanelUi): PanelModel {
             text: `${name} لـ ${regionName(ui.map, ui.target)}: يوصل ${arrivalText(ui.preview.arrivesAt, ui.now)} (بعد ${durationText(ui.preview.ms)}، ${arDigits(roads)} ${roads === 1 ? 'طريق' : 'طرق'})`,
             size: 15,
           },
+          ...(fits
+            ? []
+            : [
+                {
+                  k: 'text' as const,
+                  text: `${roomLine(ui.map, ui.target)} الجيش فيه ${arDigits(headCount(ui.army))}.`,
+                  size: 14,
+                  tone: 'bad' as const,
+                },
+              ]),
         ],
       },
       {
         k: 'buttons',
         items: [
           { label: 'إلغاء', color: 'grey', onTap: ui.onClose },
-          { label: ui.busy ? 'بيتحرك…' : 'حرّك', color: 'blue', onTap: () => !ui.busy && ui.onConfirm() },
+          {
+            label: ui.busy ? 'بيتحرك…' : 'حرّك',
+            color: fits ? 'blue' : 'grey',
+            disabled: !fits,
+            onTap: () => fits && !ui.busy && ui.onConfirm(),
+          },
         ],
       },
     ],

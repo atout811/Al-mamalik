@@ -1,6 +1,7 @@
 import {
   BUILDINGS,
   FORMATION,
+  FORMATION_V6,
   ARMY_ABROAD_UPKEEP_MULTIPLIER,
   GAME_TIME_ZONE,
   MS_PER_HOUR,
@@ -213,8 +214,8 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   queue_full: 'الطابور مليان.',
   not_enough_resources: 'الموارد مش كفاية.',
   unit_unavailable: 'الوحدة دي لسه مش متاحة.',
-  garrison_full: 'الثكنة بتشيل 18 مقاتل بالكتير.',
-  army_too_big: 'الجيش الهجومي 12 مقاتل بالكتير.',
+  garrison_full: `الإقليم بيشيل ${FORMATION_V6.garrisonMax} جندي بالكتير، باللي بيتدربوا واللي جايين في السكة.`,
+  army_too_big: `الجيش الهجومي ${FORMATION_V6.maxFighters} جندي بالكتير.`,
   ambush_not_allowed: 'الكمين ده مش هينفع: لازم 12 لـ 15 جندي من نوع واحد، وقدامهم صف، والأرض مش جبل.',
   bad_count: 'العدد مش مظبوط (من 1 لـ 500).',
   no_training_building: 'لازم تبني المبنى بتاع التدريب الأول في العاصمة.',

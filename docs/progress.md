@@ -6,6 +6,21 @@
 
 ### Checkout and state
 
+- **2026-12-25 · Moving soldiers counts the free room (Claude, players' complaint).** Branch `fix/garrison-room`, worktree
+  `../Al-Mamalik-room`, from 537e463. Merged into `codex/deploy-playtest` on the owner's word ("ادمج وارفع"), during the trial season.
+  No game rule changed: a region still holds 150.
+  - **Cause:** the refusal text still said 18; the move sheet started with every soldier and never showed the destination's room; and
+    the economy view read walking troops from `garrison_moves`, which nothing writes any more, so the client showed room that the
+    server (`regionLoadV6`) had already given to soldiers on the way. The training card had the same wrong number.
+  - **Changed:** `readEconomy` lists the walking troops the server counts; the sheet shows the destination's load (with training and
+    soldiers on the way) and cuts the choice to what fits, keeping the mix (`regionRoom`, `fitCounts`, `roomLine`); moving a standing
+    army that does not fit says why; `garrison_full` and `army_too_big` take their numbers from the config.
+    Patch note `2026-12-25-garrison-room`.
+  - **Checked:** all client, shared, server and worker tests, typecheck, lint. Played at 390x844 on a local season: 100 into a region of
+    100 became 50; after sending 35 the next move offered 15; then the full region was refused with its reason. The live
+    database (read only) had no region over 150 and nothing wrongly counted.
+  - **Open:** no real phone; moving a standing army was checked by tests only. Launch entries `room-api` / `room-client`.
+
 - **2026-12-24 · Lighter land-taken scene (Claude), merged into `codex/deploy-playtest` on the owner's word ("ادمج").** Branch
   `perf/land-and-ending` (worktree `../Al-Mamalik-moments`) from 7c118ca. The owner said the scene is heavy on phones. Look and timing are meant to be unchanged.
   - **Changed (client only):** a map redraw round the scene runs in pieces, one per frame (`applyMap(..., spread)`, `groundPieces`);

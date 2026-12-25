@@ -16,6 +16,8 @@ import {
   trainMs,
   type KingdomEconomyView,
   type MapViewRegion,
+  type SeasonMapView,
+  type SimCounts,
   type StockCost,
   type StockResource,
   type V6Unit,
@@ -45,12 +47,15 @@ export interface BarracksLoad {
   readonly garrison: number;
   readonly queued: number;
   readonly incoming: number;
-  /** What the server counts against the 18. */
+  /** What the server counts against the 150. */
   readonly total: number;
 }
 
 /** Same sum the server checks (`regionLoadV6`): stationed + queued/running training + troops walking in. */
-export function barracksLoad(r: Pick<MapViewRegion, 'id' | 'garrison'>, e: KingdomEconomyView): BarracksLoad {
+export function barracksLoad(
+  r: Pick<MapViewRegion, 'id' | 'garrison'>,
+  e: Pick<KingdomEconomyView, 'training' | 'moves'>,
+): BarracksLoad {
   const garrison = v6Total(r.garrison as Record<string, number> | null);
   const queued = e.training.filter((t) => t.regionId === r.id).reduce((n, t) => n + t.count, 0);
   const incoming = e.moves
@@ -62,6 +67,31 @@ export function barracksLoad(r: Pick<MapViewRegion, 'id' | 'garrison'>, e: Kingd
 /** How many more fit if the barracks should hold `target` (100 = fighting line, 150 = full). */
 export const roomTo = (load: BarracksLoad, target: number): number =>
   Math.max(0, Math.min(target, BARRACKS_MAX) - load.total);
+
+/** Room left in one of my regions for soldiers walking in, by the server's own sum. */
+export function regionRoom(map: Pick<SeasonMapView, 'regions' | 'economy'>, regionId: string) {
+  const r = map.regions.find((x) => x.id === regionId);
+  const load = barracksLoad(
+    { id: regionId, garrison: r?.garrison ?? null },
+    map.economy ?? { training: [], moves: [] },
+  );
+  return { load, room: roomTo(load, BARRACKS_MAX) };
+}
+
+/** `counts` cut down to `room` soldiers, keeping the mix of types (largest remainders get the spare places). */
+export function fitCounts(counts: SimCounts, room: number): SimCounts {
+  const have = counts as Readonly<Record<string, number | undefined>>;
+  const all = V6_UNITS.map((u) => ({ u, n: have[u] ?? 0 })).filter((x) => x.n > 0);
+  const total = all.reduce((n, x) => n + x.n, 0);
+  if (total <= room) return { ...counts };
+  const cut = all.map((x) => {
+    const n = Math.floor((x.n * room) / total);
+    return { u: x.u, n, rest: (x.n * room) % total };
+  });
+  let spare = room - cut.reduce((n, x) => n + x.n, 0);
+  for (const x of [...cut].sort((a, b) => b.rest - a.rest)) if (spare-- > 0) x.n++;
+  return Object.fromEntries(cut.filter((x) => x.n > 0).map((x) => [x.u, x.n]));
+}
 
 /** The most one order can add now: the room in the barracks, the batch size, and what the stock pays for. */
 export function maxOrder(load: BarracksLoad, barracksLevel: number, affordable: number): number {

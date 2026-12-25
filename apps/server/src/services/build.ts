@@ -665,8 +665,14 @@ export async function readEconomy(db: Queryable, kingdomId: string): Promise<Kin
     departs_at: Date;
     arrives_at: Date;
   }>(
-    `select id, from_region_id, to_region_id, units, departs_at, arrives_at from garrison_moves
-     where kingdom_id = $1 and status = 'moving' order by arrives_at`,
+    // The same walking troops `regionLoadV6` counts, so the client's free room is the server's.
+    `select a.id, a.origin_region_id as from_region_id, a.target_region_id as to_region_id,
+       jsonb_object_agg(u.unit_type, u.count) as units, a.departs_at, a.arrives_at
+     from armies a
+     join army_units u on u.army_id = a.id and u.count > 0
+     join regions r on r.id = a.target_region_id and r.owner_kingdom_id = a.kingdom_id
+     where a.kingdom_id = $1 and a.status = 'moving'
+     group by a.id order by a.arrives_at`,
     [kingdomId],
   );
   const moves: GarrisonMoveView[] = moveRows.map((m) => ({

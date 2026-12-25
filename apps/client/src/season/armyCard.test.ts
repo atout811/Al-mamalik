@@ -140,7 +140,77 @@ describe('moveTroopsSheet', () => {
   });
 });
 
+describe('room at the destination', () => {
+  const full = (garrison: number, moving: number) =>
+    ({
+      ...map([]),
+      regions: [
+        { id: 'a', name: 'سهل', garrison: { swordsman: 80, archer: 20 } },
+        { id: 'b', name: 'مرج', garrison: { archer: garrison } },
+      ],
+      economy: { training: [], moves: [{ toRegionId: 'b', units: { archer: moving } }] },
+    }) as unknown as SeasonMapView;
+  const sheet = (m: SeasonMapView, counts: Record<string, number>) => {
+    const ui = {
+      map: m,
+      fromRegionId: 'a',
+      canChooseTarget: true,
+      toRegionId: 'b',
+      counts,
+      preview: { path: ['a', 'b'], ms: 1, arrivesAt: 1 },
+      now: 0,
+      busy: false,
+      onChooseTarget: vi.fn(),
+      onCount: vi.fn(),
+      onSetAll: vi.fn(),
+      onExplain: vi.fn(),
+      onConfirm: vi.fn(),
+      onClose: vi.fn(),
+    };
+    return { ui, m: moveTroopsSheet(ui) };
+  };
+  it('counts soldiers on the way, offers the most that fits and stops the steppers there', () => {
+    const { ui, m } = sheet(full(100, 20), { swordsman: 24, archer: 6 });
+    expect(JSON.stringify(m.blocks)).toContain('١٢٠ من ١٥٠ جندي، منهم ٢٠ جايين في السكة. فاضل مكان لـ ٣٠.');
+    const chips = m.blocks.find((b) => b.k === 'chips');
+    if (chips?.k !== 'chips') throw new Error('no chips');
+    expect(chips.items[0]?.label).toBe('أقصى عدد (٣٠)');
+    chips.items[0]?.onTap?.();
+    expect(ui.onSetAll).toHaveBeenCalledWith({ swordsman: 24, archer: 6 });
+    expect(m.blocks.flatMap((b) => (b.k === 'stepper' ? [b.max] : []))).toEqual([24, 6]);
+    buttons(m)[1]?.onTap?.();
+    expect(ui.onConfirm).toHaveBeenCalledOnce();
+  });
+  it('explains instead of sending when too many are chosen or no place is left', () => {
+    for (const s of [sheet(full(100, 20), { swordsman: 31 }), sheet(full(140, 10), { swordsman: 1 })]) {
+      expect(buttons(s.m)[1]?.color).toBe('grey');
+      buttons(s.m)[1]?.onTap?.();
+      expect(s.ui.onExplain).toHaveBeenCalledOnce();
+      expect(s.ui.onConfirm).not.toHaveBeenCalled();
+    }
+  });
+});
+
 describe('movePanel', () => {
+  it('says why a standing army cannot walk to a region without room for it', () => {
+    const onConfirm = vi.fn();
+    const m = movePanel({
+      map: {
+        ...map([army('1')]),
+        regions: [{ id: 'b', name: 'مرج', garrison: { archer: 140 } }],
+      } as unknown as SeasonMapView,
+      army: army('1'),
+      target: 'b',
+      preview: { path: ['a', 'b'], ms: 1, arrivesAt: 1 },
+      now: 0,
+      busy: false,
+      onConfirm,
+      onClose: vi.fn(),
+    });
+    expect(JSON.stringify(m.blocks)).toContain('فاضل مكان لـ ١٠. الجيش فيه ١٤.');
+    buttons(m)[1]?.onTap?.();
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
   it('asks for a region first, then shows the arrival with a blue confirm', () => {
     const base = {
       map: map([army('1')]),

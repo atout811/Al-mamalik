@@ -207,7 +207,14 @@ describe('Tactical Ranks garrison cap 150', () => {
     const move = (units: object) => post('troops/move', { fromRegionId: home, toRegionId: target, units });
     expect((await move({ levy: 1 })).json().error).toBe('unit_unavailable');
     expect((await move({ swordsman: 10 })).json().error).toBe('garrison_full');
-    expect((await move({ swordsman: 5 })).statusCode).toBe(200);
+    expect((await move({ swordsman: 3 })).statusCode).toBe(200);
+    // Troops on the way take their places at once, and the economy view shows them so the client counts the same.
+    const { economy } = (await get('economy')).json();
+    expect(economy.moves).toMatchObject([
+      { fromRegionId: home, toRegionId: target, units: { swordsman: 3 } },
+    ]);
+    expect((await move({ swordsman: 3 })).json().error).toBe('garrison_full');
+    expect((await move({ swordsman: 2 })).statusCode).toBe(200);
   });
 });
 

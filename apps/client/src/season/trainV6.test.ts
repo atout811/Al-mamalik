@@ -32,6 +32,7 @@ import {
   BARRACKS_MAX,
   affordableV6,
   barracksLoad,
+  fitCounts,
   maxOrder,
   roomTo,
   trainBlockerV6,
@@ -60,6 +61,21 @@ const eco = (o: { training?: unknown[]; moves?: unknown[] } = {}) =>
     moves: o.moves ?? [],
   }) as unknown as KingdomEconomyView;
 const rich = { food: 999, wood: 999, stone: 999, iron: 999, gold: 999 } as Record<StockResource, number>;
+
+describe('fitCounts', () => {
+  it('keeps a choice that fits and cuts a bigger one to exactly the room, keeping the mix', () => {
+    expect(fitCounts({ archer: 10 }, 10)).toEqual({ archer: 10 });
+    expect(fitCounts({ swordsman: 60, archer: 30, cavalry: 10 }, 20)).toEqual({
+      swordsman: 12,
+      archer: 6,
+      cavalry: 2,
+    });
+    for (let room = 0; room < 101; room++) {
+      const cut = fitCounts({ swordsman: 61, archer: 29, cavalry: 11 }, room);
+      expect(Object.values(cut).reduce((a, b) => a + b, 0)).toBe(room);
+    }
+  });
+});
 
 describe('barracks load and fill-to-cap', () => {
   it('counts garrison + queued training + troops walking in, as the server does', () => {
