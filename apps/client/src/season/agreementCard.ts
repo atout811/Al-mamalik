@@ -188,6 +188,16 @@ export function agreementSheet(opts: {
         });
       }
       if (offer.status === 'offered' && offer.expiresAt > now && offer.awaitingId === me) {
+        if (offer.terms.kind === 'passage')
+          children.push({
+            k: 'text',
+            text:
+              offer.recipientId === me
+                ? `لو قبلت، ${proposer?.name ?? 'مقدم العرض'} هيشوف أرضك واللي جنبها طول المدة.`
+                : `لو قبلت، هتشوف أرض ${recipient?.name ?? 'المملكة'} واللي جنبها طول المدة.`,
+            tone: 'gold',
+            size: 14,
+          });
         children.push(
           {
             k: 'buttons',
@@ -286,6 +296,11 @@ export function agreementSheet(opts: {
   } else if (terms.kind === 'passage') {
     blocks.push(
       { k: 'text', text: 'اللي بيقبل بيسمح لمقدم العرض بالمرور في أرضه حسب النوع والمدة.', size: 14 },
+      {
+        k: 'text',
+        text: 'وطول المدة مقدم العرض هيشوف أرض اللي قبل والأراضي اللي جنبها، مهما كان النوع. الجنود والتشكيلة والمباني بيفضلوا مستخبيين.',
+        size: 14,
+      },
       choices(
         Object.keys(PURPOSE) as AgreementTermsPassagePurpose[],
         terms.purpose,

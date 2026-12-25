@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import type { SeasonMapView } from '@mamalik/shared';
+import { completeAgreementEvent } from './services/agreements.ts';
 import { completePactDeadline } from './services/politics.ts';
 import { buildApp } from './app.ts';
 import { seedActiveSeason, seedStandingArmy } from './test/fixtures.ts';
@@ -72,6 +73,7 @@ it('keeps requests private and prevents spoofed, duplicate and over-cap dispatch
     };
     expect((await call(a, 'armies/preview', march)).statusCode).toBe(409);
     const passage = { kind: 'passage', purpose: 'offensive', hours: 24, price: 0 };
+    const ownerViewBefore = (await map(b)).regions.find((r) => r.id === a.capitalRegionId)?.fog;
     const offerPass = await call(a, 'agreements', { otherKingdomId: b.id, terms: passage });
     expect(offerPass.statusCode, offerPass.body).toBe(200);
     const url = 'agreements/' + offerPass.json().agreement.id;
@@ -91,11 +93,32 @@ it('keeps requests private and prevents spoofed, duplicate and over-cap dispatch
     const grant = await call(a, url, { action: 'accept', revision: counter.json().agreement.revision });
     expect(grant.statusCode, grant.body).toBe(200);
     expect((await call(a, 'armies/preview', march)).statusCode).toBe(200);
+    // The passage shows its traveler the owner's land and borders, one way only, and hides the army there.
+    expect(await allyCapital()).toMatchObject({ fog: 'visible', garrison: null, slots: null, economy: null });
+    const behind = async (who: typeof a, id: string) => (await map(who)).regions.find((r) => r.id === id);
+    expect(await behind(a, c.capitalRegionId)).toMatchObject({ fog: 'visible', garrison: null });
+    expect((await behind(b, a.capitalRegionId))?.fog).toBe(ownerViewBefore);
+    expect((await behind(c, b.capitalRegionId))?.fog).toBe('unseen');
+    for (const purpose of ['trade', 'defensive', 'all']) {
+      await db.query(
+        "update diplomatic_agreements set terms = jsonb_set(terms, '{purpose}', to_jsonb($1::text)) where id = $2",
+        [purpose, offerPass.json().agreement.id],
+      );
+      expect((await allyCapital())?.fog, purpose).toBe('visible');
+      expect((await call(a, 'armies/preview', march)).statusCode, purpose).toBe(
+        purpose === 'all' ? 200 : 409,
+      );
+    }
     await db.query('update diplomatic_agreements set ends_at=$1 where id=$2', [
       new Date(now).toISOString(),
       offerPass.json().agreement.id,
     ]);
     expect((await call(a, 'armies/preview', march)).statusCode).toBe(409);
+    // Once it ends the land stays as last seen: the owner's later loss of it is not shown.
+    await completeAgreementEvent(db, { stage: 'passage', agreementId: offerPass.json().agreement.id }, now);
+    await db.query('update regions set owner_kingdom_id = $1 where id = $2', [c.id, b.capitalRegionId]);
+    expect(await allyCapital()).toMatchObject({ fog: 'remembered', ownerId: b.id, seenAt: now });
+    await db.query('update regions set owner_kingdom_id = $1 where id = $2', [b.id, b.capitalRegionId]);
     const upgrade = await call(a, 'pacts', { regionId: targetRegionId, hours: 48, kind: 'full' });
     expect((await call(b, 'pacts/' + upgrade.json().pactId, { action: 'accept' })).statusCode).toBe(200);
     expect(await allyCapital()).toMatchObject({ fog: 'visible', garrison: null, economy: null });

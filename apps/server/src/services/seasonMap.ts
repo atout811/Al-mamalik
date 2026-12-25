@@ -40,6 +40,7 @@ import { readExpedition } from './expeditions.ts';
 import { seasonDecree } from './decree.ts';
 import { readCampaigns } from './campaigns.ts';
 import { readAgreements } from './agreements.ts';
+import { passageSightOwners } from './passage.ts';
 import { readAid } from './aid.ts';
 import { publicPacts } from './politics.ts';
 import {
@@ -196,6 +197,17 @@ export async function rememberPartner(db: Queryable, seasonId: string, a: string
   await saveSightings(db, b, now, [...(await visibleIds(db, seasonId, a))]);
 }
 
+/** A passage is one-way: only the traveler keeps a last view of the owner's land and its borders. */
+export async function rememberPassage(
+  db: Queryable,
+  seasonId: string,
+  traveler: string,
+  owner: string,
+  now: number,
+) {
+  await saveSightings(db, traveler, now, [...(await visibleIds(db, seasonId, owner))]);
+}
+
 async function saveSightings(db: Queryable, kingdomId: string, now: number, ids: string[]) {
   if (!ids.length) return;
   const [regions, sites, slots] = await Promise.all([
@@ -324,10 +336,11 @@ export async function readSeasonMap(
   const sharedReports = new Map(copies.map((row) => [row.region_id, row.report]));
   const visible = new Set<string>();
   if (kingdomId) {
-    // Only direct partners' land and borders. Never combine another kingdom's fog snapshots.
-    const partners = new Set(
-      pacts.filter((p) => p.kind === 'full' && p.kingdoms.includes(kingdomId)).flatMap((p) => p.kingdoms),
-    );
+    // Only the land and borders of direct partners and of owners who granted a passage. Never combine another kingdom's fog snapshots.
+    const partners = new Set([
+      ...pacts.filter((p) => p.kind === 'full' && p.kingdoms.includes(kingdomId)).flatMap((p) => p.kingdoms),
+      ...(await passageSightOwners(db, season.id, kingdomId, now)),
+    ]);
     const sight = new Set([
       ...ownIds,
       ...regions.filter((r) => r.owner_kingdom_id && partners.has(r.owner_kingdom_id)).map((r) => r.id),

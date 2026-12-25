@@ -23,6 +23,7 @@ import { lockStock, writeStock } from './build.ts';
 import { seasonClock, seasonClashClock } from './clock.ts';
 import { addInbox } from './inbox.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
+import { rememberPassage } from './seasonMap.ts';
 import { scheduleDesertion, scheduleStarvation } from './upkeep.ts';
 
 export const AGREEMENT_EVENT = 'agreement_due';
@@ -260,6 +261,7 @@ export async function respondToAgreement(
         await debit(tx, row.proposer_id, { gold: terms.price }, at);
         await credit(tx, row.recipient_id, { gold: terms.price }, at);
       }
+      await rememberPassage(tx, season, row.proposer_id, row.recipient_id, at);
       await schedule(tx, row, { stage: 'passage' }, end);
     } else {
       const [seasonRow] = await tx.query<{ ends_at: Date | null }>(
@@ -551,6 +553,7 @@ export async function completeAgreementEvent(tx: Queryable, payload: Record<stri
     row.ends_at &&
     row.ends_at.getTime() <= at
   ) {
+    await rememberPassage(tx, row.season_id, row.proposer_id, row.recipient_id, at);
     await tx.query("update diplomatic_agreements set status='fulfilled' where id=$1", [row.id]);
   } else if (payload.stage === 'trade' && typeof payload.installment === 'number') {
     await sendCaravans(tx, row, payload.installment, at);

@@ -1566,3 +1566,13 @@ he found 20 points too low, because a good player with a small lead should not b
 Narrows the 2026-12-15 rule that every noticeable change gets a note. Hesham: "عايزين الحاجات المهمة المؤثرة ف اللعبة بس نكتبها".
 
 - Only important changes that affect the game get an entry. Small fixes get none; the first one left out is the Diwan scroll fix.
+
+## 2026-12-25 · A passage shows the land it opens (owner decision, for the running trial season)
+
+Hesham: a passage is useless if the target behind it cannot be seen. He approved these details ("نفّذ ونزّله").
+
+- While a passage runs, its traveler sees the owner's land and every region bordering it, as a full ally does: owner, sites
+  and armies on those roads. Garrison, formation and building levels stay hidden and still need scouting.
+- One way: the owner sees nothing extra. All four kinds show the map; attacking through still needs offensive or full scope.
+- When it ends, the land stays as last seen. The offer tells the owner this before they accept.
+- Released during the trial season as a fix, because a passage did not serve its purpose without it.

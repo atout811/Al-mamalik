@@ -6,6 +6,15 @@
 
 ### Checkout and state
 
+- **2026-12-25 · A passage shows the map (Claude).** Branch `feat/passage-sight` (worktree `../Al-Mamalik-passage`) from 537e463,
+  release approved by the owner ("نفّذ ونزّله"). Rule: `docs/decisions.md`. Patch note `2026-12-25-passage-sight`. No migration.
+  - **Changed:** `passageSightOwners` (`services/passage.ts`) feeds the fog in `readSeasonMap`; `rememberPassage` keeps the last view when a
+    passage starts and ends; the offer sheet says what will be seen. The live trial season had no open passage before the release.
+  - **Checked:** shared and client 1,800 tests, server and worker 289, typecheck, lint, format, client build. Local season of 4 at 390 px: a
+    passage took its holder from 4 to 7 visible lands, the owner stayed at 4, no garrison or building was sent; offer and edit sheets
+    read on screen. **Not checked:** a real phone, and a whole march through a third player's land played on screen (server test only).
+  - **Open, older than this work:** a new passage offer starts on the trade kind, and the card of far land does not mention a passage.
+
 - **2026-12-25 · Moving soldiers counts the free room (Claude, players' complaint).** Branch `fix/garrison-room`, worktree
   `../Al-Mamalik-room`, from 537e463. Merged into `codex/deploy-playtest` on the owner's word ("ادمج وارفع"), during the trial season.
   No game rule changed: a region still holds 150.

@@ -43,6 +43,9 @@ describe('agreement and campaign choices', () => {
       close: vi.fn(),
     });
     const card = sheet.blocks.find((block) => block.k === 'card');
+    expect(card?.children).toContainEqual(
+      expect.objectContaining({ text: expect.stringContaining('هيشوف أرضك') }),
+    );
     card?.children.find((block) => block.k === 'buttons')?.items[0]?.onTap?.();
     card?.children.find((block) => block.k === 'button')?.onTap?.();
     expect(respond).toHaveBeenCalledWith(expect.objectContaining({ id: 'offer', revision: 2 }), 'accept');
