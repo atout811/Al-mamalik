@@ -79,6 +79,7 @@ import { addCrossings, planRivers, RiverFlow, waterDistance, type River } from '
 import { planMountains } from './mapMountains.ts';
 import { MapBake } from './mapBake.ts';
 import { cullOutside } from './mapCull.ts';
+import { FrameShare } from '../ui/frameShare.ts';
 import { MapLife } from './mapLife.ts';
 import { LANDMARK_HEIGHT, landmarkTexture, loadLandmarkArt } from './landmarkArt.ts';
 import { mapRoad } from './mapPasses.ts';
@@ -178,10 +179,6 @@ const HOUSE_SCALE = 0.27;
 const IDLE_SETTLE_MS = 1200;
 /** Gentle diorama cadence (~12 FPS) while idle on the open map; drops to 0 FPS under sheets or reduced motion. */
 const AMBIENT_FRAME_MS = 84;
-/** Painting time taken from each frame while the map opens. */
-const OPENING_FRAME_MS = 12;
-/** The same while the player is already looking at the map: what else moves needs its share. */
-const LAND_FRAME_MS = 5;
 
 /** Trim `trimPx` off both ends of a polyline so roads stop cleanly at settlement courtyards instead of stabbing under castles. */
 function trimPolyline(pts: readonly Pt[], trimStart: number, trimEnd: number): Pt[] {
@@ -595,6 +592,11 @@ export class SeasonMapScene extends AtlasScene {
     this.opening = this.openingPieces();
   }
 
+  /** The map opens: painting takes two thirds of the time. */
+  private readonly openingShare = new FrameShare(12, 200, 2);
+  /** The player is already looking at the map: what else moves needs its share. */
+  private readonly landShare = new FrameShare(5, 40, 0.5);
+
   private *openingPieces() {
     const seen = () => this.view_.regions.map((r) => (r.fog === 'unseen' ? 0 : 1)).join('');
     let known: string;
@@ -616,16 +618,16 @@ export class SeasonMapScene extends AtlasScene {
       super.update(time, delta);
       return;
     }
-    const until = performance.now() + OPENING_FRAME_MS;
-    for (let first = true; first || performance.now() < until; first = false) {
-      if (!this.opening.next().done) continue;
-      // Standing the map up has a frame of its own.
-      if (first) {
-        this.opening = null;
-        this.stand();
-      }
-      return;
-    }
+    const opening = this.opening;
+    let painted = false;
+    const more = this.openingShare.run(() => {
+      if (opening.next().done) return false;
+      return (painted = true);
+    });
+    // Standing the map up has a frame of its own.
+    if (more || painted) return;
+    this.opening = null;
+    this.stand();
   }
 
   /** Everything is painted: put the map on the screen. */
@@ -683,7 +685,8 @@ export class SeasonMapScene extends AtlasScene {
   }
 
   public override isRenderBusy(): boolean {
-    if (!this.ready) return true;
+    // Nothing to draw yet: a slow phone keeps the time for loading and painting (`create` asks for the first frame).
+    if (!this.ready) return false;
     if (this.hasActiveMotionOrTransientWork()) return true;
     if (this.reduced || this.dockHidden_) return false;
     return performance.now() - this.lastActivityAt < IDLE_SETTLE_MS;
@@ -1322,10 +1325,8 @@ export class SeasonMapScene extends AtlasScene {
     let pieces: Generator<undefined, void, undefined> | null = null;
     return () => {
       pieces ??= this.landPieces();
-      const until = performance.now() + LAND_FRAME_MS;
-      do if (pieces.next().done) return false;
-      while (performance.now() < until);
-      return true;
+      const left = pieces;
+      return this.landShare.run(() => !left.next().done);
     };
   }
 

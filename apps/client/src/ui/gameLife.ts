@@ -100,6 +100,24 @@ export function isGameBusy(game: Phaser.Game): boolean {
   return false;
 }
 
+/**
+ * Run one part of a frame. Phaser asks for its next frame only after the current one ends well, so a single error
+ * used to stop a game for good (a map that no longer moved under the finger). The error still reaches the browser's
+ * log, once for each message, and the game goes on.
+ */
+function guarded(part: () => void, seen: Set<string>): void {
+  try {
+    part();
+  } catch (e) {
+    const what = String(e);
+    if (seen.has(what)) return;
+    seen.add(what);
+    window.setTimeout(() => {
+      throw e;
+    }, 0);
+  }
+}
+
 /** Wrap a scene clock so every timer callback (count-ups, delayed calls, toasts) draws a frame. */
 export function drawOnTimers(scene: Phaser.Scene): void {
   const clock = scene.time;
@@ -131,6 +149,7 @@ export function renderOnDemand(game: Phaser.Game, opts: RenderOnDemandOpts = {})
   const heartbeatMs = opts.heartbeatMs ?? HEARTBEAT_MS;
   const checkBusy = opts.isBusy ?? isGameBusy;
   const original = game.step.bind(game);
+  const errors = new Set<string>();
   game.step = (time: number, delta: number) => {
     if ((game as unknown as { pendingDestroy: boolean }).pendingDestroy || game.isPaused) {
       original(time, delta);
@@ -141,20 +160,24 @@ export function renderOnDemand(game: Phaser.Game, opts: RenderOnDemandOpts = {})
       return;
     }
     const ev = game.events;
-    ev.emit(Phaser.Core.Events.PRE_STEP, time, delta);
-    ev.emit(Phaser.Core.Events.STEP, time, delta);
-    game.scene.update(time, delta);
-    ev.emit(Phaser.Core.Events.POST_STEP, time, delta);
+    guarded(() => {
+      ev.emit(Phaser.Core.Events.PRE_STEP, time, delta);
+      ev.emit(Phaser.Core.Events.STEP, time, delta);
+      game.scene.update(time, delta);
+      ev.emit(Phaser.Core.Events.POST_STEP, time, delta);
+    }, errors);
     if (checkBusy(game)) c.frames = Math.max(c.frames, AFTER);
     if (c.frames <= 0 && (heartbeatMs === Infinity || time - c.last < heartbeatMs)) return;
     c.frames = Math.max(0, c.frames - 1);
     c.last = time;
     const r = game.renderer;
-    r.preRender();
-    ev.emit(Phaser.Core.Events.PRE_RENDER, r, time, delta);
-    game.scene.render(r);
-    r.postRender();
-    ev.emit(Phaser.Core.Events.POST_RENDER, r, time, delta);
+    guarded(() => {
+      r.preRender();
+      ev.emit(Phaser.Core.Events.PRE_RENDER, r, time, delta);
+      game.scene.render(r);
+      r.postRender();
+      ev.emit(Phaser.Core.Events.POST_RENDER, r, time, delta);
+    }, errors);
   };
   const hook = () => {
     const dirty = () => markDirty(game);

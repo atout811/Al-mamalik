@@ -369,6 +369,8 @@ export type AttackOption =
   | { kind: 'no_troops'; trainAt: string }
   | { kind: 'armies_unavailable' }
   | { kind: 'no_land' }
+  /** My land touches it, but mountains close the border. */
+  | { kind: 'mountains' }
   /** First era: no attacks between players until then. */
   | { kind: 'era_peace'; until: number };
 
@@ -385,7 +387,13 @@ export function attackOption(map: SeasonMapView, targetId: string, now = gameNow
   if (peace !== null) return { kind: 'era_peace', until: peace };
   const mine = map.regions.filter((r) => r.ownerId === map.myKingdomId);
   const reach = mine.filter((r) => marchTargets(map, r.id).includes(targetId));
-  if (!reach.length) return { kind: 'no_land' };
+  if (!reach.length) {
+    const own = new Set(mine.map((r) => r.id));
+    const walled = (map.season?.kingdomsMap?.walls ?? []).some(
+      ([a, b]) => (a === targetId && own.has(b)) || (b === targetId && own.has(a)),
+    );
+    return { kind: walled ? 'mountains' : 'no_land' };
+  }
   const best = availableAttackRegions(map, targetId)[0];
   if (best)
     return {

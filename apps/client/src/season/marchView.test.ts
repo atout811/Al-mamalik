@@ -353,6 +353,16 @@ describe('attack action on a foreign card', () => {
   it('says there is no land of mine next to it', () => {
     expect(attackOption(base(), 'far')).toEqual({ kind: 'no_land' });
   });
+  it('says so when mountains close the border with land of mine', () => {
+    const map = base();
+    const walls = (pairs: [string, string][]) => ({
+      ...map,
+      season: { ...map.season, kingdomsMap: { walls: pairs } },
+    });
+    expect(attackOption(walls([['far', 'home']]), 'far')).toEqual({ kind: 'mountains' });
+    expect(attackOption(walls([['home', 'far']]), 'far')).toEqual({ kind: 'mountains' });
+    expect(attackOption(walls([['far', 'bandit']]), 'far')).toEqual({ kind: 'no_land' });
+  });
   it('offers nothing on my own or unseen land', () => {
     expect(attackOption(base(), 'home')).toBeNull();
   });
