@@ -6,6 +6,12 @@
 
 ### Checkout and state
 
+- **2026-12-25 · The scorpion event released into the trial season (Claude, owner: "عايزين ندمج على السيرفر الحالي والموسم الحالي").**
+  Branch `feat/beast-trial` (worktree `../Al-Mamalik-beast`) with 6b5cedf merged in. Storm as soon as the release is up, she comes at 22:00 Cairo on
+  25 December and stays to 22:00 on the 26th. Only this season has a `season_beasts` row; no other season gets the event by itself.
+  Merged tree: shared 547, client 1,318, server and worker 302 pass; types, lint and formatting clean. The update card only hints at the castle, so
+  the surprise stays Sanad's. Not tried on a real phone. Details: "Season monster" section below.
+
 - **2026-12-25 · Land across a mountain is seen (Claude, owner's report with a screenshot).** Branch `feat/see-over-mountains` (worktree
   `../Al-Mamalik-mountains`) from 178b991. Merged into `codex/deploy-playtest` on the owner's word ("ادمج وارفع"), during the trial season. Patch note `2026-12-25-over-mountains`.
   - **Cause:** sight followed roads only, and the kingdoms map has touching regions with a mountain wall and no road (`kingdomsMap.walls`).
@@ -1978,3 +1984,85 @@ Also open: settle the balance questions in `docs/GDD.md` §15 on the simulator (
   standings and titles, owner opens the next season), and a clearer lobby length line. Arabic Phaser text still
   needs a real-phone check. See `docs/decisions.md` 2026-12-04.
 - 2026-12-06 Zero-Cost ($0) Visual, Shader & Animation Upgrades (`apps/client` only): `FilterPaletteSwap` GPU baking + 12-kingdom emblems (`paletteSwapFilter.ts`, `emblemArt.ts`), `FilterWaterRipple`/`FilterWindSway` (`waveShaders.ts`), 5-frame cavalry & upgraded catapult (`cavalryArt.ts`, `catapultArt.ts`), tactical combat juice + particles + Cairo-time `ArenaAtmosphere`/`MapAtmosphere` (world camera only, `this.ui` unfiltered), all 5 `tilesetTexture` terrains + procedural Arabian diorama props (`arabicDioramaArt.ts`), and `prefers-reduced-motion` gating. Verified via `pnpm -r typecheck`, ESLint (`0`), `pnpm format:check`, `71/71` client test files (`1,222` tests), Vite build (`362` modules), GPU/CPU palette parity (`0` mismatched / `32,939` px), and Playwright Chromium WebGL (`360×640`, `390×844`, `430×812`) across Arena, Formation, and isolated World Map with `0` console/page/shader errors. Real-phone Arabic RTL & touch feel check remains open.
+
+### 2026-12-25 · Season monster «أم العقارب» (Claude; released into the trial season on the owner's word)
+
+Hesham's idea: a monster with a large shared health pool stays one day, kingdoms send waves of real armies, more damage earns
+more resources, and if it survives, everyone loses half of their occupied lands. Everything below is Claude's proposal around that.
+
+- **When and where (7-day season):** 21:00 on day 3 to 21:00 on day 4, on the closed castle; news 12 hours before.
+- **Waves:** at most 6 per kingdom, up to 100 soldiers, half an hour's march for everyone. Half of the fallen return.
+- **Fight:** claw sweep, tail strike on the most crowded squad (then the tail sticks and the belly is open), burrow, brood; three
+  phases of shared health; at each new phase it resists the soldier type that hurt it most. Needs a new battle mode and one new cue.
+- **Reward:** resources by each wave's damage, the same scale for every kingdom size; a kill bonus; titles for total damage and best wave.
+- **Penalty:** half of the lands outside the capital, rounded down, a quarter if 25% health or less is left. They turn neutral, and
+  kingdoms that never attacked wait 6 hours before taking any of them.
+- **Hypothesis:** 11 kingdoms, health of 55% of all possible average waves. A turnout model with assumed plan values (not the battle
+  simulator) gave a win in 36% of cases at 75% turnout with 4 waves each, 96% at 85% with 5, about 0% at 50% with 3.
+- **Main risk:** a kingdom with only a capital has nothing to lose if the monster survives. No battle has been simulated.
+- **Concept art (Codex, not approved):** `../Mamalik-Beast/boss_battle.png` and `boss_sheet.png`. The shared counter and news card
+  could be reused from `feat/ghost-ship`. Not for the running trial season.
+
+**Trial page, now a live fight (owner, 2026-12-25: "ابني المرحلة الأولى").** Branch `feat/beast-trial`, worktree `../Al-Mamalik-beast`,
+from 23eb61f, uncommitted. Launch entry `beast-trial`, then `http://localhost:5299/?beast=1`; development builds only. No server,
+database, season rule or patch note. Phases 2 and 3 and their art are not built, as asked.
+
+- **Owner's steering the same day:** (1) never hand players the winning plan; they find it. (2) Choosing a time in seconds was rejected as
+  too systematic. (3) Real time instead: lead the squads during the fight, with a limited number of tries. (4) A better looking battle interface
+  (buttons, frames), leaving soldiers and arena alone.
+- **Play:** pick 4 of 7 squads (25 men each), 90 seconds. Drag a squad to a place or onto her; one skill per squad with a cooldown. Each blow
+  except the call of her young is shown at least 2 seconds ahead by her body and the ground, never in words. Her health carries over
+  between 3 tries; leaving early uses a try.
+- **Pointed skills (owner, 2026-12-25):** Shoela's fire and Balsam's cure are swiped from their button to the place or the squad (or tap the
+  button, then the place); a finger brought back to the button lets go. Fire used to fall on the nearest young or 70 ahead, and the cure went
+  to everyone near. The cure now goes to one squad. Power, reach and cooldown are unchanged; simulated damage of the healing team moved by
+  0 to 2k a try. Seen with real touches at 390x844 and 360x640.
+- **Fire on her, pointed charge and arrows (owner, 2026-12-25; no crack for Haddam):** fire now burns her too (`fire.her` 30 a tick, less through
+  the closed shell). The charge is swiped: at a side of her it goes round to that side, elsewhere it rides to the place, and it tramples young
+  on the way (`charge.trample` 80). The volley is swiped to a place, lands 0.8 s later, once, on her or the young (`rain`). Simulated
+  damage a try (16 fights, before to after): fire team slow 5.9k to 7.3k, good 10.4k to 13.2k, quick 31.5k to 37.6k; shooters 3.6k to 6.6k, 9.6k to
+  13.1k, 13.8k to 16.1k; the other teams about the same. The stand-in players do not aim, so aimed play is not simulated.
+- **Announcement and lesson (owner, 2026-12-25; built on the trial page only).** Owner's outline: a sandstorm at the castle with Sanad
+  and a camera flight; 3 hours later, for example at 22:00, she appears and Sanad explains; one attack every 3 hours; a lesson before a
+  player's first fight; hard but well beatable when 60% of the players attack. `?beast=1` now runs storm, a button in place of the 3 hours,
+  her arrival, Sanad's account, the lesson, then the fight. The lesson teaches moving, attacking, a tapped skill, a swiped skill and
+  leaving marked ground; nobody falls, it can be skipped, and it names no way to beat her. The map is a copy of a local season.
+- **Event numbers.** Owner, 2026-12-25, after seeing 3 hours and 30,000: one attack every 2 hours, more health, always in proportion to the
+  number of players, a challenge that can be lost but is not impossible; losing half of the taken lands is wanted, to renew the game.
+  Proposed from that, not yet approved: 24 hours and 50,000 per player (`BEAST.event`, `beastHealth`; 500,000 for 10). Turnout model
+  (`playBeast` damage, 10 players, 8 waking windows, guessed skill mixes), wins at 40/50/60/70% turnout: ordinary group 23/57/81/95%, new
+  group 1/4/19/45%, skilled group 87/99/100/100%. Ordinary group at 60%: 70% with 4 players, 92% with 20. How good the group is matters
+  more than its size, and is not known yet.
+- **Server part, local seasons only (owner, 2026-12-25: "ابدأ ومعاه الاقتراحين", shared health, two hours and the loss, counting active
+  players and health that learns from the group).** Same branch, uncommitted, not on any live database. A season gets the event only from
+  `playtest:start --landmarks --beast <minutes>` (storm after that many minutes, she comes 3 h later; use `--speed 1` and skip with `/dev/clock`).
+  - **Behaviour:** health is set once, 50,000 for each player seen in the 24 h before she comes. The server gives the seed, the client sends
+    only its orders, the server replays them and takes the damage off. A fight cut by a closed game or a lost connection is sent on
+    return. Slain: resources by damage share. Survived: half of the taken lands go to bandits, soldiers walk home, nobody dies.
+  - **Claude's numbers, not approved:** reward base and its x0.5 to x2 range, half rounded down, furthest lands first, 3 minutes' grace for a last
+    fight, learning steps (x0.6 to x1.5 a time, x0.4 to x3 in all), at least 2 players counted.
+  - **Observed** (local seasons, headless Edge, touch, 390x844 and 360x640): storm, arrival, account, sheet, a full fight and its damage on the
+    server, the two-hour wait, closing and losing the connection mid-fight, back, tapping her, the time running out. **Only in server tests:**
+    a real victory with rewards and a real loss of lands; their sheets were seen with made-up data.
+  - **Tests:** shared 547, client 1,312 pass. Server and worker together 292 of 297: five setup steps passed their 10 s limit while suites ran side by
+    side; those five files alone passed (54). Types, lint and formatting clean.
+  - **Absence shield (owner, 2026-12-25: "اعفيه"):** a kingdom whose shield is up when the loss falls keeps all its lands, whenever the shield was
+    raised. Sanad and her sheet say so. Server test: raised in the last minute keeps, ended before the end loses, no shield loses.
+  - **Open:** the castle can still be fought over during the event; real soldiers
+    are not spent; schedule in real seasons; push notices; a real phone; the branch is behind `codex/deploy-playtest`. The trial season's freeze still stands.
+  - **Files:** `packages/shared/src/season/beastEvent.ts`, `apps/server/src/services/beastEvent.ts`, `supabase/migrations/20261225180000_beast_event.sql`,
+    `apps/client/src/beast/{BeastEvent,BeastTelling,BeastLessonFight}.tsx`, `beastSheet.ts`, `beastState.ts`.
+- **New files:** `apps/client/src/season/castleOmen.ts` (`setOmen`, `focusOmen` in `SeasonMapScene`), `apps/client/src/beast/`
+  (`BeastStory.tsx`, `beastLesson.ts`, `lessonCourse.ts`, `sampleMap.json`), `tools/art/build_storm.py`, `assets/beast/storm.webp` (GPT image through Codex).
+- **Files:** `packages/shared/src/config/beast.ts`, `packages/shared/src/battle/beast/{live,players}.ts`, `apps/client/src/beast/`,
+  `apps/client/src/replayV6/liveHud.ts` (painted interface, only for battles led by hand), `tools/art/build_beast.py` and
+  `build_battle_ui.py`. Optional hooks in `ReplaySceneRanks`, `ReplayPlayerV6`, `ranksSound`, `ending.ts`, `resultV6.ts`.
+  The earlier wave version is kept in `../Mamalik-Beast/old-wave-version/`.
+- **Simulated with stand-in players** (damage in one try, of 60,000): charging in 1-3k, tapping every button 2-6k, slow reactions 4-20k,
+  good 22-36k with shields and cavalry or swordsmen (9-10k with shooters), quick 14-49k.
+- **Observed:** headless Edge at 390x844 and 360x640 with real touch input: all blows but thrown stones, the skills of four kinds, win, three used tries,
+  watching again, 57-59 frames a second on this computer. `?trial=1` was played to its result and looks as before.
+- **Checked:** 1,308 client and 539 shared tests, types, lint, format, a throwaway build.
+- **Open:** fun and thumb control on a real phone, frame rate and sound there. The owner kept the 2 seconds of warning and all numbers as they are (2026-12-25). Not built: the hours between
+  tries, and the server replaying the orders to check the damage (`replayBeastFight` gives the same log from seed and orders).
+  The painted interface could later serve ordinary battles; not proposed for the trial season.

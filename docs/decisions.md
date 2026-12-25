@@ -1590,3 +1590,13 @@ approved seeing over the mountain ("تمام اعمل"), then its release into t
 - A player sees every region that borders their own land, also across a mountain wall: name, owner, terrain, sites and stars.
 - The mountain still closes the road: no attack from that side, and the card says so. Armies marching there stay hidden.
 - Only the player's own land counts. A partner's land or a passage still shows what its roads reach, as before.
+
+## 2026-12-25 · The scorpion event in the trial season (owner decision)
+
+Hesham asked to release «أم العقارب» into the running season in "تيست", an exception to that season's freeze.
+
+- A storm at the castle with Sanad's warning, then she appears at 22:00 Cairo on 25 December for 24 hours.
+- One health shared by everybody, set by the active players when she appears; it learns from how the group did last time.
+- One attack every 2 hours, led by hand. If she falls, resources by damage. If she survives, everybody loses half of the lands they took.
+- A kingdom whose absence shield is up at that moment keeps its lands, whenever the shield was raised ("اعفيه").
+- The reward amounts, rounding half down, furthest lands first and the learning steps are Claude's numbers, released with it and still open to change.

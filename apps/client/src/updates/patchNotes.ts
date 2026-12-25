@@ -13,6 +13,12 @@ export type PatchNote = {
 
 export const PATCH_NOTES: readonly PatchNote[] = [
   {
+    id: '2026-12-25-castle-storm',
+    date: '2026-12-25',
+    title: 'خلّي عينك على القلعة',
+    items: ['في حاجة بتتحرك عند القلعة النهارده بالليل. سند هيقولك أول ما يعرف.'],
+  },
+  {
     id: '2026-12-25-over-mountains',
     date: '2026-12-25',
     title: 'بتشوف الأرض اللي ورا الجبل',
