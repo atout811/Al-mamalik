@@ -7,7 +7,7 @@
 ### Checkout and state
 
 - **2026-12-25 · Land across a mountain is seen (Claude, owner's report with a screenshot).** Branch `feat/see-over-mountains` (worktree
-  `../Al-Mamalik-mountains`) from 178b991. **Not merged, not released**: waits for the owner's word. Patch note `2026-12-25-over-mountains`.
+  `../Al-Mamalik-mountains`) from 178b991. Merged into `codex/deploy-playtest` on the owner's word ("ادمج وارفع"), during the trial season. Patch note `2026-12-25-over-mountains`.
   - **Cause:** sight followed roads only, and the kingdoms map has touching regions with a mountain wall and no road (`kingdomsMap.walls`).
     The card then told the owner of the land beside it to get land beside it.
   - **Changed:** `overMountains` in `seasonMap.ts` adds the other side of a wall to the view and to the last-seen memory, for the player's own

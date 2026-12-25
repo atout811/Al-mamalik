@@ -1585,7 +1585,7 @@ finished one in one tap, also those behind "+n". Running orders stay, and tappin
 ## 2026-12-25 · Land across a mountain is seen (owner decision)
 
 Hesham's own land touched a region that stayed "unknown", because sight followed roads and mountains close that border. He
-approved seeing over the mountain ("تمام اعمل"), on a branch of its own, not yet released into the running season.
+approved seeing over the mountain ("تمام اعمل"), then its release into the running trial season ("ادمج وارفع").
 
 - A player sees every region that borders their own land, also across a mountain wall: name, owner, terrain, sites and stars.
 - The mountain still closes the road: no attack from that side, and the card says so. Armies marching there stay hidden.
