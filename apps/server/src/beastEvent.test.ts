@@ -165,14 +165,16 @@ describe('scorpion event', () => {
     expect(now.fighters.map((f) => f.damage).sort()).toEqual([a.damage, b.damage].sort());
   });
 
-  it('gives a try every two hours, spent when it starts', async () => {
+  it('gives a try every hour, spent when it starts', async () => {
     await place();
     await go(OPENS);
     await start(0);
     expect((await start(0)).error).toBe('beast_wait');
-    expect((await beast()).nextAt).toBe(T0 + (OPENS + 2) * HOUR);
+    expect((await beast()).nextAt).toBe(T0 + (OPENS + 1) * HOUR);
     expect((await beast(1)).nextAt).toBeNull();
-    clock = T0 + (OPENS + 2) * HOUR;
+    clock = T0 + (OPENS + 0.5) * HOUR;
+    expect((await start(0)).error).toBe('beast_wait');
+    clock = T0 + (OPENS + 1) * HOUR;
     expect((await start(0)).fightId).toBeTruthy();
     expect((await start(0, ['archer', 'archer', 'cavalry', 'hakim'])).error).toBe('bad_request');
   });

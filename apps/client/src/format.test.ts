@@ -61,6 +61,7 @@ describe('format', () => {
       errorMessage({ code: 'bad_request' }),
     );
     expect(errorMessage({ code: 'order_finished', details: { have: 'completed' } })).toContain('المتاح خلص');
+    expect(errorMessage({ code: 'beast_wait' })).toBe('لسه بدري. بتقدر تهاجمها مرة كل ساعة.');
   });
 });
 

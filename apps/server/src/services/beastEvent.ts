@@ -1,5 +1,5 @@
 /**
- * The scorpion event (trial): one health for the whole season, a try for every kingdom each two hours, and an end
+ * The scorpion event (trial): one health for the whole season, a try for every kingdom every hour, and an end
  * that pays everybody who hurt her or takes half of the lands everybody took. A season without a `season_beasts` row
  * never sees any of it. The player leads the fight on the phone; here it is fought again from the orders alone.
  */

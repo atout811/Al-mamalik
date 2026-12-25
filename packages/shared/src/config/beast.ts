@@ -26,15 +26,15 @@ export const BEAST = {
   /** Tries kept for a player in the trial. The hours between them are not built. */
   tries: 3,
   /**
-   * The event around the fight. The omen, the hour, a try every 2 hours, health that follows the number of active
-   * players and learns from the group, and half of the taken lands are the owner's. The other numbers are proposals
-   * (turnout model in `docs/progress.md`).
+   * The event around the fight. The omen, the hour, a try every 1 hour (changed from 2 hours on 2026-12-26), health
+   * that follows the number of active players and learns from the group, and half of the taken lands are the owner's.
+   * The other numbers are proposals (turnout model in `docs/progress.md`).
    */
   event: {
     opensAt: 22,
     omenHours: 3,
     hours: 24,
-    everyHours: 2,
+    everyHours: 1,
     healthPerPlayer: 50_000,
     /** Active: had the game open this long before she appears. */
     activeHours: 24,

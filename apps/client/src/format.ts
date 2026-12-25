@@ -1,4 +1,5 @@
 import {
+  BEAST,
   BUILDINGS,
   FORMATION,
   FORMATION_V6,
@@ -160,7 +161,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   market_bad_quantity: 'الكمية مش مظبوطة (من 1 لـ 20 رزمة).',
   landmark_sealed: 'القلعة لسه مقفولة. بتفتح في معادها اللي على كارتها.',
   beast_gone: 'أم العقارب مبقتش هنا.',
-  beast_wait: 'لسه بدري. بتقدر تهاجمها مرة كل ساعتين.',
+  beast_wait: `لسه بدري. بتقدر تهاجمها مرة كل ${hoursWord(BEAST.event.everyHours)}.`,
   era_peace: 'الهجوم بين الممالك لسه مقفول. استنى الحرب تفتح.',
   landmark_power_unavailable: 'مفيش قوة تختارها دلوقتي',
   market_price_changed: 'السعر اتغيّر. شوف السعر الجديد وجرّب تاني.',

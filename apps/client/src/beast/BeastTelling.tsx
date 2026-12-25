@@ -4,7 +4,9 @@
  * she is beaten.
  */
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { BEAST } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
+import { formatDuration } from '../format.ts';
 import { drawFighterToken } from '../formation/fighterToken.ts';
 import type { SeasonMapScene } from '../season/SeasonMapScene.ts';
 import { kitText } from '../ui/kit/index.ts';
@@ -41,7 +43,7 @@ export const talesBeats = (tale: Tale): readonly Beat[] =>
         { at: 'castle', say: 'دي مش حد يقدر عليها لوحده. لازم كلنا نهجم ونهزمها سوا.', next: 'كمّل' },
         {
           at: 'castle',
-          say: `إحنا ${arDigits(tale.players)}، ودمها ${thousands(tale.health)} علينا كلنا. كل واحد يهاجمها مرة كل ساعتين، واللي بينزل ما بيرجعش.`,
+          say: `إحنا ${arDigits(tale.players)}، ودمها ${thousands(tale.health)} علينا كلنا. كل واحد يهاجمها مرة كل ${arDigits(formatDuration(BEAST.event.everyHours * 3_600_000))}، واللي بينزل ما بيرجعش.`,
           next: 'كمّل',
         },
         {

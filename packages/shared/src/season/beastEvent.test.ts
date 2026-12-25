@@ -61,10 +61,10 @@ describe('scorpion event', () => {
     }
   });
 
-  it('gives a try every two hours', () => {
+  it('gives a try every hour', () => {
     expect(nextBeastTry(null, 5)).toBeNull();
-    expect(nextBeastTry(0, HOUR)).toBe(2 * HOUR);
-    expect(nextBeastTry(0, 2 * HOUR)).toBeNull();
+    expect(nextBeastTry(0, HOUR / 2)).toBe(HOUR);
+    expect(nextBeastTry(0, HOUR)).toBeNull();
   });
 
   it('takes half of the taken lands, the furthest first', () => {

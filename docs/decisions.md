@@ -1600,3 +1600,9 @@ Hesham asked to release «أم العقارب» into the running season in "تي
 - One attack every 2 hours, led by hand. If she falls, resources by damage. If she survives, everybody loses half of the lands they took.
 - A kingdom whose absence shield is up at that moment keeps its lands, whenever the shield was raised ("اعفيه").
 - The reward amounts, rounding half down, furthest lands first and the learning steps are Claude's numbers, released with it and still open to change.
+
+## 2026-12-26 · Scorpion event attack every hour (owner decision)
+
+Supersedes the 2-hour attack interval in the 2026-12-25 scorpion event decision. During the live trial season Hesham asked to change the attack cooldown against «أم العقارب» from every 2 hours to every 1 hour ("نعدله ونخليه كل ساعة عشان خاطر كده مش هنخلص") and merge and deploy immediately.
+
+- `BEAST.event.everyHours` is now `1` (was `2`). No database migration needed: cooldown is calculated live from each kingdom's latest `beast_fights.started_at`, so it takes effect immediately for the running event.

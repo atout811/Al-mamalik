@@ -6,6 +6,11 @@
 
 ### Checkout and state
 
+- **2026-12-26 · Scorpion event attack cooldown reduced from 2 hours to 1 hour (owner: "نعدله ونخليه كل ساعة ... اعمل الكود وادمجه وارفعه على طول").**
+  Branch `feat/beast-trial` (worktree `../Al-Mamalik-beast`), pushed to `origin/codex/deploy-playtest` during the live trial season. Patch note `2026-12-26-beast-hourly`.
+  - **Changed:** `BEAST.event.everyHours` set from `2` to `1` in `packages/shared/src/config/beast.ts`; server `beast_wait` hint (`apps/server/src/errors.ts`), client `beast_wait` error (`apps/client/src/format.ts`), and Sanad's arrival beat (`apps/client/src/beast/BeastTelling.tsx`) now read `BEAST.event.everyHours` instead of hardcoding 2 hours; cooldown tests updated (`packages/shared/src/season/beastEvent.test.ts`, `apps/server/src/beastEvent.test.ts`, `apps/client/src/format.test.ts`). No migration needed (`nextBeastTry` reads `beast_fights.started_at`).
+  - **Verified:** `pnpm typecheck` (4/4), `pnpm --filter @mamalik/client build`, `pnpm lint` (0 errors, 7 existing warnings in `SeasonMapScreen.tsx`), `pnpm format:check`, full test suites — shared 547, client 1,318, worker 14, server 288 (2,167 passed). **Not checked:** real phone UI.
+
 - **2026-12-25 · The scorpion event released into the trial season (Claude, owner: "عايزين ندمج على السيرفر الحالي والموسم الحالي").**
   Branch `feat/beast-trial` (worktree `../Al-Mamalik-beast`) with 6b5cedf merged in. Storm as soon as the release is up, she comes at 22:00 Cairo on
   25 December and stays to 22:00 on the 26th. Only this season has a `season_beasts` row; no other season gets the event by itself.

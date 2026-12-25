@@ -13,6 +13,12 @@ export type PatchNote = {
 
 export const PATCH_NOTES: readonly PatchNote[] = [
   {
+    id: '2026-12-26-beast-hourly',
+    date: '2026-12-26',
+    title: 'هجوم على أم العقارب كل ساعة',
+    items: ['تقدر دلوقتي تهاجم أم العقارب مرة كل ساعة بدل كل ساعتين.'],
+  },
+  {
     id: '2026-12-25-castle-storm',
     date: '2026-12-25',
     title: 'خلّي عينك على القلعة',
