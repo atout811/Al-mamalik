@@ -6,6 +6,15 @@
 
 ### Checkout and state
 
+- **2026-12-25 · Clear all finished dock circles (Claude, owner's request).** Branch `feat/clear-finished-chips` (worktree
+  `../Al-Mamalik-clear`) from f97952d. The owner approved the look and the release ("اعمل وارفع"), during the trial season. Client only.
+  No patch note: the owner keeps the updates card for important changes.
+  - **Changed:** from two finished orders in the work dock, a gold double-check button `شيلهم` stands first in the row; one tap removes every
+    finished one, also those behind "+n". Running orders stay; tapping one circle still flies to its land. The button takes one
+    of the six places (`dockRow` in `workDock.ts`, drawing and tap in `mapBuild.ts`).
+  - **Checked:** 1,294 client tests, typecheck, lint, format; local client in headless Edge at 390x844 and 360x640 with finished and
+    running orders injected into the dock and real clicks. **Not checked:** a real phone, orders finishing by themselves.
+
 - **2026-12-25 · Lighter game: no long stops, smoother map (Claude, players' complaint).** Branch `fix/performance` (worktree
   `../Al-Mamalik-perf`) from 319c4a1. Merged into `codex/deploy-playtest` on the owner's word ("اعمل"), during the trial season. Client only; look and rules are meant to
   be unchanged. Patch note `2026-12-25-lighter-game`.

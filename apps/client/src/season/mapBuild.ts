@@ -45,7 +45,7 @@ import { gameNow } from './gameClock.ts';
 import { SITE_ICON, STAR_EMPTY_KEY, STAR_KEY } from './siteArt.ts';
 import {
   dockItems,
-  visibleDock,
+  dockRow,
   type DockArt,
   type DockDone,
   type DockItem,
@@ -100,6 +100,11 @@ export type BuildHandlers = {
 
 type HitBox = { rect: TrayRect; c: Phaser.GameObjects.Container; onTap: () => void };
 type DockCell = { item: DockItem; x: number; y: number; c: Phaser.GameObjects.Container };
+
+/** The dock's own chips, beside the orders: "+n" and the button that clears every finished order. */
+const MORE_ID = 'more';
+const CLEAR_ID = 'clear';
+const isOrder = (item: DockItem): boolean => item.id !== MORE_ID && item.id !== CLEAR_ID;
 
 const inBox = (r: TrayRect, x: number, y: number): boolean =>
   x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
@@ -166,7 +171,7 @@ export class MapBuild {
   }
 
   hasPendingDock(): boolean {
-    return this.dockCells.some((c) => c.item.id !== 'more' && !c.item.done);
+    return this.dockCells.some((c) => isOrder(c.item) && !c.item.done);
   }
 
   private syncDockVisibility() {
@@ -895,7 +900,12 @@ export class MapBuild {
           sy <= c.y + DOCK_D / 2 + DOCK_PILL_H + 6,
       );
       if (d) {
-        if (d.item.id !== 'more') {
+        if (d.item.id === CLEAR_ID) {
+          // Every finished one, also those behind the "+n" chip; running orders stay.
+          for (const item of this.items()) if (item.done) this.done.delete(item.id);
+          this.syncDock(true);
+          markDirty(this.h.scene.game);
+        } else if (isOrder(d.item)) {
           this.done.delete(d.item.id);
           this.h.flyToRegion(d.item.regionId);
           this.syncDock(true);
@@ -1012,17 +1022,35 @@ export class MapBuild {
       return;
     }
     const s = this.h.scene;
-    const { shown, more } = visibleDock(items);
+    const { clear, shown, more } = dockRow(items);
     const dock = s.add.container(0, 0);
     this.h.hud.add(dock);
     dock.setVisible(!this.dockHidden && !this.ringOpen);
-    const cells = [...shown, ...(more ? [{ id: 'more' } as DockItem] : [])];
+    const cells = [
+      ...(clear ? [{ id: CLEAR_ID } as DockItem] : []),
+      ...shown,
+      ...(more ? [{ id: MORE_ID } as DockItem] : []),
+    ];
     cells.forEach((item) => {
       const c = s.add.container(0, 0);
       const disc = s.add.circle(0, 0, DOCK_D / 2 - 2, WORLD.paper, 1).setStrokeStyle(2, WORLD.ink, 1);
       c.add(disc);
-      if (item.id === 'more') {
+      if (item.id === MORE_ID) {
         c.add(this.text(0, 0, `+${num(more)}`, 14, COLORS.ink));
+      } else if (item.id === CLEAR_ID) {
+        disc.setFillStyle(GOLD, 1);
+        const g = s.add.graphics().lineStyle(4, WORLD.ink, 1);
+        for (const dx of [-5, 5])
+          g.beginPath()
+            .moveTo(dx - 8, 1)
+            .lineTo(dx - 2, 7)
+            .lineTo(dx + 8, -6)
+            .strokePath();
+        c.add(g);
+        const y = DOCK_D / 2 + 2 + DOCK_PILL_H / 2;
+        const pill = s.add.rectangle(0, y, 50, DOCK_PILL_H, WORLD.paper, 1);
+        pill.setRounded(DOCK_PILL_H / 2).setStrokeStyle(2, WORLD.ink, 1);
+        c.add([pill, this.text(0, y, 'شيلهم', 12, COLORS.ink)]);
       } else {
         const img = this.portrait(item.art);
         if (img) c.add(img);
@@ -1077,7 +1105,7 @@ export class MapBuild {
     const byId = new Map(items.map((i) => [i.id, i]));
     for (const cell of this.dockCells) {
       const item = byId.get(cell.item.id);
-      if (!item || cell.item.id === 'more') continue;
+      if (!item || !isOrder(cell.item)) continue;
       cell.item = item;
       const g = cell.c.getByName('ring') as Phaser.GameObjects.Graphics;
       const r = DOCK_D / 2 - 2;

@@ -1576,3 +1576,8 @@ Hesham: a passage is useless if the target behind it cannot be seen. He approved
 - One way: the owner sees nothing extra. All four kinds show the map; attacking through still needs offensive or full scope.
 - When it ends, the land stays as last seen. The offer tells the owner this before they accept.
 - Released during the trial season as a fix, because a passage did not serve its purpose without it.
+
+## 2026-12-25 · Clear all finished dock circles
+
+Owner request, approved from screenshots ("اعمل وارفع"). From two finished orders in the work dock, a gold button `شيلهم` clears every
+finished one in one tap, also those behind "+n". Running orders stay, and tapping one circle still flies to its land.

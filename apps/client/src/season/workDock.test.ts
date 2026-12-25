@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { KingdomEconomyView } from '@mamalik/shared';
-import { DOCK_MAX, dockItems, guessMoveStart, trainDockId, visibleDock, type DockDone } from './workDock.ts';
+import {
+  DOCK_MAX,
+  dockItems,
+  dockRow,
+  guessMoveStart,
+  trainDockId,
+  visibleDock,
+  type DockDone,
+} from './workDock.ts';
 
 const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 11, 1, 12);
@@ -111,6 +119,29 @@ describe('visibleDock', () => {
     const v = visibleDock(eight);
     expect(v.shown.length).toBe(DOCK_MAX - 1);
     expect(v.more).toBe(8 - (DOCK_MAX - 1));
+  });
+});
+
+describe('dockRow', () => {
+  const done = (n: number): DockDone[] =>
+    Array.from({ length: n }, (_, i) => ({
+      id: `build:d${i}`,
+      kind: 'build',
+      regionId: 'r1',
+      art: { type: 'slot', building: 'fort' },
+    }));
+  const running = { ...base(), training: [batch('t1')] };
+  it('offers to clear all only from two finished orders', () => {
+    expect(dockRow(dockItems(running, T0)).clear).toBe(false);
+    expect(dockRow(dockItems(running, T0, done(1))).clear).toBe(false);
+    expect(dockRow(dockItems(running, T0, done(2)))).toMatchObject({ clear: true, more: 0 });
+  });
+  it('keeps the row within the max with the button in it', () => {
+    const full = dockRow(dockItems(running, T0, done(4)));
+    expect([full.shown.length, full.more]).toEqual([DOCK_MAX - 1, 0]);
+    const over = dockRow(dockItems(running, T0, done(8)));
+    expect(1 + over.shown.length + 1).toBe(DOCK_MAX);
+    expect(over.shown.length + over.more).toBe(9);
   });
 });
 

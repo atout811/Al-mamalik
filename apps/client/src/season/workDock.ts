@@ -121,6 +121,18 @@ export function dockItems(
   return [...finished, ...running];
 }
 
+/** Finished orders that bring out the button clearing them all; a single one is just tapped. */
+export const DOCK_CLEAR_MIN = 2;
+
+/** The dock's row: the clear-all button takes one place, so the row never grows past `max`. */
+export function dockRow(
+  items: readonly DockItem[],
+  max = DOCK_MAX,
+): { clear: boolean; shown: DockItem[]; more: number } {
+  const clear = items.filter((i) => i.done).length >= DOCK_CLEAR_MIN;
+  return { clear, ...visibleDock(items, clear ? max - 1 : max) };
+}
+
 /** The portraits to draw and how many more are hidden behind a "+n" chip. */
 export function visibleDock<T>(items: readonly T[], max = DOCK_MAX): { shown: T[]; more: number } {
   if (items.length <= max) return { shown: [...items], more: 0 };
