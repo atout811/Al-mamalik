@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planFormation } from './battlePlans.ts';
+import { BATTLE_PLANS, planFormation } from './battlePlans.ts';
 import { FORMATION_V6 } from '../config/formation.ts';
 import {
   RANKS_QUICK_PLANS,
@@ -8,6 +8,7 @@ import {
   expandTemplateRanks,
   fitToGarrisonRanks,
   fromStoredSquadsRanks,
+  pickFightersRanks,
   templateFromSquadsRanks,
   toStoredSquadRanks,
   validateFormationRanks,
@@ -107,5 +108,66 @@ describe('Tactical Ranks formations (1–8 squads, <= 100 fighting, 150 cap, min
 
     expect(validateTrapPlacementRanks({ id: 'quicksand_sigil', x: 200, y: 250 }, 'mountain')).toBe(true);
     expect(validateTrapPlacementRanks({ id: 'quicksand_sigil', x: 30, y: 250 }, 'mountain')).toBe(false);
+  });
+
+  it('keeps >= 5 soldiers for small unit types when garrison overflows 100 (fixes formation_bad_size on save)', () => {
+    // Exact reported overflow garrison (166 total, 5 hakim -> naive scaling gave 3 hakim, rejected by validator).
+    const reported = {
+      shieldbearer: 25,
+      swordsman: 16,
+      cavalry: 60,
+      archer: 41,
+      sapper: 19,
+      hakim: 5,
+    };
+    const pool = pickFightersRanks(reported);
+    expect(totalV6(pool)).toBe(100);
+    expect(pool.hakim).toBe(5);
+
+    for (const terrain of ['plain', 'forest', 'mountain', 'river'] as const) {
+      for (const plan of BATTLE_PLANS) {
+        const squads = planFormation(reported, terrain, plan.id);
+        expect(totalV6(countsOfRanks(squads))).toBe(100);
+        expect(validateFormationRanks({ squads, kind: 'defence', terrain, available: reported })).toBeNull();
+      }
+      const fitted = fitToGarrisonRanks(autoFormationRanks(reported, terrain), reported, terrain);
+      expect(totalV6(countsOfRanks(fitted.squads))).toBe(100);
+      expect(totalV6(fitted.reserve)).toBe(66);
+      expect(
+        validateFormationRanks({ squads: fitted.squads, kind: 'defence', terrain, available: reported }),
+      ).toBeNull();
+    }
+
+    // Standard 150-cap garrisons with 5, 6, 7 of one or many types, and < 5 types still allowed.
+    const cases = [
+      { shieldbearer: 80, archer: 65, hakim: 5 },
+      { shieldbearer: 74, archer: 70, sapper: 6 },
+      { shieldbearer: 73, archer: 70, halberdier: 7 },
+      { shieldbearer: 120, halberdier: 5, swordsman: 5, cavalry: 5, archer: 5, sapper: 5, hakim: 5 },
+      { shieldbearer: 100, archer: 47, hakim: 3 },
+    ];
+    for (const garrison of cases) {
+      const squads = autoFormationRanks(garrison, 'plain', 'balanced');
+      expect(totalV6(countsOfRanks(squads))).toBe(100);
+      expect(
+        validateFormationRanks({ squads, kind: 'defence', terrain: 'plain', available: garrison }),
+      ).toBeNull();
+
+      const tpl = templateFromSquadsRanks(squads);
+      const expanded = expandTemplateRanks(tpl, garrison, 'plain');
+      expect(
+        validateFormationRanks({
+          squads: expanded.squads,
+          kind: 'defence',
+          terrain: 'plain',
+          available: garrison,
+        }),
+      ).toBeNull();
+    }
+
+    // Edge case: tiny room where not every type can reach minSquadSize drops overflow cleanly.
+    const tiny = pickFightersRanks({ shieldbearer: 10, swordsman: 10, cavalry: 10 }, 12, 5);
+    expect(totalV6(tiny)).toBe(12);
+    expect(Object.values(tiny).every((n) => n >= 5)).toBe(true);
   });
 });

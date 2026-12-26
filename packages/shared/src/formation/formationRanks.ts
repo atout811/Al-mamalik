@@ -625,6 +625,75 @@ function layOut(
 }
 
 /**
+ * Picks up to `room` fighting soldiers from `counts` proportionally, while keeping every included
+ * unit type at >= `minSquad` whenever the roster owns >= `minSquad` of that type (so auto-deploy,
+ * ready plans, templates and garrison fitting always satisfy `validateFormationRanks`'s anti-decoy rule).
+ */
+export function pickFightersRanks(
+  counts: CountsV6,
+  room: number = FORMATION_V6.maxFighters,
+  minSquad: number = FORMATION_V6.minSquadSize,
+): CountsV6 {
+  const have = cleanCountsV6(counts);
+  const total = totalV6(have);
+  if (room <= 0) return {};
+  if (total <= room) return have;
+
+  const out: Partial<Record<V6Unit, number>> = { ...pickFightersV6(have, room) };
+  if (minSquad <= 1) return out;
+
+  const under = V6_UNITS.filter((u) => {
+    const picked = out[u] ?? 0;
+    return picked > 0 && picked < minSquad && (have[u] ?? 0) >= minSquad;
+  }).sort((a, b) => (out[b] ?? 0) - (out[a] ?? 0) || (have[b] ?? 0) - (have[a] ?? 0));
+
+  for (const u of under) {
+    const cur = out[u] ?? 0;
+    const need = minSquad - cur;
+    if (need <= 0) continue;
+
+    let spare = 0;
+    for (const d of V6_UNITS) {
+      if (d === u) continue;
+      const dn = out[d] ?? 0;
+      if ((have[d] ?? 0) >= minSquad && dn > minSquad) spare += dn - minSquad;
+    }
+
+    if (spare >= need) {
+      for (let k = 0; k < need; k++) {
+        let donor: V6Unit | null = null;
+        for (const d of V6_UNITS) {
+          if (d === u) continue;
+          const dn = out[d] ?? 0;
+          if ((have[d] ?? 0) >= minSquad && dn > minSquad) {
+            if (!donor || dn > (out[donor] ?? 0)) donor = d;
+          }
+        }
+        if (!donor) break;
+        out[donor] = (out[donor] ?? 0) - 1;
+      }
+      out[u] = minSquad;
+    } else {
+      out[u] = 0;
+      for (let k = 0; k < cur; k++) {
+        let recipient: V6Unit | null = null;
+        for (const d of V6_UNITS) {
+          if (d === u) continue;
+          const dn = out[d] ?? 0;
+          if (dn > 0 && dn < (have[d] ?? 0)) {
+            if (!recipient || dn > (out[recipient] ?? 0)) recipient = d;
+          }
+        }
+        if (!recipient) break;
+        out[recipient] = (out[recipient] ?? 0) + 1;
+      }
+    }
+  }
+
+  return cleanCountsV6(out);
+}
+
+/**
  * Builds a clean tactical Ranks formation (1–8 squads, <= 100 soldiers, min 5/squad when possible)
  * from any roster `counts`, following one of the 4 approved one-tap quick plans.
  */
@@ -635,7 +704,7 @@ export function autoFormationRanks(
   /** One less while a squad of this army hides. */
   maxSquads: number = FORMATION_V6.maxSquads,
 ): RanksFormationSquad[] {
-  const pool = pickFightersV6(counts, FORMATION_V6.maxFighters);
+  const pool = pickFightersRanks(counts, FORMATION_V6.maxFighters);
   const present = V6_UNITS.filter((u) => (pool[u] ?? 0) > 0);
   if (!present.length) return [];
 
@@ -730,7 +799,7 @@ export function fitToGarrisonRanks(
     return { squads, reserve };
   }
 
-  const battlePool = pickFightersV6(have, FORMATION_V6.maxFighters);
+  const battlePool = pickFightersRanks(have, FORMATION_V6.maxFighters);
   const working: (RanksFormationSquad | null)[] = saved
     .slice(0, FORMATION_V6.maxSquads)
     .map((s) => ({ ...s }));
