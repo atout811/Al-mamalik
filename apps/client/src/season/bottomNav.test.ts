@@ -122,4 +122,65 @@ describe('bottomNav & myArmiesSheet', () => {
       expect(onFocusRegion).toHaveBeenCalledWith('cap', 'army');
     }
   });
+
+  it('keeps moving army rows concise with destination+count in title and shortUnits in subtitle', () => {
+    const map = makeMap(false);
+    const baseRegion = map.regions[0];
+    if (!baseRegion) throw new Error('expected base region');
+    map.regions.push({
+      ...baseRegion,
+      id: 'r2',
+      isCapital: false,
+      ownerId: 'k2',
+      name: 'نهر العنبر',
+      garrison: null,
+    });
+    map.armies = [
+      {
+        id: 'm1',
+        kingdomId: 'k1',
+        size: 'large',
+        name: 'جيش ١',
+        mine: true,
+        color: 0,
+        status: 'marching',
+        regionId: 'cap',
+        from: 'cap',
+        to: 'r2',
+        targetRegionId: 'r2',
+        progress: 0.2,
+        legEndsAt: T0 + 3_600_000,
+        arrivesAt: T0 + 2 * 3_600_000 + 36 * 60_000,
+        units: {
+          levy: 19,
+          swordsman: 12,
+          spearman: 33,
+          cavalry: 17,
+          archer: 18,
+          catapult: 11,
+          healer: 1,
+        },
+      },
+    ];
+    const onFocusArmy = vi.fn();
+    const sheet = myArmiesSheet({
+      map,
+      now: T0,
+      onFocusArmy,
+      onFocusRegion: vi.fn(),
+      onFocusWarning: vi.fn(),
+      onClose: vi.fn(),
+    });
+    const rows = sheet.blocks.filter((b) => b.k === 'row');
+    expect(rows).toHaveLength(1);
+    const row = rows[0];
+    if (row?.k === 'row') {
+      expect(row.title).toBe('هجوم على نهر العنبر (١١١\u00A0جندي)');
+      expect(row.subtitle).toContain('غيرهم');
+      expect(row.subtitle).not.toContain('بلاسم');
+      expect(row.value).toBe('٢ س و٣٦ د');
+      row.onTap?.();
+      expect(onFocusArmy).toHaveBeenCalledWith(map.armies[0]);
+    }
+  });
 });

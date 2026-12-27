@@ -64,6 +64,8 @@ function makeMockText(
     wordWrapWidth: Number((style['wordWrap'] as { width?: number } | undefined)?.width ?? 0),
     resolution: Number(style['resolution'] ?? 1),
   };
+  const lineHeight = () => parseInt(s.fontSize, 10) * 1.3;
+  const calcHeight = (t: string) => Math.max(1, t.split('\n').length) * lineHeight();
   const obj: MockText = Object.assign(ee, {
     type: 'Text',
     active: true,
@@ -75,7 +77,7 @@ function makeMockText(
     originX: 0,
     originY: 0.5,
     width: text.length * 8,
-    height: parseInt(s.fontSize, 10) * 1.3,
+    height: calcHeight(text),
     parentContainer: null as unknown,
     data: { destroy: vi.fn() },
     setOrigin(ox: number, oy?: number) {
@@ -104,6 +106,7 @@ function makeMockText(
     },
     setFontSize: vi.fn((sz: number) => {
       s.fontSize = `${sz}px`;
+      obj.height = calcHeight(obj.text);
       return obj;
     }),
     setAlign(a: string) {
@@ -116,6 +119,7 @@ function makeMockText(
     },
     setText(nt: string) {
       obj.text = nt;
+      obj.height = calcHeight(nt);
       return obj;
     },
     removeFromDisplayList: vi.fn(),
@@ -321,6 +325,80 @@ describe('kit/text & kit/parts M1 optimizations', () => {
     }
     expect(Number.parseInt(scene.createdTexts[0]?.style.fontSize ?? '', 10)).toBeLessThan(18);
     expect(Number.parseInt(scene.createdTexts[1]?.style.fontSize ?? '', 10)).toBeLessThan(14);
+  });
+
+  it('kitRow expands height so wrapped title and subtitle never overlap or clip borders, and patchKitRow triggers rebuild on growth', async () => {
+    installMockCanvas(0.65);
+    const { kitRow, patchKitRow } = await import('./parts.ts');
+    const scene = new MockScene();
+
+    const row = kitRow(scene as never, {
+      x: 0,
+      y: 0,
+      w: 320,
+      h: 68,
+      title: '١٠٠ جندي — ١٩ حاملين الترس · ١٢ هدّامين · ٣٣ صخور · ١٧ برق · ١٨ أوتار · ١١ شعل',
+      subtitle: 'هجوم على نهر العنبر',
+      value: '٢ س و ٣٦ د',
+    });
+    const title = scene.createdTexts[0];
+    const sub = scene.createdTexts[1];
+    if (!title || !sub) throw new Error('expected title and subtitle');
+
+    expect(row.height).toBeGreaterThan(68);
+    const titleTop = title.y - title.height / 2;
+    const titleBottom = title.y + title.height / 2;
+    const subTop = sub.y - sub.height / 2;
+    const subBottom = sub.y + sub.height / 2;
+    expect(titleTop).toBeGreaterThanOrEqual(9);
+    expect(subTop).toBeGreaterThanOrEqual(titleBottom + 1);
+    expect(subBottom).toBeLessThanOrEqual(row.height - 9);
+
+    // Updating a short row with a much longer wrapped title asks PanelScene to rebuild.
+    scene.createdTexts.length = 0;
+    const shortRow = kitRow(scene as never, {
+      x: 0,
+      y: 0,
+      w: 320,
+      h: 68,
+      title: 'برج القمر (١٠٠)',
+      subtitle: '٣٣ أوتار · ٣٣ شعل',
+      value: '١ د',
+    });
+    expect(shortRow.height).toBe(68);
+    expect(
+      patchKitRow(shortRow as never, {
+        title: 'برج القمر (١٠٠)',
+        subtitle: '٣٣ أوتار · ٣٣ شعل',
+        value: '٢ د',
+      }),
+    ).toBe(true);
+    // Title wrapping to more lines triggers rebuild so row height grows cleanly.
+    expect(
+      patchKitRow(shortRow as never, {
+        title: '١٠٠ جندي — ١٩ حاملين الترس · ١٢ هدّامين · ٣٣ صخور · ١٧ برق · ١٨ أوتار · ١١ شعل',
+        subtitle: '٣٣ أوتار · ٣٣ شعل',
+        value: '٢ د',
+      }),
+    ).toBe(false);
+    // Value widening past reserved width triggers rebuild so value never collides with title.
+    scene.createdTexts.length = 0;
+    const widenRow = kitRow(scene as never, {
+      x: 0,
+      y: 0,
+      w: 320,
+      h: 68,
+      title: 'برج القمر (١٠٠)',
+      subtitle: '٣٣ أوتار · ٣٣ شعل',
+      value: '١ د',
+    });
+    expect(
+      patchKitRow(widenRow as never, {
+        title: 'برج القمر (١٠٠)',
+        subtitle: '٣٣ أوتار · ٣٣ شعل',
+        value: '٢ س و ٤٥ د',
+      }),
+    ).toBe(false);
   });
 
   it('onKitDestroy runs and clears callbacks when recycleKitTexts pools a Text object', async () => {

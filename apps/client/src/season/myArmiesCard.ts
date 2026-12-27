@@ -21,12 +21,11 @@ function shortUnits(units: Parameters<typeof unitsLine>[0]): string {
   const kinds = Object.entries(units).filter(([, n]) => (n ?? 0) > 0);
   if (kinds.length <= 3) return unitsLine(units);
   const top = Object.fromEntries(kinds.sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0)).slice(0, 2));
-  return `${unitsLine(top)} · و${arDigits(countTotal(units) - countTotal(top))} غيرهم`;
+  return `${unitsLine(top)} · و${arDigits(countTotal(units) - countTotal(top))}\u00A0غيرهم`;
 }
 
-function armySubtitle(map: SeasonMapView, a: MapArmyView): string {
-  const units = unitsLine(unitsOf(a));
-  if (a.status === 'idle') return `واقف في ${regionName(map, a.regionId)} — ${units}`;
+function armyAction(map: SeasonMapView, a: MapArmyView): string {
+  if (a.status === 'idle') return `واقف في ${regionName(map, a.regionId)}`;
   if (a.status === 'moving') {
     return `تحريك لـ ${regionName(map, a.targetRegionId ?? a.to)}`;
   }
@@ -87,8 +86,8 @@ export function myArmiesSheet(opts: {
     for (const a of movingArmies) {
       blocks.push({
         k: 'row',
-        title: `${arDigits(headCount(a))} جندي — ${unitsLine(unitsOf(a))}`,
-        subtitle: armySubtitle(map, a),
+        title: `${armyAction(map, a)} (${arDigits(headCount(a))}\u00A0جندي)`,
+        subtitle: shortUnits(unitsOf(a)),
         value: a.arrivesAt && a.arrivesAt > now ? chipTime(a.arrivesAt - now) : '‹',
         h: 68,
         onTap: () => opts.onFocusArmy(a),

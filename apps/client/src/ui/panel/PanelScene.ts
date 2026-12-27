@@ -996,7 +996,7 @@ export class PanelScene extends Phaser.Scene {
         });
         parent.add(row);
         handles?.push({ k: 'row', block: b, row });
-        return rowH;
+        return row.height || rowH;
       }
       case 'button': {
         const bw = b.w ?? Math.min(w, 240);

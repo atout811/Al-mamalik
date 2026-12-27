@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { Patch } from './patch.ts';
-import { fitTextSize, isRtl, kitText, setKitText, viewSize } from './text.ts';
+import { fitTextSize, isRtl, kitText, measureTextWidth, setKitText, viewSize } from './text.ts';
 import { COLORS, type PatchName } from './theme.ts';
 
 /* ------------------------------------------------------------------ panel */
@@ -233,11 +233,36 @@ export type RowOpts = {
   onTap?: () => void;
 };
 
+const ROW_PAD_Y = 11;
+const ROW_SUB_GAP = 3;
+
+function rowValueReserve(value: string | undefined): number {
+  if (!value) return 0;
+  const measured = measureTextWidth(value, { size: 18, bold: true }) ?? value.length * 11;
+  if (value === '‹' || value === '✓') return Math.max(24, Math.ceil(measured) + 12);
+  return Math.max(52, Math.ceil(measured) + 16);
+}
+
+function layoutRowTexts(
+  title: Phaser.GameObjects.Text,
+  sub: Phaser.GameObjects.Text | null,
+  h: number,
+): number {
+  const contentH = title.height + (sub ? ROW_SUB_GAP + sub.height : 0);
+  const topY = (h - contentH) / 2;
+  title.y = Math.round(topY + title.height / 2);
+  if (sub) sub.y = Math.round(topY + title.height + ROW_SUB_GAP + sub.height / 2);
+  return contentH;
+}
+
 type RowRefs = {
   title: Phaser.GameObjects.Text;
   subtitle: Phaser.GameObjects.Text | null;
   value: Phaser.GameObjects.Text | null;
   tw: number;
+  valReserve: number;
+  h: number;
+  baseH: number;
   wrapTitle: boolean;
 };
 const rowRefs = new WeakMap<Phaser.GameObjects.Container, RowRefs>();
@@ -251,6 +276,10 @@ export function patchKitRow(
   if (!refs) return false;
   if (!!next.subtitle !== !!refs.subtitle) return false;
   if (!!next.value !== !!refs.value) return false;
+  if (refs.value && next.value !== undefined) {
+    const nextW = measureTextWidth(next.value, { size: 18, bold: true }) ?? next.value.length * 11;
+    if (Math.ceil(nextW) + 12 > refs.valReserve) return false;
+  }
   if (!refs.wrapTitle) {
     const titleSize = fitTextSize(next.title, refs.tw, 18, 13, { bold: true });
     const opts = refs.title.getData('opts') as { size?: number };
@@ -272,23 +301,31 @@ export function patchKitRow(
   if (refs.value && next.value !== undefined) {
     setKitText(refs.value, next.value);
   }
+  const contentH = refs.title.height + (refs.subtitle ? ROW_SUB_GAP + refs.subtitle.height : 0);
+  const neededH = Math.max(refs.baseH, Math.ceil(contentH + ROW_PAD_Y * 2));
+  if (neededH !== refs.h) return false;
+  layoutRowTexts(refs.title, refs.subtitle, refs.h);
   return true;
 }
 
 export function kitRow(scene: Phaser.Scene, o: RowOpts): Phaser.GameObjects.Container {
-  const h = o.h ?? 56;
-  const bg = new Patch(scene, 'paper', 0, 0, o.w, h, 0.5);
+  const baseH = o.h ?? 56;
+  const bg = new Patch(scene, 'paper', 0, 0, o.w, baseH, 0.5);
   const parts: Phaser.GameObjects.GameObject[] = [bg];
   const rtl = isRtl(o.title);
   const startX = rtl ? o.w - 18 : 18;
   let textX = startX;
+  let iconImg: Phaser.GameObjects.Image | null = null;
   if (o.icon) {
-    parts.push(scene.add.image(rtl ? startX - 16 : startX + 16, h / 2, o.icon).setScale(0.5));
+    iconImg = scene.add.image(rtl ? startX - 16 : startX + 16, baseH / 2, o.icon).setScale(0.5);
+    parts.push(iconImg);
     textX = rtl ? startX - 42 : startX + 42;
   }
-  const tw = o.w - (o.wrapTitle && !o.icon ? (o.value ? 88 : 36) : 140);
+  const iconReserve = o.icon ? 42 : 0;
+  const valReserve = rowValueReserve(o.value);
+  const tw = Math.max(80, o.w - 36 - iconReserve - valReserve);
   const titleSize = o.wrapTitle ? 18 : fitTextSize(o.title, tw, 18, 13, { bold: true });
-  const title = kitText(scene, textX, o.subtitle ? (h - 22) / 2 : h / 2, o.title, {
+  const title = kitText(scene, textX, baseH / 2, o.title, {
     size: titleSize,
     bold: true,
     width: tw,
@@ -297,13 +334,18 @@ export function kitRow(scene: Phaser.Scene, o: RowOpts): Phaser.GameObjects.Cont
   let sub: Phaser.GameObjects.Text | null = null;
   if (o.subtitle) {
     const subSize = fitTextSize(o.subtitle, tw, 14, 11, {});
-    sub = kitText(scene, textX, o.wrapTitle ? h - 15 : h / 2 + 11, o.subtitle, {
+    sub = kitText(scene, textX, baseH / 2, o.subtitle, {
       size: subSize,
       color: COLORS.inkSoft,
       width: tw,
     });
     parts.push(sub);
   }
+  const contentH = title.height + (sub ? ROW_SUB_GAP + sub.height : 0);
+  const h = Math.max(baseH, Math.ceil(contentH + ROW_PAD_Y * 2));
+  if (h !== baseH) bg.resize(o.w, h);
+  layoutRowTexts(title, sub, h);
+  if (iconImg) iconImg.y = h / 2;
   let val: Phaser.GameObjects.Text | null = null;
   if (o.value) {
     const far = rtl ? 18 : o.w - 18;
@@ -313,7 +355,7 @@ export function kitRow(scene: Phaser.Scene, o: RowOpts): Phaser.GameObjects.Cont
   }
   const c = scene.add.container(o.x, o.y, parts);
   c.setSize(o.w, h);
-  rowRefs.set(c, { title, subtitle: sub, value: val, tw, wrapTitle: !!o.wrapTitle });
+  rowRefs.set(c, { title, subtitle: sub, value: val, tw, valReserve, h, baseH, wrapTitle: !!o.wrapTitle });
   if (o.onTap) {
     c.setInteractive(new Phaser.Geom.Rectangle(o.w / 2, h / 2, o.w, h), Phaser.Geom.Rectangle.Contains);
     c.on('pointerdown', () => c.setAlpha(0.75));

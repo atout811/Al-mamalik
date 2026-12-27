@@ -86,6 +86,17 @@ const textSize = (o: TextOpts): number => Math.round((o.size ?? TYPE.headline.si
 const fontCss = (o: TextOpts): string =>
   `${o.bold ? 'bold ' : ''}${textSize(o)}px ${FONTS[o.font ?? 'body']}`;
 
+/** Measure single-line text width in px via 2D canvas, or `null` when no canvas is available. */
+export function measureTextWidth(text: string, o: Omit<TextOpts, 'width'> = {}): number | null {
+  const ctx = measureCtx();
+  if (!ctx) return null;
+  const role = o.role ? TYPE[o.role] : undefined;
+  const base: TextOpts = { ...role, ...o };
+  ctx.font = fontCss(base);
+  const strokePad = o.stroke ? Math.max(2, Math.round(textSize(base) / 6)) : 0;
+  return ctx.measureText(text).width + strokePad;
+}
+
 /**
  * Compute the largest font size in `[minSize, maxSize]` so `text` fits on a single line within `maxW` px,
  * using 2D canvas `measureText` before any Phaser `Text` texture is created or uploaded.
