@@ -17,6 +17,7 @@ import {
   STOCK_RESOURCES,
   addStock,
   addAwakeGameTime,
+  addArmyCounts,
   armyMarchSpeed,
   armyPositionAt,
   armyTotal,
@@ -36,6 +37,7 @@ import {
   recallPlan,
   redirectRoute,
   returnArrival,
+  returningWounded,
   roundArmySize,
   sizeBucket,
   spendStock,
@@ -62,6 +64,7 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { assertOneArmy, kingdomHasWarRules, noticeSiege, refillFromInside } from './warRules.ts';
 import {
   aidInBattle,
   aidSquad,
@@ -696,6 +699,7 @@ export async function startMarch(
     await assertMarchUnshielded(tx, kingdomId, target.owner_kingdom_id, now);
     await assertEraWar(tx, kingdomId, target.owner_kingdom_id, now);
     await assertLandmarkOpen(tx, target.id, now);
+    await assertOneArmy(tx, kingdomId, target.id);
 
     const units =
       'units' in cmd
@@ -872,6 +876,8 @@ export async function startMarch(
       if (warnAt <= now) await completeWarningFor(tx, armyId, now, legId);
       else await schedule(tx, seasonId, ARMY_WARNING_EVENT, payload, warnAt, `army_warning:${legId}`);
     }
+    if (target.owner_kingdom_id)
+      await refillFromInside(tx, seasonId, target.owner_kingdom_id, target.id, now);
     await recomputeEconomy(tx, kingdomId, now);
     const core = combatV6 && (await isCoreRegion(tx, target.id));
     return {
@@ -1293,6 +1299,7 @@ export async function loseLands(
   await recomputeEconomy(tx, kingdomId, at);
   // The kingdom saw its lands go, also those it no longer borders.
   await saveSightings(tx, kingdomId, at, seen);
+  await noticeSiege(tx, seasonId, kingdomId, regionIds, at);
   return names;
 }
 
@@ -1534,7 +1541,7 @@ async function completeArrivalV6(
   const attackerLeft = fought
     ? afterSimV6(units, ownLosses(fought.result.attacker, attackAid, attackAidLeft))
     : units;
-  const defenderLeft = fought
+  let defenderLeft = fought
     ? afterSimV6(garrison, ownLosses(fought.result.defender, defenceAid, defenceAidLeft))
     : {};
   // Protected core: an occupy march that wins takes loot instead; the region and its reserve stay with the owner.
@@ -1545,6 +1552,11 @@ async function completeArrivalV6(
   const effect: Record<string, unknown> = {};
   const campaign = await campaignForBattle(tx, a.leg_id);
   if (campaign) effect.campaignId = campaign;
+  if (fought && !won && defenderId && (await kingdomHasWarRules(tx, defenderId))) {
+    const wounded = returningWounded(garrison, defenderLeft);
+    if (armyTotal(wounded)) effect.wounded = armyTotal(wounded);
+    defenderLeft = addArmyCounts(defenderLeft, wounded);
+  }
   // The defender's side of the region: survivors stay (defender win / raid), or leave with the reserve (occupation).
   await settleDefenders(tx, region.id, occupied ? {} : defenderLeft, firesAt);
   let loot: Record<string, number> = {};
@@ -1655,6 +1667,8 @@ async function completeArrivalV6(
   }
   await recomputeEconomy(tx, a.kingdom_id, firesAt);
   if (defenderId) await recomputeEconomy(tx, defenderId, firesAt);
+  if (defenderId && occupied) await noticeSiege(tx, a.season_id, defenderId, [region.id], firesAt);
+  if (defenderId && !won) await refillFromInside(tx, a.season_id, defenderId, region.id, firesAt);
 
   await resolveWarning(tx, tripRef(a), firesAt);
   const names = await tx.query<{ id: string; name: string }>(
@@ -1688,6 +1702,7 @@ async function completeArrivalV6(
         ...(effect.burned ? { burned: effect.burned } : {}),
         ...(effect.core ? { core: true } : {}),
         ...(effect.lootShielded ? { lootShielded: true } : {}),
+        ...(effect.wounded && role === 'defender' ? { wounded: effect.wounded } : {}),
         ...(effect.retreated ? { retreated: effect.retreated } : {}),
         ...(effect.lostInRetreat ? { lostInRetreat: effect.lostInRetreat } : {}),
       },

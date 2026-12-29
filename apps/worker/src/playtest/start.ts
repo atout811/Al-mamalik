@@ -44,6 +44,7 @@ const { values } = parseArgs({
     kit: { type: 'boolean' },
     /** With --kit: targets, newer cues, the side ambush and the scout in words. */
     plan: { type: 'boolean' },
+    war: { type: 'boolean' },
     /** Scorpion event, with --landmarks: the storm rises this many minutes after the season starts. */
     beast: { type: 'string' },
     'starts-at': { type: 'string' },
@@ -155,6 +156,7 @@ try {
       values.eras ?? false,
       values.kit ?? false,
       values.plan ?? false,
+      values.war ?? false,
     );
     seasonId = started.season?.id;
     if (!seasonId) throw new Error('season did not start');

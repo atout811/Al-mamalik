@@ -30,6 +30,8 @@ export interface ReplayEffectView {
   readonly retreated?: number;
   /** Defenders that found no room and were lost. */
   readonly lostInRetreat?: number;
+  /** Fallen defenders who came back after a held defence. */
+  readonly wounded?: number;
   /** Allied soldiers who fought beside a side. */
   readonly allies?: readonly BattleAlly[];
 }
@@ -70,7 +72,7 @@ export function publicEffect(raw: unknown): ReplayEffectView {
   if (typeof e.burned === 'string') out.burned = e.burned;
   if (e.core === true) out.core = true;
   if (e.lootShielded === true) out.lootShielded = true;
-  for (const k of ['retreated', 'lostInRetreat'] as const) {
+  for (const k of ['retreated', 'lostInRetreat', 'wounded'] as const) {
     const v = e[k];
     if (typeof v === 'number' && Number.isFinite(v) && v > 0) out[k] = Math.floor(v);
   }

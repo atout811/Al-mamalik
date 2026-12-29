@@ -86,6 +86,8 @@ export interface TrainRequest {
   readonly count: number;
   readonly running: boolean;
   readonly waiting: number;
+  /** The most one order may be; absent = the barracks level's batch size. */
+  readonly maxCount?: number;
 }
 
 export type BatchPlan =
@@ -112,7 +114,8 @@ export function planTrain(r: TrainRequest): BatchPlan {
     return { ok: false, error: 'unit_unavailable' };
   if (!unitUnlocked(r.unit, r.barracksLevel, r.combatV6)) return { ok: false, error: 'unit_locked' };
   if (!Number.isInteger(r.count) || r.count < 1) return { ok: false, error: 'bad_count' };
-  if (r.count > maxBatch(r.barracksLevel, r.combatV6)) return { ok: false, error: 'batch_too_big' };
+  if (r.count > (r.maxCount ?? maxBatch(r.barracksLevel, r.combatV6)))
+    return { ok: false, error: 'batch_too_big' };
   if (r.running && r.waiting >= TRAIN_QUEUE_WAITING) return { ok: false, error: 'queue_full' };
   return {
     ok: true,

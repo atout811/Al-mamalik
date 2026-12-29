@@ -6,9 +6,14 @@
 import { NORMAL_CLOCK, type SeasonClock, type SeasonMapView } from '@mamalik/shared';
 
 let current: SeasonClock = NORMAL_CLOCK;
+let war = false;
 
 export function setSeasonClock(map: Pick<SeasonMapView, 'season'>): void {
   current = map.season?.clock ?? NORMAL_CLOCK;
+  war = map.season?.warRules === true;
 }
 
 export const seasonClock = (): SeasonClock => current;
+
+/** The running season has the war rules of 2026-12-29. */
+export const seasonWarRules = (): boolean => war;

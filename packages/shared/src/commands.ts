@@ -415,6 +415,7 @@ export const API_ERRORS = [
   'too_many_armies',
   'attack_template_not_found',
   'army_not_returning',
+  'army_already_sent',
   'army_not_recallable',
   'clash_pending',
   'bad_days',

@@ -9,6 +9,7 @@ import {
   TRAIN_QUEUE_WAITING,
   V6_LEVELS,
   V6_UNITS,
+  WAR_MAX_ORDER,
   maxBatch,
   planUpgrade,
   trainCost,
@@ -23,6 +24,7 @@ import {
   type V6Unit,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
+import { seasonWarRules } from './seasonClock.ts';
 import type { RunningUpgradeV6, UnitLevelsV6 } from '../formation/levelsV6.ts';
 
 export const BARRACKS_MAX = FORMATION_V6.garrisonMax; // 150
@@ -93,9 +95,13 @@ export function fitCounts(counts: SimCounts, room: number): SimCounts {
   return Object.fromEntries(cut.filter((x) => x.n > 0).map((x) => [x.u, x.n]));
 }
 
+/** The most one order may be: the barracks level's batch, or a whole region in a season with the war rules. */
+export const orderCap = (barracksLevel: number): number =>
+  barracksLevel < 1 ? 0 : seasonWarRules() ? WAR_MAX_ORDER : maxBatch(barracksLevel, true);
+
 /** The most one order can add now: the room in the barracks, the batch size, and what the stock pays for. */
 export function maxOrder(load: BarracksLoad, barracksLevel: number, affordable: number): number {
-  return Math.max(0, Math.min(roomTo(load, BARRACKS_MAX), maxBatch(barracksLevel, true), affordable));
+  return Math.max(0, Math.min(roomTo(load, BARRACKS_MAX), orderCap(barracksLevel), affordable));
 }
 
 /** Most fighters of `unit` the given stock pays for (no cap). */
@@ -125,7 +131,7 @@ export function trainBlockerV6(o: {
   if (o.barracksLevel < 1) return 'no_barracks';
   if (o.running && o.waiting >= TRAIN_QUEUE_WAITING) return 'queue_full';
   if (o.load.total + o.count > BARRACKS_MAX) return 'garrison_full';
-  if (o.count > maxBatch(o.barracksLevel, true)) return 'batch_too_big';
+  if (o.count > orderCap(o.barracksLevel)) return 'batch_too_big';
   if (o.short.length) return 'not_enough';
   return null;
 }

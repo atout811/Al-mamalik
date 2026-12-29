@@ -33,6 +33,7 @@ import {
   type UtcMillis,
   seasonHasBattleKit,
   seasonHasBattlePlan,
+  seasonHasWarRules,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { seasonIsCombatV6 } from './clock.ts';
@@ -72,6 +73,7 @@ export const LIVE_SEASON = {
   eras: true,
   battleKit: true,
   battlePlan: true,
+  warRules: true,
 } as const;
 
 /** Writes the plan's regions, roads, sites, slots and bandits; returns the new region ids by plan index. */
@@ -150,6 +152,7 @@ type RegionRow = {
   map_x: number;
   map_y: number;
   owner_kingdom_id: string | null;
+  refill_off?: boolean;
 };
 
 /** Regions a kingdom sees now: its own and their neighbours (GDD §4). */
@@ -287,7 +290,7 @@ export async function readSeasonMap(
         [season.id],
       ),
       db.query<RegionRow>(
-        `select id, name, terrain, richness, map_x, map_y, owner_kingdom_id, stabilizing_until from regions
+        `select id, name, terrain, richness, map_x, map_y, owner_kingdom_id, stabilizing_until, refill_off from regions
          where season_id = $1 order by start_slot nulls last, name`,
         [season.id],
       ),
@@ -505,6 +508,7 @@ export async function readSeasonMap(
             ? r.stabilizing_until.getTime()
             : null,
         burned: burned.get(r.id) ?? null,
+        ...(mine && r.refill_off ? { refillOff: true as const } : {}),
       };
     }
     const seen = memory.get(r.id);
@@ -561,6 +565,7 @@ export async function readSeasonMap(
       ...(eraPlan ? { eraPlan } : {}),
       ...(seasonHasBattleKit(calendar?.config) ? { battleKit: true as const } : {}),
       ...(seasonHasBattlePlan(calendar?.config) ? { battlePlan: true as const } : {}),
+      ...(seasonHasWarRules(calendar?.config) ? { warRules: true as const } : {}),
       ...(dailyClash ? { dailyClash: true } : {}),
     },
     ...(expedition ? { expedition } : {}),

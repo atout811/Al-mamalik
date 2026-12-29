@@ -5,6 +5,7 @@
  * - Foreign, bandit, and unseen regions show fog/politics/scouting/attack details.
  */
 import {
+  WAR_RULES,
   decreeMultiplier,
   type KingdomEconomyView,
   type MapViewRegion,
@@ -18,7 +19,7 @@ import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { flagKey } from '../screens/roomArt.ts';
 import { dangerChip } from './buildUi.ts';
 import type { LandmarkCard } from './landmarkCard.ts';
-import type { AttackOption } from './marchView.ts';
+import { arrivalText, type AttackOption } from './marchView.ts';
 import { buildTabBlocks, regionTabsBar, type RegionBuildUi, type RegionTab } from './regionBuildCard.ts';
 import {
   COLOR_FACTION,
@@ -169,6 +170,16 @@ function attackBlocks(
       { k: 'text', text: 'مفيش جنود في أرضك اللي جنبها — درّب في الثكنة.', tone: 'bad', size: 14 },
       { k: 'button', label: 'روح للثكنة', onTap: f.onTrain },
     );
+  else if (f.option.kind === 'army_sent')
+    out.push(
+      {
+        k: 'text',
+        text: `جيشك في الطريق ليها${f.option.arrivesAt ? `، يوصل ${arrivalText(f.option.arrivesAt, gameNow())}` : ''}. تقدر تبعت غيره بعد ما معركته تخلص.`,
+        tone: 'gold',
+        size: 14,
+      },
+      { k: 'button', label: 'شوف جيوشك', onTap: f.onArmies ?? f.onTrain },
+    );
   else if (f.option.kind === 'mountains')
     out.push({
       k: 'text',
@@ -199,6 +210,8 @@ export type OwnRegionTabsUi = {
   tab: RegionTab;
   onTab: (t: RegionTab) => void;
   buildUi: RegionBuildUi;
+  /** Seasons with the war rules: turn the walk-in of soldiers from inside on or off. */
+  onRefill?: (on: boolean) => void;
 };
 
 export function regionCardModel(
@@ -323,6 +336,27 @@ export function regionCardModel(
               ownTabs.onTab('train');
             },
           });
+        }
+        if (ownTabs.onRefill) {
+          const on = !r.refillOff;
+          const set = ownTabs.onRefill;
+          blocks.push(
+            { k: 'heading', text: 'جنود من جوه المملكة' },
+            {
+              k: 'chips',
+              even: true,
+              items: [
+                { label: 'يكمّلوا لوحدهم', on, onTap: () => !on && set(true) },
+                { label: 'مقفول', on: !on, onTap: () => on && set(false) },
+              ],
+            },
+            {
+              k: 'text',
+              text: `لو جيش جاي عليك أو بعد ما تصد هجوم، بيمشي جنود من أقرب أقاليمك الداخلية لحد ما يبقى هنا ${arDigits(WAR_RULES.refillTo)}. كل إقليم بيسيب عنده ${arDigits(WAR_RULES.refillKeep)}.`,
+              tone: 'muted',
+              size: 14,
+            },
+          );
         }
       }
     }

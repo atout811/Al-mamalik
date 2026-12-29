@@ -30,6 +30,7 @@ const eras = process.argv.includes('--eras');
 const battleKit = process.argv.includes('--kit');
 /** With --kit: targets, newer cues, the side ambush and the scout in words (2026-12-23). */
 const battlePlan = process.argv.includes('--plan');
+const warRules = process.argv.includes('--war');
 /** Bots that look in every hour from 09:00 to 23:00 Cairo, the way the real friends play, instead of 2 or 3 visits. */
 const keen = process.argv.includes('--keen');
 /** All seasons run Tactical Ranks (up to 100v100, sim_version 15). */
@@ -55,6 +56,7 @@ const app = buildApp({
   eras,
   battleKit,
   battlePlan,
+  warRules,
   makeMap: { kingdoms: kingdomsMapMaker, islands: islandsMapMaker }[arg('map', 'round')] ?? seasonMapMaker,
   mapSeed: () => `${seed}-map`,
   newSeed: () => `${seed}-battle-${seedCounter++}`,

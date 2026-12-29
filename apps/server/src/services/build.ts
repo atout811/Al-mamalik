@@ -46,6 +46,7 @@ import {
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
+import { trainFactors } from './warRules.ts';
 import { kingdomClock } from './clock.ts';
 import { decreeForKingdom } from './decree.ts';
 import { enqueueIdle, enqueuePush } from './push.ts';
@@ -642,6 +643,11 @@ export async function readEconomy(db: Queryable, kingdomId: string): Promise<Kin
      order by t.region_id, (t.status = 'in_progress') desc, t.position, t.created_at`,
     [kingdomId],
   );
+  const factors = await trainFactors(
+    db,
+    kingdomId,
+    trainRows.map((t) => t.region_id),
+  );
   const training: TrainingEntryView[] = trainRows.map((t) => ({
     id: t.id,
     regionId: t.region_id,
@@ -654,7 +660,12 @@ export async function readEconomy(db: Queryable, kingdomId: string): Promise<Kin
     durationMs:
       t.started_at && t.completes_at
         ? t.completes_at.getTime() - t.started_at.getTime()
-        : realMs(clock, trainMs(t.unit_type, t.count, t.level ?? 1) * t.decree_multiplier),
+        : realMs(
+            clock,
+            trainMs(t.unit_type, t.count, t.level ?? 1) *
+              (factors.get(t.region_id) ?? 1) *
+              t.decree_multiplier,
+          ),
     costPaid: t.cost_paid,
   }));
   const moveRows = await db.query<{

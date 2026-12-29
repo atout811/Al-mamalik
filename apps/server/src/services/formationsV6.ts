@@ -81,8 +81,11 @@ export async function assertUnitIdsForSeason(
     if (v6 ? !isV6Unit(id) : V6_ONLY.includes(id)) throw new ApiError(409, 'unit_unavailable');
 }
 
-/** Soldiers now in a region's barracks, plus training still queued or running there and own troops walking in. */
-export async function regionLoadV6(q: Queryable, regionId: string): Promise<number> {
+/** `present`: soldiers in the region and own troops walking in. `load`: those plus training queued or running there. */
+export async function regionSoldiersV6(
+  q: Queryable,
+  regionId: string,
+): Promise<{ present: number; load: number }> {
   const garrison = totalV6(rosterOf(await regionTroops(q, regionId)));
   const [t] = await q.query<{ n: number }>(
     `select coalesce(sum(count), 0)::int as n from training_queue
@@ -97,8 +100,13 @@ export async function regionLoadV6(q: Queryable, regionId: string): Promise<numb
      where a.target_region_id = $1 and a.status = 'moving' and a.kingdom_id = r.owner_kingdom_id`,
     [regionId],
   );
-  return garrison + (t?.n ?? 0) + (m?.n ?? 0);
+  const present = garrison + (m?.n ?? 0);
+  return { present, load: present + (t?.n ?? 0) };
 }
+
+/** What counts against the 150 of a region. */
+export const regionLoadV6 = async (q: Queryable, regionId: string): Promise<number> =>
+  (await regionSoldiersV6(q, regionId)).load;
 
 /** Barracks never hold more than 150 (`FORMATION_V6.garrisonMax`): refuses when `adding` more would not fit. */
 export async function assertGarrisonRoomV6(q: Queryable, regionId: string, adding: number): Promise<void> {

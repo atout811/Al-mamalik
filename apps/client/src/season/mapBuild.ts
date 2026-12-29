@@ -1124,6 +1124,9 @@ export class MapBuild {
       if (t.getData('label') !== label) {
         t.setData('label', label);
         setKitText(t, label);
+        // "5 h 48 m" is wider than the pill.
+        t.setScale(1);
+        if (t.width > 42) t.setScale(42 / t.width);
       }
     }
   }

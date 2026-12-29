@@ -73,7 +73,7 @@ export function resultCard(
       ? item.data.won
         ? COLORS.good
         : COLORS.bad
-      : (item.kind === 'warning' && warningActive) || item.kind === 'wages'
+      : (item.kind === 'warning' && warningActive) || item.kind === 'wages' || item.kind === 'siege'
         ? COLORS.bad
         : COLORS.ink;
   const data: ResultCardData = { onWatch, onOk, onRegion, onWarning, onWhy };

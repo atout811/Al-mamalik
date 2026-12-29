@@ -12,6 +12,7 @@ import {
   stockAt,
   stockShortfall,
   trainMs,
+  WAR_MAX_ORDER,
   fixedHoursMs,
   realMs,
   trainRefund,
@@ -22,6 +23,7 @@ import {
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { assertGarrisonRoomV6 } from './formationsV6.ts';
+import { kingdomHasWarRules, regionTrainFactor } from './warRules.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 import { kingdomClock, seasonIsCombatV6 } from './clock.ts';
 import { decreeMultiplier } from '@mamalik/shared';
@@ -128,7 +130,9 @@ async function advanceBarracks(tx: Queryable, kingdomId: string, regionId: strin
         at +
         realMs(
           await kingdomClock(tx, kingdomId),
-          trainMs(next.unit_type, next.count, level, rules.combatV6) * next.decree_multiplier,
+          trainMs(next.unit_type, next.count, level, rules.combatV6) *
+            (await regionTrainFactor(tx, kingdomId, regionId)) *
+            next.decree_multiplier,
         );
       const [k] = await tx.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
         kingdomId,
@@ -196,6 +200,7 @@ export async function orderTrain(
       count: order.count,
       running: (load?.running ?? 0) > 0,
       waiting: load?.waiting ?? 0,
+      ...((await kingdomHasWarRules(tx, kingdomId)) ? { maxCount: WAR_MAX_ORDER } : {}),
     });
     if (!plan.ok) throw new ApiError(REFUSAL_STATUS[plan.error] ?? 409, plan.error);
     // Combat V6: a region holds at most `garrisonMax` soldiers (garrison + queued/running training + troops walking in).

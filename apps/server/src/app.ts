@@ -12,6 +12,7 @@ import {
   PreviewArmyAttackCommand,
   MoveArmyCommand,
   MoveTroopsCommand,
+  RefillCommand,
   SplitArmyCommand,
   MergeArmyCommand,
   RenameArmyCommand,
@@ -58,6 +59,7 @@ import { getReplay, listBattles, newSeed } from './services/battles.ts';
 import { cancelBuild, demolishSlot, orderBuild, readEconomy } from './services/build.ts';
 import { marketTrade, readMarket } from './services/market.ts';
 import { chooseCastlePower } from './services/landmarks.ts';
+import { setRefill } from './services/warRules.ts';
 import { mergeArmies, moveArmy, moveTroops, renameArmy, splitArmy } from './services/freeArmies.ts';
 import {
   previewArmyAttack,
@@ -140,6 +142,8 @@ export interface AppDeps {
   readonly battleKit?: boolean;
   /** With `battleKit`: targets, newer cues, the side ambush, the scout in words. Real rooms: `LIVE_SEASON`. */
   readonly battlePlan?: boolean;
+  /** New seasons get the war rules of 2026-12-29. Real rooms: `LIVE_SEASON`. */
+  readonly warRules?: boolean;
   readonly mapSeed?: () => string;
   /** Secret battle seeds (tests inject a fixed one). */
   readonly newSeed?: () => string;
@@ -321,6 +325,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         deps.eras,
         deps.battleKit,
         deps.battlePlan,
+        deps.warRules,
       ),
     };
   });
@@ -560,6 +565,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     await settleSeason(k, at);
     return run(k, at);
   }
+
+  app.post('/rooms/:roomId/regions/:regionId/refill', (req) =>
+    armyRoute(req, (k, at) =>
+      setRefill(deps.db, k, param(req, 'regionId'), RefillCommand.parse(req.body).on, at),
+    ),
+  );
 
   app.post('/rooms/:roomId/troops/move', async (req) => {
     const body = MoveTroopsCommand.parse(req.body);

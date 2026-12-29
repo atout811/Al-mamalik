@@ -31,6 +31,7 @@ import {
   type RingOption,
 } from './buildRing.ts';
 import { SLOT_SHORT_ROLE } from './buildTray.ts';
+import { seasonWarRules } from './seasonClock.ts';
 import { dangerChip, everySecond, resourceIcon, timerChip } from './buildUi.ts';
 import { countdown, num, siteEntry, slotEntry } from './economyView.ts';
 import { gameNow } from './gameClock.ts';
@@ -1004,7 +1005,14 @@ export function buildTabBlocks(r: MapViewRegion, ui: RegionBuildUi): Block[] {
 
   const blocks: Block[] = [{ k: 'chips', items: infoChips }];
   if (r.economy && !r.economy.supplied) {
-    blocks.push(dangerChip('مقطوع عن العاصمة، بيطلّع نص إنتاجه'));
+    if (seasonWarRules())
+      blocks.push(dangerChip('محاصر: الطريق للعاصمة مقطوع'), {
+        k: 'text',
+        text: 'مفيش جنود بيوصلوا له من باقي المملكة، والتدريب أبطأ مرتين، وبيطلّع نص إنتاجه. رجّع الطريق وهيرجع زي ما كان.',
+        tone: 'muted',
+        size: 14,
+      });
+    else blocks.push(dangerChip('مقطوع عن العاصمة، بيطلّع نص إنتاجه'));
   }
   const calmAt = r.stabilizingUntil;
   if (calmAt && calmAt > ui.now) {

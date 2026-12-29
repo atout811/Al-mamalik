@@ -1860,6 +1860,13 @@ export class SeasonMapScene extends AtlasScene {
       if (r.stabilizingUntil && r.stabilizingUntil > now && r.ownerId === this.view_.myKingdomId) {
         this.addSettleChip(i, r.stabilizingUntil, settleChipText(r.stabilizingUntil - now));
       }
+      // Under siege: no road of mine to the capital (seasons with the war rules).
+      else if (this.view_.season?.warRules && r.economy?.supplied === false) {
+        const { c } = this.chip('⚠ محاصر', null, 170, 12);
+        this.hud.add(c);
+        this.marks.push(c);
+        this.nameplates.push({ region: i, obj: c, dy: -86 });
+      }
     });
     this.lastLayout = '';
     if (this.ui) this.zoomed();

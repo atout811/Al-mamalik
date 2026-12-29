@@ -27,6 +27,7 @@ export function effectLinesV6(i: EffectLineInput): string[] {
   if (e.occupied) out.push(i.role === 'defender' ? 'الإقليم راح منك' : 'الإقليم اتاخد');
   else if (e.core && attackerWon) out.push('قلب المملكة: غنيمة بس، الأرض مكانها');
   else if (!attackerWon) out.push('الإقليم اتدافع عنه، الاحتياط بيكمّل التشكيلة');
+  if (e.wounded) out.push(`رجع ${digits(e.wounded)} من جرحى المدافع`);
   if (e.lootShielded) out.push('الغنيمة محمية: مفيش غنيمة');
   const loot = inboxLootText(e.loot);
   if (loot) out.push(i.role === 'defender' ? `اتسرق: ${loot}` : `غنيمة: ${loot}`);

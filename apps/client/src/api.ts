@@ -266,6 +266,9 @@ const realApi = {
       serverNow: number;
       move?: { armyId: string; path: string[]; departsAt: number; arrivesAt: number };
     }>('POST', `/rooms/${roomId}/troops/move`, body),
+  /** Soldiers walk in from inside on their own, or not. */
+  setRefill: (roomId: string, regionId: string, on: boolean) =>
+    request<{ on: boolean }>('POST', `/rooms/${roomId}/regions/${regionId}/refill`, { on }),
   /** Free armies (v2.1): orders for one standing army. */
   moveArmy: (roomId: string, armyId: string, targetRegionId: string) =>
     request<{ armyId: string; path: string[]; departsAt: number; arrivesAt: number }>(

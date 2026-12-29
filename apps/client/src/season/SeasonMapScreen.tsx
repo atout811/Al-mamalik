@@ -15,6 +15,7 @@ import {
   shieldRemaining,
   timedActive,
   maxBatch,
+  warTrainFactor,
   unitUnlocked,
   type BattleReplayView,
   type DailyDecree,
@@ -1283,7 +1284,9 @@ export function SeasonMapScreen({
     economy && selected && build
       ? {
           economy,
-          durationMultiplier: decreeMultiplier(map.decree, 'train'),
+          durationMultiplier:
+            decreeMultiplier(map.decree, 'train') *
+            (map.season.warRules ? warTrainFactor(region?.economy?.supplied !== false) : 1),
           buildDurationMultiplier: decreeMultiplier(map.decree, 'build'),
           color: mine?.color ?? 0,
           faction: build.faction,
@@ -2930,6 +2933,22 @@ export function SeasonMapScreen({
             setExpandedSlot(null);
             setRegionTab(t);
           },
+          ...(map.season.warRules
+            ? {
+                onRefill: (on: boolean) => {
+                  if (busy) return;
+                  setBusy(true);
+                  api
+                    .setRefill(roomId, selected, on)
+                    .then(() => reload())
+                    .then(() =>
+                      say(on ? 'جنود من جوه هيكمّلوا الإقليم ده' : 'الإقليم ده مش هيجيله جنود لوحده', 'good'),
+                    )
+                    .catch((err: unknown) => say(errorMessage(err), 'bad'))
+                    .finally(() => setBusy(false));
+                },
+              }
+            : {}),
           buildUi: {
             suggestedSlot: (() => {
               const a = computeNextAction(map, now, dismissedAdvice);

@@ -350,6 +350,20 @@ describe('attack action on a foreign card', () => {
     const map = base({ north: { slots: [{ building: 'barracks', level: 1 }] } });
     expect(attackOption(map, 'bandit')).toEqual({ kind: 'no_troops', trainAt: 'north' });
   });
+  it('sends one army at a time to a region, only with the war rules', () => {
+    const sent = (status: MapArmyView['status']) => ({
+      ...base({ home: { garrison: { swordsman: 50 } } }),
+      season: { warRules: true } as SeasonMapView['season'],
+      armies: [army('out', { mine: true, status, targetRegionId: 'bandit', arrivesAt: 9000 })],
+    });
+    expect(attackOption(sent('marching'), 'bandit')).toEqual({ kind: 'army_sent', arrivesAt: 9000 });
+    expect(marchTargets(sent('marching'), 'home')).not.toContain('bandit');
+    // The battle is over and the army walks home: the next may leave.
+    expect(attackOption(sent('returning'), 'bandit')?.kind).toBe('attack');
+    const older = { ...sent('marching'), season: {} as SeasonMapView['season'] };
+    expect(attackOption(older, 'bandit')?.kind).toBe('attack');
+    expect(marchTargets(older, 'home')).toContain('bandit');
+  });
   it('says there is no land of mine next to it', () => {
     expect(attackOption(base(), 'far')).toEqual({ kind: 'no_land' });
   });

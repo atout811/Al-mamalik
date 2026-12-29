@@ -128,8 +128,18 @@ export function marchTargets(map: SeasonMapView, fromId: string, now = gameNow()
       if (byId.get(id)?.ownerId === owner && !reachable.has(id)) out.delete(id);
     }
   }
+  for (const id of out) if (sentArmy(map, id)) out.delete(id);
   return [...out].sort();
 }
+
+/** With the war rules: my army already going to that region (or fighting there); the next waits for its battle. */
+export const sentArmy = (map: SeasonMapView, targetId: string): MapArmyView | undefined =>
+  map.season?.warRules
+    ? map.armies.find(
+        (a) =>
+          a.mine && a.targetRegionId === targetId && (a.status === 'marching' || a.status === 'fighting'),
+      )
+    : undefined;
 
 /** Which goals a target allows (GDD §8, decisions step 9): bandit land is occupied, a capital only raided. */
 export function goalsFor(map: SeasonMapView, targetId: string): { occupy: boolean; raid: boolean } {
@@ -369,6 +379,8 @@ export type AttackOption =
   | { kind: 'no_troops'; trainAt: string }
   | { kind: 'armies_unavailable' }
   | { kind: 'no_land' }
+  /** My army is on its way there: one at a time (seasons with the war rules). */
+  | { kind: 'army_sent'; arrivesAt: number | null }
   /** My land touches it, but mountains close the border. */
   | { kind: 'mountains' }
   /** First era: no attacks between players until then. */
@@ -385,6 +397,8 @@ export function attackOption(map: SeasonMapView, targetId: string, now = gameNow
     return null;
   const peace = target.ownerId ? eraPeaceUntil(map.season?.eraPlan, now) : null;
   if (peace !== null) return { kind: 'era_peace', until: peace };
+  const sent = sentArmy(map, targetId);
+  if (sent) return { kind: 'army_sent', arrivesAt: sent.arrivesAt };
   const mine = map.regions.filter((r) => r.ownerId === map.myKingdomId);
   const reach = mine.filter((r) => marchTargets(map, r.id).includes(targetId));
   if (!reach.length) {

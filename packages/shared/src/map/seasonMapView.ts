@@ -69,6 +69,8 @@ export interface MapViewRegion {
   garrison: Partial<Record<V2Unit, number>> | null;
   /** Own regions only: connected to the capital (cut off = half output) and output per hour. */
   economy: { supplied: boolean; production: StockAmounts } | null;
+  /** Own regions only, with `season.warRules`: soldiers do not walk in from inside on their own. */
+  refillOff?: true;
   /** Own regions only: after an occupation the region makes half until this moment (UTC ms). */
   stabilizingUntil: number | null;
   /** Visible regions only: the latest building burned here within MARCH_RULES.smokeHours (it smokes on the map). */
@@ -111,6 +113,8 @@ export interface SeasonMapView {
     battleKit?: true;
     /** Targets, the newer cues, the side ambush and the scout's report in words. */
     battlePlan?: true;
+    /** Slower training, returning wounded, one army per target, the siege and the refill from inside (2026-12-29). */
+    warRules?: true;
     /** Prototype "kingdoms and passes" map: headlands and bays; `walls` = touching regions split by mountains. */
     kingdomsMap?: { walls: [string, string][]; islands?: MapIslands<string> };
   };

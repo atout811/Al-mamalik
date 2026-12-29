@@ -29,6 +29,14 @@ export interface InboxBattleData {
   readonly lootShielded?: boolean;
   readonly retreated?: number;
   readonly lostInRetreat?: number;
+  /** Defender only: the fallen who came back (seasons with `config.warRules`). */
+  readonly wounded?: number;
+}
+
+/** Losing `regionName` cut these regions off from the capital. */
+export interface InboxSiegeData {
+  readonly regionName: string;
+  readonly cut: readonly string[];
 }
 
 export interface InboxReturnedData {
@@ -84,6 +92,7 @@ export type InboxBeastData =
 
 export type InboxItemView =
   | { id: string; kind: 'beast'; createdAt: UtcMillis; data: InboxBeastData }
+  | { id: string; kind: 'siege'; createdAt: UtcMillis; data: InboxSiegeData }
   | { id: string; kind: 'aid'; createdAt: UtcMillis; data: InboxAidData }
   | { id: string; kind: 'battle'; createdAt: UtcMillis; data: InboxBattleData }
   | { id: string; kind: 'returned'; createdAt: UtcMillis; data: InboxReturnedData }
@@ -165,6 +174,10 @@ const powerEffect: Record<CastlePower, string> = {
   post: `هجومها أسرع ${digits(Math.round((LANDMARKS.postSpeed - 1) * 100))}%، لحد الحساب الجاي`,
 };
 
+/** "الطريق اتقطع، 3 أقاليم محاصرين": the same words on the card and in the notification. */
+export const siegeTitle = (n: number): string =>
+  `الطريق اتقطع، ${n === 1 ? 'إقليم محاصر' : n === 2 ? 'إقليمين محاصرين' : n <= 10 ? `${digits(n)} أقاليم محاصرين` : `${digits(n)} إقليم محاصرين`}`;
+
 export function inboxText(item: InboxItemView): { title: string; detail: string } {
   if (item.kind === 'beast') {
     const d = item.data;
@@ -217,6 +230,14 @@ export function inboxText(item: InboxItemView): { title: string; detail: string 
         left ? `فضل ${digits(left)} من ${digits(d.count)}` : `ماتوا كلهم (${digits(d.count)})`,
         ...(loot ? [`نصيبك: ${loot}`] : []),
       ].join(' · '),
+    };
+  }
+  if (item.kind === 'siege') {
+    const { cut } = item.data;
+    const more = cut.length > 2 ? ` و${digits(cut.length - 2)} كمان` : '';
+    return {
+      title: siegeTitle(cut.length),
+      detail: `${cut.slice(0, 2).join('، ')}${more} · التدريب أبطأ مرتين`,
     };
   }
   if (item.kind === 'agreement') return { title: item.data.message, detail: '' };
@@ -282,6 +303,7 @@ export function inboxText(item: InboxItemView): { title: string; detail: string 
   if (d.lootShielded) bits.push('الغنيمة محمية، مفيش غنيمة');
   if (d.regionChange === 'lost' && d.retreated) bits.push(`${digits(d.retreated)} انسحبوا لأرضك`);
   if (d.lostInRetreat) bits.push(`ضاع ${digits(d.lostInRetreat)} في الانسحاب`);
+  if (d.wounded) bits.push(`رجع ${digits(d.wounded)} من جرحاك`);
   const loot = inboxLootText(d.loot);
   if (loot) bits.push(d.role === 'attacker' ? `غنيمة: ${loot}` : `اتسرق منك: ${loot}`);
   if (d.burned) bits.push(`ولّعوا ${BUILDING_AR[d.burned] ?? d.burned}`);

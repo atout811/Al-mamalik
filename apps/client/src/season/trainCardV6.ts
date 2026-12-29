@@ -14,7 +14,6 @@ import {
   V6_UNIT_NAMES,
   unitsAtSeasonTime,
   type EraSeason,
-  maxBatch,
   realMs,
   type KingdomEconomyView,
   type MapViewRegion,
@@ -31,7 +30,7 @@ import type { Block } from '../ui/panel/blocks.ts';
 import { ROW_BTN_H, costLine, everySecond, rowButton } from './buildUi.ts';
 import { countdown, shortOf, shortText, stockNow } from './economyView.ts';
 import { gameNow } from './gameClock.ts';
-import { seasonClock } from './seasonClock.ts';
+import { seasonClock, seasonWarRules } from './seasonClock.ts';
 import type { TrainUi } from './trainCard.ts';
 import { barracksLevel } from './trainView.ts';
 import {
@@ -43,6 +42,7 @@ import {
   barracksLoad,
   batchV6,
   maxOrder,
+  orderCap,
   roomTo,
   trainBlockerV6,
 } from './trainV6.ts';
@@ -66,7 +66,8 @@ const COLS = 4;
 
 /** "12 ث", "2 د و5 ث", "ساعة": a time that can be only seconds (training is quick). */
 export function timeText(ms: number): string {
-  const s = Math.max(1, Math.round(ms / 1000));
+  // Seconds say nothing about a wait of ten minutes or more.
+  const s = ms >= 600_000 ? Math.round(ms / 60_000) * 60 : Math.max(1, Math.round(ms / 1000));
   if (s < 60) return `${arDigits(s)} ث`;
   const m = Math.floor(s / 60);
   if (m < 60) return s % 60 ? `${arDigits(m)} د و${arDigits(s % 60)} ث` : `${arDigits(m)} د`;
@@ -308,6 +309,9 @@ function queueRows(r: MapViewRegion, ui: TrainUi): Block {
   };
 }
 
+/** Quick amounts when one order may fill the region. */
+const WAR_PRESETS = [10, 25, 50, 100] as const;
+
 /** Training tab of a V6 season. */
 export function trainBlocksV6(r: MapViewRegion, ui: TrainUi, v6: TrainV6Ui): Block[] {
   const available = unitsAtSeasonTime(v6.season, ui.now);
@@ -322,7 +326,7 @@ export function trainBlocksV6(r: MapViewRegion, ui: TrainUi, v6: TrainV6Ui): Blo
   >;
   const unit = v6.unit;
   const can = maxOrder(load, level, affordableV6(unit, have));
-  const batchCap = maxBatch(level, true);
+  const batchCap = orderCap(level);
   const cap = Math.max(1, Math.min(roomTo(load, BARRACKS_MAX), batchCap));
   const count = Math.max(1, Math.min(cap, v6.count));
   const { cost, baseMs } = batchV6(unit, count, level);
@@ -359,6 +363,9 @@ export function trainBlocksV6(r: MapViewRegion, ui: TrainUi, v6: TrainV6Ui): Blo
     .join('، ');
 
   return [
+    ...(seasonWarRules() && r.economy?.supplied === false
+      ? [{ k: 'text', text: 'الإقليم محاصر: التدريب هنا أبطأ مرتين.', tone: 'bad', size: 14 } as const]
+      : []),
     { k: 'bar', fill: Math.min(1, load.total / BARRACKS_MAX), label: barNote },
     {
       k: 'text',
@@ -396,15 +403,17 @@ export function trainBlocksV6(r: MapViewRegion, ui: TrainUi, v6: TrainV6Ui): Blo
     },
     {
       k: 'chips',
-      items: V6_TRAIN_BATCH_PRESETS.filter((n) => n <= batchCap).map((n) => {
-        const clamped = Math.min(n, cap);
-        return {
-          label: `+${arDigits(n)}`,
-          on: count === clamped && clamped === n,
-          disabled: n > cap,
-          onTap: () => v6.onCount(clamped),
-        };
-      }),
+      items: (seasonWarRules() ? WAR_PRESETS : V6_TRAIN_BATCH_PRESETS)
+        .filter((n) => n <= batchCap)
+        .map((n) => {
+          const clamped = Math.min(n, cap);
+          return {
+            label: `+${arDigits(n)}`,
+            on: count === clamped && clamped === n,
+            disabled: n > cap,
+            onTap: () => v6.onCount(clamped),
+          };
+        }),
     },
     {
       k: 'buttons',

@@ -28,6 +28,7 @@ import { levelsState, parseLevelsAnswer, setLevelsState, subscribeLevels } from 
 import { setCombatV6 } from '../rules.ts';
 import { trainBlocks, type TrainUi } from './trainCard.ts';
 import { gridRects, timeText } from './trainCardV6.ts';
+import { setSeasonClock } from './seasonClock.ts';
 import {
   BARRACKS_MAX,
   affordableV6,
@@ -122,6 +123,19 @@ describe('refusal states', () => {
     count: 20,
     short: [],
   };
+  it('lets one order fill the region with the war rules, at any barracks level', () => {
+    const empty = barracksLoad(region({}), eco());
+    const big = { ...base, barracksLevel: 1, load: empty, count: 150 };
+    expect(trainBlockerV6(big)).toBe('batch_too_big');
+    setSeasonClock({ season: { warRules: true } } as unknown as Parameters<typeof setSeasonClock>[0]);
+    try {
+      expect(trainBlockerV6(big)).toBeNull();
+      expect(maxOrder(empty, 1, 999)).toBe(150);
+      expect(maxOrder(empty, 0, 999)).toBe(0);
+    } finally {
+      setSeasonClock({ season: {} } as unknown as Parameters<typeof setSeasonClock>[0]);
+    }
+  });
   it('allows an order that fits', () => expect(trainBlockerV6(base)).toBeNull());
   it('no barracks', () => expect(trainBlockerV6({ ...base, barracksLevel: 0 })).toBe('no_barracks'));
   it('barracks full counts queued and incoming', () =>
@@ -278,6 +292,7 @@ describe('V6 vs older routing and layout', () => {
   it('time text covers seconds, minutes, hours', () => {
     expect(timeText(12_000)).toBe('١٢ ث');
     expect(timeText(125_000)).toBe('٢ د و٥ ث');
+    expect(timeText(1_307_000)).toBe('٢٢ د');
     expect(timeText(3_600_000)).toBe('١ س');
   });
 });

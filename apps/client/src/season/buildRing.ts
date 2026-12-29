@@ -10,14 +10,18 @@ import {
   SLOT_BUILDING_DEFS,
   STOCKPILE,
   STOCK_RESOURCE_NAMES,
+  V6_UNITS,
   barracksDef,
   fixedHoursMs,
   isSlotProducer,
   maxBatch,
+  realMs,
   realRate,
   siteOutputPerHour,
   slotMaxLevel,
   slotOutputPerHour,
+  trainMs,
+  warTrainFactor,
   type SlotProducer,
   type BuildQueueEntryView,
   type KingdomEconomyView,
@@ -26,7 +30,7 @@ import {
   type StockCost,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
-import { seasonClock } from './seasonClock.ts';
+import { seasonClock, seasonWarRules } from './seasonClock.ts';
 import {
   countdown,
   durationText,
@@ -80,9 +84,19 @@ const producerEffect =
   (level: number, rate = realRate(seasonClock(), slotOutputPerHour(b, level))): string =>
     `+${num(rate)} ${STOCK_RESOURCE_NAMES[SITE_BUILDINGS[b].resource]} في الساعة`;
 
+/** About how long 100 soldiers take in a barracks of this level, to the half hour (the middle of the types). */
+const hundredMs = (level: number): number => {
+  const all = V6_UNITS.map((u) => trainMs(u, 100, level, true)).sort((a, b) => a - b);
+  const ms = realMs(seasonClock(), (all[Math.floor(all.length / 2)] ?? 0) * warTrainFactor(true));
+  return Math.max(1, Math.round(ms / 1_800_000)) * 1_800_000;
+};
+
 /** What each slot building does in this loop, in a few words. */
 export const SLOT_EFFECT: Record<SlotBuilding, (level: number, rate?: number) => string> = {
-  barracks: (l) => `بتدرّب جنود: دفعة لحد ${arDigits(maxBatch(l, true))}`,
+  barracks: (l) =>
+    seasonWarRules()
+      ? `بتدرّب جنود: ${arDigits(100)} في حوالي ${durationText(hundredMs(l))}`
+      : `بتدرّب جنود: دفعة لحد ${arDigits(maxBatch(l, true))}`,
   fort: (l) =>
     `المدافعين بيخسروا معنويات أقل ${arDigits(Math.round((BATTLE_SIM_RANKS.fortMoraleResilience[l] ?? 0) * 100))}${PCT}`,
   watchtower: (l) =>
@@ -111,6 +125,7 @@ const NEXT_EFFECT: Record<Exclude<SlotBuilding, SlotProducer>, (level: number) =
   barracks: (l) => {
     const factor = (level: number) => barracksDef(level, true)?.speedFactor ?? 1;
     const cut = Math.round((1 - factor(l) / factor(l - 1)) * 100);
+    if (seasonWarRules()) return `وقت التدريب أقل ${arDigits(cut)}${PCT}`;
     return `دفعة لحد ${arDigits(maxBatch(l, true))}، ووقت التدريب أقل ${arDigits(cut)}${PCT}`;
   },
   fort: (l) => SLOT_EFFECT.fort(l),

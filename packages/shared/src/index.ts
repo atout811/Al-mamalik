@@ -59,6 +59,8 @@ export * from './campaigns.ts';
 export * from './config/eras.ts';
 export * from './season/eras.ts';
 export * from './season/battleKit.ts';
+export * from './config/warRules.ts';
+export * from './season/warRules.ts';
 export * from './config/loadoutV12.ts';
 export * from './config/ruins.ts';
 export * from './season/ruins.ts';
