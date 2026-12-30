@@ -5,7 +5,8 @@
 
 ## 0. قبل ما تبدأ
 
-- ارفع الفرع على GitHub (الريبو لازم يكون عليه `Dockerfile` في الجذر).
+- الاستضافة بتبني من فرع `codex/deploy-playtest` بس. الشغل كله على `main`، والنشر بيتعمل بالأمر ده بعد موافقة هشام:
+  `git push origin main:codex/deploy-playtest`. ما تعملش checkout لفرع النشر ولا commit عليه.
 - جهّز القيم من لوحة Supabase بتاعة مشروع الـ playtest (`sssmxfuakzooxovzkaju`، مش مشروع التطوير `veqnaetalbqvvdzthuew`):
   - `SUPABASE_URL` و `VITE_SUPABASE_URL`: Project Settings → API → Project URL.
   - `VITE_SUPABASE_ANON_KEY`: نفس الصفحة، المفتاح الـ anon/publishable (عادي يظهر في المتصفح).

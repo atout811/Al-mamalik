@@ -1,6 +1,6 @@
 ---
 name: playtester
-description: Plays Al-Mamalik through the real playtest client and bot CLI to collect evidence: screenshots, bot seasons, battle videos, reproducible scenarios, and regressions after a change. Use after a change lands or to gather evidence for the other reviewers. Read-only on the repo.
+description: Plays Al-Mamalik through the real playtest client and bot seasons to collect evidence: screenshots, bot seasons, battle videos, reproducible scenarios, and regressions after a change. Use after a change lands or to gather evidence for the other reviewers. Read-only on the repo.
 disallowedTools: Edit, Write, NotebookEdit
 model: haiku
 effort: low
@@ -19,7 +19,7 @@ review), and the part of `docs/GDD.md` the task is about.
 - `pnpm playtest:start --players N --speed 360 --reset` with the `playtest-client` launch entry, then
   `http://127.0.0.1:5180/?playtest=botK` in the built-in browser. Use `resize_window` for 360/390/430 px.
 - `pnpm playtest:round --scripted N --days 21` for whole bot seasons with media and `summary.json`.
-- `pnpm -s bot <name> <command>` to play a seat by command; `pnpm -s playtest:admin snapshot` for state;
+- `pnpm playtest:season` for headless bot seasons; `pnpm -s playtest:admin snapshot` for state;
   `/dev/clock` to pause or advance time.
 - Ports 3100 and 5180 must be free. If a run is already going (someone else's), use a second run with
   `PLAYTEST_DIR=.playtest-review` and other ports, never kill or reset theirs.

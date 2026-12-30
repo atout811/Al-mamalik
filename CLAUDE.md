@@ -10,18 +10,18 @@ has to be online at the same time as anyone else.
 
 ## Read these first (the only design sources)
 
-| File                      | What it holds                                                                                             |
-| ------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `docs/GDD.md`             | **Game rules, v2** (Egyptian Arabic). Read it before touching any rule.                                   |
-| `docs/visual-language.md` | **Binding look**: style, palette, typography, component list, motion. Read it before touching any screen. |
-| `docs/progress.md`        | Where we are, what's next, environment, working agreement. Read it at the start of every session.         |
-| `docs/al-mamalik-version-2.md` | **الممالك Version 2** ideas, owners, decision status and delivery status for the next season. |
-| `docs/decisions.md`       | Small decisions made while building, newest last.                                                         |
-| `docs/playtest.md`        | How to run the local playtest harness.                                                                    |
-| `docs/m4-assets.md`       | Where each art and sound asset came from, and its licence.                                                |
-| `docs/characters/`        | The 7 battle characters: names, roles, counters, skills, terrain modifiers, and the character art style.  |
+| File                           | What it holds                                                                                             |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| `docs/GDD.md`                  | **Game rules, v2** (Egyptian Arabic). Read it before touching any rule.                                   |
+| `docs/visual-language.md`      | **Binding look**: style, palette, typography, component list, motion. Read it before touching any screen. |
+| `docs/progress.md`             | Where we are, what's next, environment, working agreement. Read it at the start of every session.         |
+| `docs/al-mamalik-version-2.md` | **الممالك Version 2** ideas, owners, decision status and delivery status for the next season.             |
+| `docs/decisions.md`            | Small decisions made while building, newest last.                                                         |
+| `docs/playtest.md`             | How to run the local playtest harness.                                                                    |
+| `docs/m4-assets.md`            | Where each art and sound asset came from, and its licence.                                                |
+| `docs/characters/`             | The 7 battle characters: names, roles, counters, skills, terrain modifiers, and the character art style.  |
 
-Everything in `docs/archive/` is **history**, written before the v2 reset (2026-12-01). Don't follow it, don't
+Everything in `docs/archive/` is **history**: the v1 design, and finished work moved out of `docs/progress.md`. Don't follow it, don't
 cite it as current, and don't resume old step lists (M1–M6, G0–G8, J1, review batches).
 
 ## Design rules we check every decision against
@@ -61,7 +61,7 @@ tactical options, never more resources. There is no capital city-builder: all bu
    The worker processes due events in `fires_at` order, idempotently (safe to retry). A battle resolves when the army
    arrives; one that would land in the night truce (02:00–09:00 Africa/Cairo) is fought at 09:00. There is no daily
    clash hour (owner decision, 2026-12-18). Production and building run all the time.
-4. **Seeded battle simulator (Tactical Ranks `sim_version: 13`).** `simulateCombatRanks` (`sim_version: 13`, up to
+4. **Seeded battle simulator (Tactical Ranks `sim_version: 15`).** `simulateCombatRanks` (`sim_version: 15`, up to
    100v100 soldiers in 1–8 squads on a 400×540 vertical field with 4 hybrid spatial terrains, owner decision
    2026-12-21) is the active combat system for all new battles, previews, bandits, and ruins — Hex
    (`sim_version: 11/12`) stays read-only for historical replays, and legacy V1–V5 / V6x (`sim_version: 10`) have
@@ -72,7 +72,7 @@ tactical options, never more resources. There is no capital city-builder: all bu
      names (e.g. `v6Units.ts`, `formationV6.ts`, `upgradeCardV6.ts`, `combatV6`). These ARE the active combat &
      season system (including kingdom-wide unit upgrades `1 → 4`, protected core, and objective scoring) —
      never treat them as deleted legacy code, and never use `V1`–`V6` labels in docs or player-facing text. Renaming
-     internal `*V6*` code identifiers is deferred until after `codex/season-readiness` commits.
+     internal `*V6*` code identifiers is deferred.
 5. **The map is a graph.** `regions` + `region_adjacency`. Supply lines = graph search from the capital.
    Fog of war = per-player last-seen snapshot of each region.
 6. **All time is UTC in the database.** Convert to Africa/Cairo only for the truce hours and display.
@@ -100,13 +100,19 @@ Change the schema through SQL migrations in `supabase/migrations/`, step by step
   confirmed decisions in `docs/decisions.md` and approved rules and visuals in their existing guides.
 - Before pausing or handing off to another assistant, update that handoff in `docs/progress.md`: objective,
   actual implementation vs experiments, relevant paths and commands, test results, open blockers/decisions,
-  exact next step, and branch/commit state. Keep it concise and current; historical evidence stays below.
+  exact next step, and branch/commit state. Keep it concise and current; move finished, released entries unchanged to
+  `docs/archive/progress-YYYY-MM.md`.
   Record only user-approved design decisions in `docs/decisions.md` and the applicable GDD/visual-language
   section; never promote a candidate to an approved rule by documenting it. No separate handoff files.
+- **Branches (owner decision, 2026-12-30):** `main` is the main branch. Start every branch and worktree from `origin/main`
+  and merge finished work into `main`. `codex/deploy-playtest` is only what the hosting builds: never check it out or
+  commit on it. To release, on the owner's word, run `git push origin main:codex/deploy-playtest` (fast-forward only,
+  never forced). Keep the main folder on `main` with no uncommitted work, and do features in a worktree. Remove the
+  worktree and its branch once they are merged.
 - Small steps: one feature per branch/PR, each ending with passing tests and a short demo note in the PR, not a
   new file in `docs/`.
 - **Patch notes for important changes only (owner decision, 2026-12-24, narrows 2026-12-15):** a change that matters to
-  players and affects the game must add its patch note in the same branch, before it is merged to the deploy branch.
+  players and affects the game must add its patch note in the same branch, before it is merged to `main`.
   Small fixes (such as a scroll that counted as a tap) get no entry. Add an
   entry at the top of `PATCH_NOTES` in `apps/client/src/updates/patchNotes.ts` with a new unique `id` and the Cairo
   date. Never reuse or edit the `id` of a released entry: players would not see the new note. Say exactly what

@@ -1736,3 +1736,14 @@ Hesham asked for a bigger map with more room to expand, saw 73 and 95 regions co
 - **Neighbours:** a road joins the new lands of two neighbours. Mountains stay only between their reserved lands.
 - **Known cost, from bots:** less fighting in the middle, and free land still ends on day 4 or 5.
 - Not merged. Guards that grow stronger towards the middle are liked as a direction ("حلو ده") and being simulated; no numbers approved.
+
+## 2026-12-30 · One main branch and a smaller repo (owner decision)
+
+Hesham asked to delete files with no use, make `main` the main branch, fix the deploy branch that could not be checked out, and
+clean the Markdown files.
+
+- `main` is the main branch. Chosen by the main session: `codex/deploy-playtest` stays as the branch the hosting builds, moved only by
+  a push from `main` on his word, so the cleanup changed nothing on the live game.
+- Chosen by the main session: from `docs/archive/` only the v1 GDD, decisions, progress and `design-v2` were kept; `docs/progress.md`
+  holds the current state and its old text moved unchanged to `docs/archive/progress-2026-12.md`. Deleted files are in the tag
+  `pre-cleanup-2026-12-30`.
