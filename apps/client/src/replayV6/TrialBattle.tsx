@@ -39,7 +39,7 @@ import type { DraftV6 } from '../formation/draftV6.ts';
 import { FormationSceneRanks } from '../formation/FormationSceneRanks.ts';
 import { destroyGame, renderOnDemand } from '../ui/gameLife.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
-import { PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
+import { PAINTED_ART_CONFIG } from '../ui/gameArt.ts';
 import {
   BUFF_ICON,
   PREP_ICON,
@@ -503,7 +503,7 @@ function TrialBoard(props: {
         parent: el,
         scene,
         banner: false,
-        ...PIXEL_ART_CONFIG,
+        ...PAINTED_ART_CONFIG,
         audio: { noAudio: true },
         input: { keyboard: false, mouse: true, touch: true, gamepad: false },
         scale: {

@@ -1,8 +1,7 @@
-"""Painted map worker (replaces the pack's Pawn idle / run / hammer sheets in every faction colour).
+"""Painted map worker: idle, run and hammer sheets in every faction colour.
 
 Run from the repo root with ComfyUI's embedded Python after the `edits.json` jobs:  python tools/art/build_units.py
-The blue tunic is hue-shifted into each faction colour; frame size (192), frame counts and feet line match the
-pack sheets, so `unitTexture(f, 'pawn', ...)` keeps working unchanged.
+The blue tunic is hue-shifted into each faction colour. The current blue idle sheet gives the size and feet line.
 """
 from __future__ import annotations
 
@@ -17,10 +16,9 @@ sys.path.insert(0, os.path.dirname(__file__))
 from paint import bob, cut, fit, opaque_box, opaque_mass, shadow, strip  # noqa: E402
 
 RAW = "art-src/premium/raw"
-TS = "apps/client/public/assets/ts/Units"
 OUT = "apps/client/public/assets/painted/Units"
 PICK = {"idle": "worker-12", "walk": "workerwalk-11", "raise": "workerhammer-11", "strike": "workerstrike-11"}
-# Target tunic colour per faction (the player colours of FACTION_HEX in ui/tsAssets.ts).
+# Target tunic colour per faction (the player colours of FACTION_HEX in ui/gameArt.ts).
 FACTIONS = {"Blue": 0x3f8fb0, "Red": 0xc9554a, "Yellow": 0xc9b23a, "Purple": 0x9b6bb0, "Black": 0x56677c}
 
 
@@ -46,7 +44,7 @@ def recolor(img: Image.Image, target: int) -> Image.Image:
 
 
 def main() -> None:
-    ref = f"{TS}/Blue Units/Pawn/Pawn_Idle.png"
+    ref = f"{OUT}/Blue Units/Pawn/Pawn_Idle.png"
     box = opaque_box(ref, 192)
     mass = opaque_mass(ref, 192) * 0.95
     poses = {k: cut(f"{RAW}/{v}.png") for k, v in PICK.items()}

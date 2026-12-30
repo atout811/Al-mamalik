@@ -5,7 +5,7 @@ import { loadSeasonBuildings } from '../../season/seasonBuildings.ts';
  */
 import Phaser from 'phaser';
 import { arDigits } from '../../digits.ts';
-import { ICON, iconKey, loadTsAssets, RESOURCE_ICONS } from '../tsAssets.ts';
+import { ICON, iconKey, loadGameArt, RESOURCE_ICONS } from '../gameArt.ts';
 import { loadLandmarkArt } from '../../season/landmarkArt.ts';
 import { loadBuffIcons } from '../buffIcons.ts';
 import { SITE_TEXTURES } from '../../season/siteArt.ts';
@@ -199,7 +199,7 @@ export class PanelScene extends Phaser.Scene {
 
   preload(): void {
     // The common art up front (UI, resource icons, site art), so a pooled panel rarely loads on open.
-    loadTsAssets(this, {
+    loadGameArt(this, {
       groups: ['ui', 'terrain'],
       terrainKeys: [
         RESOURCE_ICONS.stone,
@@ -216,15 +216,7 @@ export class PanelScene extends Phaser.Scene {
   private queueArt(model: PanelModel): void {
     if (model.landmarkArt) loadLandmarkArt(this);
     if (model.buffArt) loadBuffIcons(this);
-    if (model.regionDefenceArt) {
-      loadTsAssets(this, { groups: ['terrain'], tilesets: [1] });
-      loadTsAssets(this, { groups: ['buildings'], factions: ['blue'] });
-    }
-    if (model.unitArt) loadTsAssets(this, { groups: ['units'], factions: [model.unitArt], anims: ['idle'] });
-    if (model.buildingArt) {
-      loadSeasonBuildings(this);
-      loadTsAssets(this, { groups: ['buildings'], factions: [model.buildingArt] });
-    }
+    if (model.buildingArt) loadSeasonBuildings(this);
   }
 
   /**
@@ -818,7 +810,7 @@ export class PanelScene extends Phaser.Scene {
         top + headH / 2 + 2,
         iconKey(ICON.close),
         () => this.model.onClose?.(),
-        { color: 'blue', shape: 'round' },
+        { color: 'blue' },
       );
       close.setScale(0.76);
       this.fixed.add(close);
@@ -1627,10 +1619,9 @@ function canPatchModel(prev: PanelModel, next: PanelModel, mode: PanelMode): boo
   if (!!prev.onClose !== !!next.onClose) return false;
   if (mode !== 'float' && mode !== 'page' && prev.title !== next.title) return false;
   if (prev.maxHeight !== next.maxHeight) return false;
-  if (!!prev.regionDefenceArt !== !!next.regionDefenceArt) return false;
   if (!!prev.siteArt !== !!next.siteArt) return false;
   if (!!prev.landmarkArt !== !!next.landmarkArt) return false;
-  if (prev.buildingArt !== next.buildingArt || prev.unitArt !== next.unitArt) return false;
+  if (prev.buildingArt !== next.buildingArt) return false;
   if ((prev.topBar?.length ?? 0) !== (next.topBar?.length ?? 0)) return false;
   if ((prev.bottomBar?.length ?? 0) !== (next.bottomBar?.length ?? 0)) return false;
   if (prev.blocks.length !== next.blocks.length) return false;

@@ -11,7 +11,7 @@ import type { DraftV6 } from '../formation/draftV6.ts';
 import { ReplayPlayerV6 } from '../replayV6/ReplayPlayerV6.tsx';
 import { destroyGame, renderOnDemand } from '../ui/gameLife.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
-import { PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
+import { PAINTED_ART_CONFIG } from '../ui/gameArt.ts';
 import { sanadStrip } from './guidePanels.ts';
 import {
   fightLesson,
@@ -130,7 +130,7 @@ function LessonBoard({ onStart, onClose }: { onStart: (d: DraftV6) => void; onCl
         parent: el,
         scene: s,
         banner: false,
-        ...PIXEL_ART_CONFIG,
+        ...PAINTED_ART_CONFIG,
         audio: { noAudio: true },
         input: { keyboard: false, mouse: true, touch: true, gamepad: false },
         scale: {

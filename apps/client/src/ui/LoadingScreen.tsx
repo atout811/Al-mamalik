@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import Phaser from 'phaser';
 import { destroyGame, drawOnTimers, markDirty, renderOnDemand } from './gameLife.ts';
 import { COLORS, UI_GAME_CONFIG, kitPanel, kitText, prepareKit, setKitText, viewSize } from './kit/index.ts';
-import { ARABIAN_UI, TS_BASE } from './tsAssets.ts';
+import { UI_ART, ART_BASE } from './gameArt.ts';
 
 const BACKGROUND = '#1c120b';
 const SPLASH = 'crown-splash';
@@ -27,8 +27,8 @@ class LoadingScene extends Phaser.Scene {
 
   preload(): void {
     this.load.image(SPLASH, '/crown-splash.webp');
-    this.load.setPath(TS_BASE);
-    this.load.image('ts:ui:paper2', encodeURI(`${ARABIAN_UI}/SpecialPaper.png`));
+    this.load.setPath(ART_BASE);
+    this.load.image('ts:ui:paper2', encodeURI(`${UI_ART}/SpecialPaper.png`));
   }
 
   create(): void {

@@ -1,13 +1,10 @@
 /**
- * Procedural Tiny-Swords-style Arabic diorama props for the world map ($0, zero external assets):
+ * Procedural Arabic diorama props for the world map ($0, zero external assets):
  * - Date palms (`mm:arab:palm:1`, `mm:arab:palm:2` — 64×80)
  * - Sandstone dome / oasis pavilion (`mm:arab:dome` — 64×64)
  * - Fortified Arabian gatehouse (`mm:arab:gate` — 64×64)
- * - Mamluk swallow-tail banners (`mm:arab:banner:<0..19>` — 48×64) with kingdom emblem
  */
 import type Phaser from 'phaser';
-import { drawEmblemSymbol, emblemForColor, isDarkEmblem } from './emblemArt.ts';
-import { PLAYER_COLORS, playerColor } from './kit/theme.ts';
 
 export const PALM_KEYS = ['mm:arab:palm:1', 'mm:arab:palm:2'] as const;
 export const DOME_KEY = 'mm:arab:dome';
@@ -25,11 +22,6 @@ const FROND_MID = 0x4f9a3c;
 const FROND_LIGHT = 0x8fb54a;
 const TURQUOISE = 0x3d8aa6;
 const TURQUOISE_HI = 0x5cb4d1;
-
-export function arabBannerKey(color: number): string {
-  const idx = ((Math.trunc(color) % PLAYER_COLORS.length) + PLAYER_COLORS.length) % PLAYER_COLORS.length;
-  return `mm:arab:banner:${idx}`;
-}
 
 function fillPoly(
   g: Phaser.GameObjects.Graphics,
@@ -232,44 +224,11 @@ function drawArabianGate(g: Phaser.GameObjects.Graphics): void {
   }
 }
 
-function drawMamlukBanner(g: Phaser.GameObjects.Graphics, color: number): void {
-  const idx = ((Math.trunc(color) % PLAYER_COLORS.length) + PLAYER_COLORS.length) % PLAYER_COLORS.length;
-  const silk = playerColor(idx);
-  const symbol = emblemForColor(idx) ?? 'disc';
-
-  // Timber lance pole
-  g.fillStyle(INK, 1).fillRoundedRect(7, 8, 5, 52, 2.5);
-  g.fillStyle(WOOD, 1).fillRoundedRect(8.2, 9, 2.6, 50, 1.3);
-
-  // Brass crescent finial at tip
-  g.fillStyle(GOLD, 1).lineStyle(1.6, INK, 1).fillCircle(9.5, 7, 3.6).strokeCircle(9.5, 7, 3.6);
-
-  // Swallow-tail silk banner
-  fillPoly(
-    g,
-    [
-      [12, 13],
-      [43, 14],
-      [37, 23],
-      [43, 32],
-      [12, 33],
-    ],
-    silk,
-    { width: 2.2, color: INK },
-  );
-  // Subtle lower fold shadow
-  g.fillStyle(INK, 0.16).fillRect(13, 27, 26, 4);
-
-  // Secondary identity symbol in parchment cream
-  const dark = isDarkEmblem(idx);
-  drawEmblemSymbol(g, 25, 23, symbol, 5.4, dark ? INK : SANDSTONE, dark ? SANDSTONE : INK);
-}
-
 /**
- * Generates and caches procedural Arabic diorama textures (`mm:arab:palm:1..2`, `mm:arab:dome`,
- * `mm:arab:gate`, and `mm:arab:banner:<0..19>`) on `scene.textures`. Idempotent.
+ * Generates and caches procedural Arabic diorama textures (`mm:arab:palm:1..2`, `mm:arab:dome`
+ * and `mm:arab:gate`) on `scene.textures`. Idempotent.
  */
-export function ensureArabicDioramaArt(scene: Phaser.Scene, colors: readonly number[] = []): void {
+export function ensureArabicDioramaArt(scene: Phaser.Scene): void {
   const make = (key: string, w: number, h: number, draw: (g: Phaser.GameObjects.Graphics) => void) => {
     if (scene.textures.exists(key)) return;
     const g = scene.make.graphics({}, false);
@@ -282,10 +241,4 @@ export function ensureArabicDioramaArt(scene: Phaser.Scene, colors: readonly num
   make(PALM_KEYS[1], 64, 80, (g) => drawDatePalm(g, 2));
   make(DOME_KEY, 64, 64, drawSandstoneDome);
   make(GATE_KEY, 64, 64, drawArabianGate);
-
-  for (const c of colors) {
-    if (!Number.isFinite(c) || c < 0) continue;
-    const key = arabBannerKey(c);
-    make(key, 48, 64, (g) => drawMamlukBanner(g, c));
-  }
 }

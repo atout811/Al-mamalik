@@ -259,11 +259,11 @@ vi.mock('phaser', () => {
   };
 });
 
-vi.mock('../tsAssets.ts', () => ({
+vi.mock('../gameArt.ts', () => ({
   ICON: { close: 1 },
   iconKey: (n: number) => `icon:${n}`,
-  loadTsAssets: vi.fn(),
-  PIXEL_ART_CONFIG: {},
+  loadGameArt: vi.fn(),
+  PAINTED_ART_CONFIG: {},
   RESOURCE_ICONS: { stone: 'stone', iron: 'iron', horses: 'horses' },
 }));
 

@@ -33,7 +33,7 @@ import {
 } from './siteArt.ts';
 import { garrisonBlocks, trainBlocks, type TrainUi } from './trainCard.ts';
 import { countTotal } from './trainView.ts';
-import type { Faction } from '../ui/tsAssets.ts';
+import type { Faction } from '../ui/gameArt.ts';
 
 /** What the card needs of the build state: the stockpile, art colour and busy flag. */
 export type BuildUi = {
@@ -43,7 +43,7 @@ export type BuildUi = {
   busy: boolean;
 };
 
-/** Ribbon row nearest each of the 20 player colours (the pack has blue, red, yellow, purple; black is neutral). */
+/** Ribbon row nearest each of the 20 player colours (the ribbon sheet has blue, red, yellow, purple; black is neutral). */
 const RIBBON_FOR_COLOR: readonly BannerColor[] = [
   'blue',
   'red',

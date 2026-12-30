@@ -1,15 +1,13 @@
 /**
  * How sites, terrain and richness look and read (docs/visual-language.md "Map marker: site").
- * Pack sprites where the free Tiny Swords pack has them. The pack has no farm field or iron mine, so those are
- * composed here from pack pieces: the golden ground tile with furrows and wheat for the field, the big rock
- * with a timbered entrance and the pack pickaxe for the mine.
+ * The farm field and the iron mine are drawn here in code; the others use the painted map art.
  */
 import type Phaser from 'phaser';
 import type { MapSiteKind, MapTerrain, Richness } from '@mamalik/shared';
 import { WORLD } from '../ui/kit/index.ts';
-import type { Faction } from '../ui/tsAssets.ts';
+import type { Faction } from '../ui/gameArt.ts';
 
-/** Nearest pack faction for each of the 20 player colours (castles, houses). The palette-swap shader is still to come. */
+/** Nearest ready-made colour for each of the 20 player colours (castles, houses). */
 export const COLOR_FACTION: readonly Faction[] = [
   'blue',
   'red',
@@ -53,7 +51,7 @@ export const RICHNESS_NAME: Record<Richness, string> = { poor: 'فقيرة', nor
 
 export { SITE_ICON } from './siteIcons.ts';
 
-/** Pack textures the site icons need (load them with `terrainKeys`; the farm also needs tileset 4). */
+/** Textures the site icons need (load them with `terrainKeys`). */
 export const SITE_TEXTURES = [
   'ts:tree:3',
   'ts:rock:2',
@@ -100,7 +98,7 @@ export function ensureSiteTextures(scene: Phaser.Scene): void {
   };
   // Farm field: wooden split-rail fenced golden wheat plot with sunlit sheaves & tiny grain stack.
   compose('v2:farm', (c) => {
-    // Ground shadow + organic tilled soil base with stepped Tiny Swords ink outline
+    // Ground shadow + organic tilled soil base with an ink outline
     c.fillStyle = 'rgba(42, 30, 18, 0.35)';
     c.beginPath();
     c.ellipse(32, 54, 27, 8, 0, 0, Math.PI * 2);

@@ -1,13 +1,13 @@
 /**
  * Small life on the season map (docs/visual-language.md "Motion principles": motion has a source):
- * - looping pack sheets (trees sway, sheep graze, gold glints, fire burns) that only play while on screen;
+ * - looping sheets (trees sway, sheep graze, gold glints, fire burns) that only play while on screen;
  * - a few sheep and pawns wandering inside your own land, only updated while on screen;
  * - smoke from castle chimneys and from burned sites.
  * Everything stops on its first frame under reduced motion. Per-frame work is plain maths over a handful of
  * objects; the on-screen check for the loops runs twice a second.
  */
 import type Phaser from 'phaser';
-import { T_SHADOW } from '../ui/tsAssets.ts';
+import { T_SHADOW } from '../ui/gameArt.ts';
 
 type Loop = { s: Phaser.GameObjects.Sprite; x: number; y: number };
 type Sway = { s: Phaser.GameObjects.Sprite; x: number; y: number; phase: number; amp: number };

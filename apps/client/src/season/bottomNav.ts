@@ -6,7 +6,7 @@
 import type Phaser from 'phaser';
 import { arDigits } from '../digits.ts';
 import { COLORS, kitText, paintGlyph, Patch, setKitText, type GlyphName } from '../ui/kit/index.ts';
-import { NAV_ICONS } from '../ui/tsAssets.ts';
+import { NAV_ICONS } from '../ui/gameArt.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 
 export type BottomNavTab = 'map' | 'armies' | 'diwan' | 'news' | 'more';

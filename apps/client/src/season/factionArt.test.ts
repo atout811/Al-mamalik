@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PLAYER_COLORS } from '../ui/kit/theme.ts';
 import { baseFaction, factionsFor, hslToRgb, isTeamBlue, rgbToHsl, swapPixels } from './factionArt.ts';
 
-describe('faction art (player colours on the pack sheets)', () => {
+describe('faction art (player colours on the blue sheets)', () => {
   it('swaps the blue sheet for every player and keeps black for bandits', () => {
     PLAYER_COLORS.forEach((_, c) => expect(baseFaction(c)).toBe('blue'));
     expect(baseFaction(null)).toBe('black');
@@ -23,7 +23,7 @@ describe('faction art (player colours on the pack sheets)', () => {
       0x3d,
       0x8a,
       0xa6,
-      255, // pack blue → becomes the player's colour
+      255, // sheet blue → becomes the player's colour
       0x8a,
       0x5a,
       0x3a,

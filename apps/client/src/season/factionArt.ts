@@ -1,12 +1,12 @@
 /**
- * The 20 player colours on pack sprites (docs/visual-language.md "Player colours"). All of them are a
- * palette swap of the pack's blue sheet, so a building or tunic has the same colour as its flag: every blue pixel (roofs, banners, tunics) gets the player's hue, saturation and lightness, the rest
+ * The 20 player colours on sprites (docs/visual-language.md "Player colours"). All of them are a
+ * palette swap of the blue sheet, so a building or tunic has the same colour as its flag: every blue pixel (roofs, banners, tunics) gets the player's hue, saturation and lightness, the rest
  * (stone, wood, skin, outlines) stays. Baked once per texture via GPU shader (`FilterPaletteSwap`) when WebGL
  * is available, falling back cleanly to a CPU canvas pass (`swapPixels`) on Canvas or headless environments.
  */
 import type Phaser from 'phaser';
 import { PLAYER_COLORS, playerColor, WORLD } from '../ui/kit/theme.ts';
-import type { Faction } from '../ui/tsAssets.ts';
+import type { Faction } from '../ui/gameArt.ts';
 
 export type GpuPaletteBaker = (
   scene: Phaser.Scene,
@@ -23,7 +23,7 @@ export function registerGpuPaletteBaker(baker: GpuPaletteBaker): void {
 }
 
 /**
- * The pack sheet a colour is drawn from: `'black'` for neutral (`null`/`undefined`/`< 0`), `'blue'` (to be
+ * The sheet a colour is drawn from: `'black'` for neutral (`null`/`undefined`/`< 0`), `'blue'` (to be
  * swapped) for every player.
  */
 export function baseFaction(color: number | null | undefined): Faction {
@@ -70,15 +70,15 @@ export function hslToRgb(h: number, s: number, l: number): [number, number, numb
   return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
 }
 
-/** The pack's mid blue, the reference the swap maps onto the player's colour. */
+/** The sheets' mid blue, the reference the swap maps onto the player's colour. */
 const BASE = rgbToHsl(0x3d, 0x8a, 0xa6);
 
-/** True for the team-colour pixels of a blue pack sheet. */
+/** True for the team-colour pixels of a blue sheet. */
 export function isTeamBlue(h: number, s: number): boolean {
   return h >= 182 && h <= 248 && s >= 0.2;
 }
 
-/** Recolour one RGBA pixel buffer in place from pack blue to `target` (0xRRGGBB). */
+/** Recolour one RGBA pixel buffer in place from sheet blue to `target` (0xRRGGBB). */
 export function swapPixels(data: Uint8ClampedArray, target: number): void {
   const [th, ts, tl] = rgbToHsl((target >> 16) & 255, (target >> 8) & 255, target & 255);
   for (let i = 0; i < data.length; i += 4) {

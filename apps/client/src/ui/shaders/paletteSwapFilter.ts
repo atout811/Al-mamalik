@@ -1,6 +1,6 @@
 /**
  * Phaser 4 WebGL RenderNode & Filter Controller for 12-kingdom palette swapping.
- * Recolours Tiny Swords team-blue pixels (hue 182°–248°, sat >= 0.2) to any target hex colour while
+ * Recolours team-blue pixels (hue 182°–248°, sat >= 0.2) to any target hex colour while
  * preserving wood, stone, skin, gold and dark ink outlines, matching CPU `swapPixels()` (`factionArt.ts`).
  */
 import Phaser from 'phaser';

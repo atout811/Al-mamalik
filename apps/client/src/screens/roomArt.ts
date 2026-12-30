@@ -55,7 +55,7 @@ function drawFlag(g: Phaser.GameObjects.Graphics, ox: number, color: number, wav
   g.fillStyle(0xfbe3a0, 1).fillCircle(ox + 13.8, 4.6, 1.8);
 }
 
-/** Texture key of a 64×64 still flag (drawn at 2×, shown at 0.5 like the pack icons). */
+/** Texture key of a 64×64 still flag (drawn at 2×, shown at 0.5 like the kit icons). */
 export function flagKey(scene: Phaser.Scene, color: number): string {
   const key = `room-flag-${color}`;
   if (scene.textures.exists(key)) return key;

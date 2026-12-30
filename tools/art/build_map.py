@@ -1,9 +1,9 @@
-"""Build the painted map decorations that replace the Tiny Swords ones, frame for frame.
+"""Build the painted map decorations of the season map.
 
 Run from the repo root with ComfyUI's embedded Python after `node tools/art/gen.mjs tools/art/jobs/map.json`:
     python tools/art/build_map.py
 Each output keeps the replaced sheet's frame size, frame count and feet line, so the game code needs no new
-offsets. Output: apps/client/public/assets/painted/<same relative path as under assets/ts/>.
+offsets. Output: apps/client/public/assets/painted/<path>, measured against the sheets already there.
 """
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ sys.path.insert(0, os.path.dirname(__file__))
 from paint import bob, cut, fit, opaque_box, opaque_mass, shadow, strip, sway  # noqa: E402
 
 RAW = "art-src/premium/raw"
-TS = "apps/client/public/assets/ts"
 OUT = "apps/client/public/assets/painted"
+TS = OUT  # the current sheets give each new one its size and feet line
 
 # Which generated seed to use for each piece (picked by eye from the contact sheets).
 PICK = {
@@ -48,7 +48,7 @@ def sheet_like(rel: str, fw: int, fh: int, n: int, frames_of) -> None:
     """Replace a horizontal sheet `rel` (frames fw×fh, n frames) with frames from `frames_of(box)`."""
     global MASS
     box = opaque_box(f"{TS}/{rel}", fw)
-    MASS = opaque_mass(f"{TS}/{rel}", fw) * 0.85  # the pack sprites carry a baked shadow
+    MASS = opaque_mass(f"{TS}/{rel}", fw) * 0.85  # the sheets carry a baked shadow
     frames = frames_of(box)
     MASS = None
     assert len(frames) == n, (rel, len(frames), n)
@@ -115,7 +115,7 @@ def main() -> None:
     gold4 = Image.open(f"{OUT}/Terrain/Resources/Gold/Gold Stones/Gold Stone 4.png")
     save(strip([glint(gold4, i, 6, only_glow=True) for i in range(6)]),
          "Terrain/Resources/Gold/Gold Resource/Gold_Resource_Highlight.png")
-    # Sheep: idle (6), move (4), graze (12), 128×128, facing right like the pack.
+    # Sheep: idle (6), move (4), graze (12), 128×128, facing right.
     sheep = raw("sheep")
     graze = raw("sheepGraze") if os.path.exists(f"{RAW}/{PICK['sheepGraze']}.png") else sheep
     sp = "Terrain/Resources/Meat/Sheep"

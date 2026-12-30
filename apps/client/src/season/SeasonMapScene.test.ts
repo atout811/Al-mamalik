@@ -196,6 +196,7 @@ vi.mock('phaser', () => {
           visible: true,
           setStrokeStyle: vi.fn(() => a),
           setDepth: vi.fn(() => a),
+          setBlendMode: vi.fn(() => a),
           setAlpha: vi.fn(() => a),
           setScale: vi.fn(() => a),
           setVisible: vi.fn((v: boolean) => {
@@ -377,7 +378,6 @@ vi.mock('../ui/emblemArt.ts', async (importOriginal) => {
 });
 
 vi.mock('../ui/arabicDioramaArt.ts', () => ({
-  arabBannerKey: vi.fn(() => 'arab:banner:0'),
   DOME_KEY: 'arab:dome',
   GATE_KEY: 'arab:gate',
   PALM_KEYS: ['arab:palm:1'],

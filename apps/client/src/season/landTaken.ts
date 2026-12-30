@@ -5,7 +5,7 @@
 import Phaser from 'phaser';
 import { wavingFlagKey } from '../screens/roomArt.ts';
 import { play } from '../ui/sound.ts';
-import { fxKey, type SfxName } from '../ui/tsAssets.ts';
+import { fxKey, type SfxName } from '../ui/gameArt.ts';
 import { kitBanner, playerColor, shade } from '../ui/kit/index.ts';
 import type { Pt } from './mapGeometry.ts';
 import { mapSoldierTexture, poseSoldier, roadFacing, SOLDIER_FEET } from './mapSoldiers.ts';

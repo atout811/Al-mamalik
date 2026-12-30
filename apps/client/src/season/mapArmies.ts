@@ -12,7 +12,7 @@ import type { MapArmyView, MapWarningView, SeasonMapView } from '@mamalik/shared
 import { arDigits } from '../digits.ts';
 import { emblemIconKey } from '../ui/emblemArt.ts';
 import { kitText, playerColor, setKitText, WORLD } from '../ui/kit/index.ts';
-import { T_SHADOW } from '../ui/tsAssets.ts';
+import { T_SHADOW } from '../ui/gameArt.ts';
 import type { Pt } from './mapGeometry.ts';
 import {
   aidMarchGroup,
@@ -127,7 +127,7 @@ export class MapArmies {
     const colour = playerColor(group.lead.color);
     const key = mapSoldierTexture(scene, mapSoldierUnit(group.lead), group.lead.color);
     const close = scene.add.container(0, 0);
-    // The pack's soft shadow under the soldiers so they read on any ground.
+    // The soft shadow under the soldiers so they read on any ground.
     if (scene.textures.exists(T_SHADOW))
       close.add(scene.add.image(0, 5, T_SHADOW).setScale(0.5, 0.17).setAlpha(0.35));
     else {
@@ -186,7 +186,7 @@ export class MapArmies {
       close.add(badge);
     }
     if (group.loot) {
-      // A loot sack on the back figure's shoulder (pack wood colours).
+      // A loot sack on the back figure's shoulder (wood colours).
       const sack = scene.add.graphics();
       sack.fillStyle(0xf0e2c0, 1).fillCircle(-15, -15, 6.5);
       sack.fillStyle(0x8a5a3a, 1).fillRect(-17, -23, 4, 3);

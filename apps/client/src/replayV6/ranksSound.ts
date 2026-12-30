@@ -1,6 +1,6 @@
 /** Which sound a recorded battle makes and when. Read once from the log, so the same battle always sounds the same. */
 import { BATTLE_KIT, type CombatRanksEvent, type CombatRanksLog } from '@mamalik/shared';
-import type { SfxName } from '../ui/tsAssets.ts';
+import type { SfxName } from '../ui/gameArt.ts';
 import { isMeleeUnit, SHOT_FLIGHT } from './ranksLayout.ts';
 
 export interface BattleCue {

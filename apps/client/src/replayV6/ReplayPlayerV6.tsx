@@ -11,7 +11,7 @@ import { api, shareUrl } from '../api.ts';
 import { copyText } from '../share/text.ts';
 import { destroyGame } from '../ui/gameLife.ts';
 import { setBattleMusic } from '../ui/sound.ts';
-import { PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
+import { PAINTED_ART_CONFIG } from '../ui/gameArt.ts';
 import { ReplaySceneHex } from './ReplaySceneHex.ts';
 import { ReplaySceneRanks, type ReplayGuest, type ReplayLive } from './ReplaySceneRanks.ts';
 import { replayNames, resultCardV6, shareMessageV6, type ResultCardV6, type Viewer } from './resultV6.ts';
@@ -106,7 +106,7 @@ export function ReplayPlayerV6({
         parent: el,
         scene,
         banner: false,
-        ...PIXEL_ART_CONFIG,
+        ...PAINTED_ART_CONFIG,
         audio: { noAudio: true },
         input: { keyboard: true, mouse: true, touch: true, gamepad: false },
         scale: {

@@ -1,7 +1,7 @@
 /**
- * In-game UI kit on Tiny Swords UI. Everything is a Phaser game object; nothing here touches the DOM.
+ * The in-game UI kit. Everything is a Phaser game object; nothing here touches the DOM.
  *
- *   preload():  loadTsAssets(this, { groups: ['ui'] })
+ *   preload():  loadGameArt(this, { groups: ['ui'] })
  *   create():   prepareKit(this)            // once per game, cuts the nine-patch frames
  *   use:        kitPanel / kitBanner / kitButton / kitIconButton / kitRow / kitChip / kitBar /
  *               kitToast / kitModal / kitText (RTL aware)

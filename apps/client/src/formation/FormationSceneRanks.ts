@@ -45,7 +45,7 @@ import {
 } from '../ui/kit/index.ts';
 import { guideHand, tapHand } from '../ui/kit/guideSpot.ts';
 import { play } from '../ui/sound.ts';
-import { loadTsAssets, registerTsAnimations } from '../ui/tsAssets.ts';
+import { loadGameArt, registerGameAnimations } from '../ui/gameArt.ts';
 import { loadCharacterArt } from './characterArt.ts';
 import { countersLine } from './countersText.ts';
 import { CUES, planSentence, targetLabel } from './planText.ts';
@@ -252,7 +252,7 @@ export class FormationSceneRanks extends Phaser.Scene {
   }
 
   preload() {
-    loadTsAssets(this, { groups: ['ui'], factions: ['blue'] });
+    loadGameArt(this, { groups: ['ui'], factions: ['blue'] });
     if (this.opts.kit) loadBuffIcons(this);
     if (this.opts.lab) loadOrderIcons(this);
     // Sanad's face.
@@ -281,7 +281,7 @@ export class FormationSceneRanks extends Phaser.Scene {
     this.cameras.main.setZoom(this.dpr).setOrigin(0, 0).setBackgroundColor(0x211811);
     drawOnTimers(this);
     prepareKit(this);
-    registerTsAnimations(this);
+    registerGameAnimations(this);
     this.w = this.scale.width / this.dpr;
     this.h = this.scale.height / this.dpr;
 

@@ -19,7 +19,7 @@ export type BuffIcon = (typeof BUFF_ICONS)[number];
 export const buffIconKey = (icon: BuffIcon) => `buff:${icon}`;
 
 export function loadBuffIcons(scene: Phaser.Scene): void {
-  // A full address: the shared pack loader leaves its own folder set on the scene.
+  // A full address: the shared loader leaves its own folder set on the scene.
   const root = `${location.origin}/assets/ui/painted/buffs`;
   for (const icon of BUFF_ICONS) {
     const key = buffIconKey(icon);

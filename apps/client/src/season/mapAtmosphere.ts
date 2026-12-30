@@ -7,7 +7,7 @@
  */
 import Phaser from 'phaser';
 import type { SeasonClock } from '@mamalik/shared';
-import { fxKey } from '../ui/tsAssets.ts';
+import { fxKey } from '../ui/gameArt.ts';
 import { playFrom } from './mapLife.ts';
 
 export type MapMood = 'day' | 'dusk' | 'night';

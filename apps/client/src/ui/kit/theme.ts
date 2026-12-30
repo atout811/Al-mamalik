@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-non-null-assertion -- cell tables have fixed length 3 */
 /**
- * Kit theme: colours, fonts and the nine-patch cut lines of the Tiny Swords UI sheets.
+ * Kit theme: colours, fonts and the nine-patch cut lines of the painted UI sheets.
  * Each sheet is a 3×3 grid of pieces; only the opaque rectangle of each piece is used, so a patch of
  * width `w` is exactly `w` px of visible art.
  */

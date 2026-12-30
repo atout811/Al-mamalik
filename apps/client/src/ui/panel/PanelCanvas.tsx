@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Phaser from 'phaser';
 import { UI_GAME_CONFIG } from '../kit/index.ts';
-import { PIXEL_ART_CONFIG } from '../tsAssets.ts';
+import { PAINTED_ART_CONFIG } from '../gameArt.ts';
 import { arDigits } from '../../digits.ts';
 import { destroyGame, ignoreTouchMouse, renderOnDemand, sleepGame, wakeGame } from '../gameLife.ts';
 import type { InputRect, PanelMode, PanelModel } from './blocks.ts';
@@ -259,7 +259,7 @@ function makePanelGame(
     banner: false,
     transparent: mode !== 'page',
     audio: { noAudio: true },
-    ...(mapToolSeals ? UI_GAME_CONFIG : PIXEL_ART_CONFIG),
+    ...(mapToolSeals ? UI_GAME_CONFIG : PAINTED_ART_CONFIG),
     scale: {
       mode: Phaser.Scale.NONE,
       width: Math.max(1, el.clientWidth) * zoom,

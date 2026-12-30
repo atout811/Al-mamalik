@@ -15,7 +15,7 @@ const UNCLAIMED = 0x9a8a78;
 export const LANDMARK_HEIGHT: Readonly<Record<LandmarkKind, number>> = { castle: 92, tower: 66 };
 
 export function loadLandmarkArt(scene: Phaser.Scene): void {
-  // A pooled panel may still have the pack loader's directory set.
+  // A pooled panel may still have the shared loader's directory set.
   const path = scene.load.path;
   scene.load.setPath('');
   for (const kind of Object.keys(FILES) as LandmarkKind[])

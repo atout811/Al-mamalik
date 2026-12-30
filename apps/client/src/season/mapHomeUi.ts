@@ -6,7 +6,7 @@
 import type Phaser from 'phaser';
 import { arDigits } from '../digits.ts';
 import { COLORS, kitText, setKitText, WORLD } from '../ui/kit/index.ts';
-import { ICON, iconKey, NAV_ICONS } from '../ui/tsAssets.ts';
+import { ICON, iconKey, NAV_ICONS } from '../ui/gameArt.ts';
 
 export type HomeUiState = {
   /** Free builders on the badge; 0 hides the button. */

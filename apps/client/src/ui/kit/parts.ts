@@ -186,19 +186,18 @@ export class KitButton extends Phaser.GameObjects.Container {
 
 export const kitButton = (scene: Phaser.Scene, o: ButtonOpts): KitButton => new KitButton(scene, o);
 
-/** 64 px square or round button with an icon (any texture key, e.g. `iconKey(3)`) on top. Centred on x,y. */
+/** 64 px round button with an icon (any texture key, e.g. `iconKey(3)`) on top. Centred on x,y. */
 export function kitIconButton(
   scene: Phaser.Scene,
   x: number,
   y: number,
   icon: string,
   onTap?: () => void,
-  opts: { color?: 'blue' | 'red'; shape?: 'square' | 'round' } = {},
+  opts: { color?: 'blue' | 'red' } = {},
 ): Phaser.GameObjects.Container {
-  const shape = opts.shape === 'round' ? 'round' : 'sq';
   const col = opts.color === 'red' ? 'Red' : 'Blue';
-  const up = scene.add.image(0, 0, `ts:ui:${shape}${col}`).setScale(0.5);
-  const down = scene.add.image(0, 0, `ts:ui:${shape}${col}Pressed`).setScale(0.5).setVisible(false);
+  const up = scene.add.image(0, 0, `ts:ui:round${col}`).setScale(0.5);
+  const down = scene.add.image(0, 0, `ts:ui:round${col}Pressed`).setScale(0.5).setVisible(false);
   const pic = scene.add.image(0, -2, icon).setScale(0.5);
   const c = scene.add.container(x, y, [up, down, pic]);
   c.setSize(64, 64).setInteractive({ useHandCursor: true });

@@ -15,7 +15,7 @@ export type DockArt =
   | { type: 'site'; site: MapSiteKind }
   | { type: 'slot'; building: SlotBuilding }
   | { type: 'unit'; unit: TrainingEntryView['unit'] }
-  /** An army walking over own land (my colour, the pack warrior). */
+  /** An army walking over own land (my colour, a soldier). */
   | { type: 'army' };
 
 /** What stays of a finished order until the player taps it. */

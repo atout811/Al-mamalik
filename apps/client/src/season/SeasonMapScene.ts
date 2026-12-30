@@ -7,8 +7,8 @@ import {
   siteSheetKey,
 } from './seasonEnvironment.ts';
 /**
- * The season's world map (step 3), the home screen of a running season. One round island in the Tiny Swords
- * diorama style (docs/visual-language.md): territories with owner-colour borders, roads, site sprites with ★,
+ * The season's world map (step 3), the home screen of a running season. One round island in our painted
+ * style (docs/visual-language.md): territories with owner-colour borders, roads, site sprites with ★,
  * castles at capitals, clouds over land nobody has seen.
  *
  * Two zooms: close (region names at the closest band, sites; stars and levels at the closest band) and far (a flag and a name chip at every
@@ -43,38 +43,30 @@ import {
   type ArmyGroup,
 } from './marchView.ts';
 import { arDigits } from '../digits.ts';
-import {
-  arabBannerKey,
-  DOME_KEY,
-  ensureArabicDioramaArt,
-  GATE_KEY,
-  PALM_KEYS,
-} from '../ui/arabicDioramaArt.ts';
+import { DOME_KEY, ensureArabicDioramaArt, GATE_KEY, PALM_KEYS } from '../ui/arabicDioramaArt.ts';
 import { AtlasScene } from '../ui/AtlasScene.ts';
 import { emblemIconKey } from '../ui/emblemArt.ts';
 import { markDirty } from '../ui/gameLife.ts';
 import { guideHand, tapHand } from '../ui/kit/guideSpot.ts';
 import { gemKey, kitText, paintedTexture, playerColor, prepareKit, shade, WORLD } from '../ui/kit/index.ts';
 import { registerPaletteSwapFilter } from '../ui/shaders/paletteSwapFilter.ts';
-import { registerWaveFilters, WindSwayController } from '../ui/shaders/waveShaders.ts';
+import { registerWaveFilters } from '../ui/shaders/waveShaders.ts';
 import {
-  buildingTexture,
   fxKey,
-  loadTsAssets,
-  registerTsAnimations,
+  loadGameArt,
+  registerGameAnimations,
   T_FOAM,
   T_SHADOW,
   T_WATER,
-  unitTexture,
+  workerTexture,
   type Faction,
-  type TsBuilding,
-} from '../ui/tsAssets.ts';
+} from '../ui/gameArt.ts';
 import { wavingFlagKey } from '../screens/roomArt.ts';
 import { LandTaken } from './landTaken.ts';
 import { heldBack, landChanges, MOST_SHOWN, ownersOf, type LandChange, type Owners } from './landChanges.ts';
 import { colorTexture, factionsFor } from './factionArt.ts';
 import { MapAtmosphere, resolveMapMood, type TorchAnchor } from './mapAtmosphere.ts';
-import { GROUND_TILESETS, loadArabianBiomes, groundPieces, SeaLife, WATER_ROCKS } from './mapGround.ts';
+import { loadBiomes, groundPieces, SeaLife, WATER_ROCKS } from './mapGround.ts';
 import { addCrossings, planRivers, RiverFlow, waterDistance, type River } from './mapRivers.ts';
 import { planMountains } from './mapMountains.ts';
 import { MapBake } from './mapBake.ts';
@@ -172,9 +164,6 @@ const SLOT_STEP = 38;
 const SLOT_DY = 36;
 const SLOT_STEP_SPOTLIGHT = 54;
 const SLOT_DY_SPOTLIGHT = 44;
-/** Landmark scale hierarchy: castles dominate, region houses sit mid-size, sites stay compact. */
-const CAPITAL_SCALE = 0.34;
-const HOUSE_SCALE = 0.27;
 /** Active 60 FPS window after interaction; after this, open-map ambient life drops to a gentle 12 FPS cadence. */
 const IDLE_SETTLE_MS = 1200;
 /** Gentle diorama cadence (~12 FPS) while idle on the open map; drops to 0 FPS under sheets or reduced motion. */
@@ -370,17 +359,11 @@ export class SeasonMapScene extends AtlasScene {
   private rivers: readonly River[] = [];
   private riverFlow: RiverFlow | null = null;
   private life: MapLife | null = null;
-  /** True once the land is painted from the pack tiles (false: the flat drawn fallback). */
+  /** True once the land is painted (false: the flat drawn fallback). */
   private painted = false;
   private atmosphere: MapAtmosphere | null = null;
   private moodChecked = -1e9;
   private castles: Phaser.GameObjects.GameObject[] = [];
-  private banners: {
-    img: Phaser.GameObjects.Image;
-    x: number;
-    y: number;
-    ctrl: WindSwayController | null;
-  }[] = [];
   private selection!: Phaser.GameObjects.Graphics;
   private tier: 'close' | 'far' | null = null;
   private lastLayout = '';
@@ -508,22 +491,16 @@ export class SeasonMapScene extends AtlasScene {
   }
 
   preload() {
-    loadArabianBiomes(this);
+    loadBiomes(this);
     loadSeasonEnvironment(this);
     loadLandmarkArt(this);
     preloadMapSoldiers(this);
     loadSeasonBuildings(this, true);
     // Colours 4–11 are palette swaps of the blue sheets (factionArt.ts).
     const factions = factionsFor(this.view_.kingdoms.map((k) => k.color));
-    loadTsAssets(this, {
-      groups: ['buildings', 'terrain', 'units', 'ui', 'fx'],
+    loadGameArt(this, {
+      groups: ['terrain', 'workers', 'ui', 'fx'],
       factions,
-      buildings: ['castle', 'tower', 'barracks', 'house1'],
-      units: ['pawn'],
-      anims: ['run', 'idle', 'hammer'],
-      arrows: false,
-      fx: ['fire1', 'fire2', 'fire3', 'dust1'],
-      tilesets: GROUND_TILESETS,
       terrainKeys: [
         T_WATER,
         T_FOAM,
@@ -561,16 +538,12 @@ export class SeasonMapScene extends AtlasScene {
     });
   }
 
-  /** A pack texture in a player's colour (palette-swapped for colours 4–11). */
+  /** A texture in a player's colour (palette-swapped for colours 4–11). */
   private tinted(color: number, keyOf: (f: Faction) => string): string {
     return colorTexture(this, color, keyOf);
   }
 
-  private building(color: number, b: TsBuilding): string {
-    return this.tinted(color, (f) => buildingTexture(f, b));
-  }
-
-  /** The pack's soft blob shadow on the ground under something `w` world units wide. */
+  /** The soft shadow on the ground under something `w` world units wide. */
   private shadow(x: number, y: number, w: number, list?: Phaser.GameObjects.GameObject[]) {
     if (!this.textures.exists(T_SHADOW)) return null;
     const s = this.add
@@ -726,13 +699,6 @@ export class SeasonMapScene extends AtlasScene {
       } else if (!pawn.anims?.isPlaying && this.anims?.exists(pawn.texture.key)) {
         pawn.play(pawn.texture.key);
       }
-    }
-    if (paused) {
-      for (const b of this.banners) {
-        if (b.ctrl) b.ctrl.active = false;
-      }
-    } else if (!this.reduced) {
-      this.syncBannerWind(this.time?.now ?? 0);
     }
     if (this.tweens) {
       for (const tw of this.tweens.getTweens()) {
@@ -1056,7 +1022,7 @@ export class SeasonMapScene extends AtlasScene {
       if (at) this.levelMarks(at, level, this.builders);
     }
     const myColor = this.myColor();
-    const hammer = this.tinted(myColor, (f) => unitTexture(f, 'pawn', 'hammer'));
+    const hammer = this.tinted(myColor, (f) => workerTexture(f, 'hammer'));
     for (const q of this.queue) {
       const at = this.builderAt(q.regionId, q.target, q.position);
       if (!at) continue;
@@ -1065,7 +1031,7 @@ export class SeasonMapScene extends AtlasScene {
       let barEntry:
         { g: Phaser.GameObjects.Graphics; x: number; y: number; q: BuildQueueEntryView } | undefined;
       let dustTween: Phaser.Tweens.Tween | undefined;
-      // Scaffold: two posts, two bars and a brace in pack wood, over the site.
+      // Scaffold: two posts, two bars and a brace in wood, over the site.
       const sc = this.add.graphics().setDepth(12.5 + at[1]);
       const [x, y] = at;
       sc.lineStyle(3, WORLD.ink, running ? 1 : 0.6);
@@ -1280,10 +1246,7 @@ export class SeasonMapScene extends AtlasScene {
     for (const k of map.kingdoms) this.ownerOf.set(k.id, { name: k.name, color: k.color });
     this.setEconomy(map);
     if (!this.world) return;
-    ensureArabicDioramaArt(
-      this,
-      map.kingdoms.map((k) => k.color),
-    );
+    ensureArabicDioramaArt(this);
     const sig = this.ownersSig();
     const politics = this.politicsSignature();
     const changedOwners = sig !== this.ownerSig;
@@ -1579,11 +1542,6 @@ export class SeasonMapScene extends AtlasScene {
    */
   private drawBuildings() {
     this.landmarkRegions = new Set(this.view_.landmarks?.places.map((p) => p.regionId));
-    for (const b of this.banners) {
-      b.img.filters?.internal?.clear();
-      b.ctrl?.destroy();
-    }
-    this.banners = [];
     const drop = new Set<Phaser.GameObjects.GameObject>([...this.houses, ...this.castles]);
     this.closeObjects = this.closeObjects.filter((x) => !drop.has(x));
     for (const o of drop) o.destroy();
@@ -1614,121 +1572,56 @@ export class SeasonMapScene extends AtlasScene {
       if (!owner) return;
       if (r.isCapital) {
         this.shadow(cx, cy + 4, 74, this.castles);
-        const custom = this.textures.exists(CAPITAL_KEY);
         const big = this.geo.kingdoms ? 1.4 : 1;
         const castle = this.add
-          .image(
-            cx,
-            cy + 6,
-            custom ? buildingVariant(this, owner.color, CAPITAL_KEY) : this.building(owner.color, 'castle'),
-          )
-          .setOrigin(0.5, custom ? 0.89 : 0.85)
-          .setScale(custom ? 0.38 * big : CAPITAL_SCALE)
+          .image(cx, cy + 6, buildingVariant(this, owner.color, CAPITAL_KEY))
+          .setOrigin(0.5, 0.89)
+          .setScale(0.38 * big)
           .setDepth(10 + cy);
         this.landmarks.set(i, castle);
         // The owner's flag on the keep: colour plus symbol, the second cue at the close zoom.
         const flag = this.add
-          .sprite(
-            cx + (custom ? 21 * big : 28),
-            cy - (custom ? 26 * big : 46),
-            wavingFlagKey(this, owner.color),
-            0,
-          )
+          .sprite(cx + 21 * big, cy - 26 * big, wavingFlagKey(this, owner.color), 0)
           .setOrigin(0.27, 0.92)
           .setScale(0.46)
           .setDepth(10.5 + cy);
         this.world.add([castle, flag]);
         this.castles.push(castle, flag);
-        if (custom) {
-          // Living capital: twin animated gate lantern flames, warm glow, and rising chimney smoke
-          const lantern = this.add
-            .circle(cx, cy - 5, 8, 0xffcc55, 0.34)
-            .setBlendMode(Phaser.BlendModes.ADD)
-            .setDepth(11 + cy);
-          this.life?.glint(lantern, cx, cy - 5, i * 1.7);
-          this.world.add(lantern);
-          this.castles.push(lantern);
-          const fireKey = fxKey('fire2');
-          if (this.textures.exists(fireKey)) {
-            for (const dx of [-10 * big, 10 * big]) {
-              const torch = this.add
-                .sprite(cx + dx, cy - 7 * big, fireKey, 0)
-                .setOrigin(0.5, 0.78)
-                .setScale(0.16)
-                .setDepth(11.5 + cy);
-              this.life?.loop(torch, cx + dx, cy - 7, 'castles');
-              this.world.add(torch);
-              this.castles.push(torch);
-            }
+        // Living capital: twin animated gate lantern flames, warm glow, and rising chimney smoke
+        const lantern = this.add
+          .circle(cx, cy - 5, 8, 0xffcc55, 0.34)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setDepth(11 + cy);
+        this.life?.glint(lantern, cx, cy - 5, i * 1.7);
+        this.world.add(lantern);
+        this.castles.push(lantern);
+        const fireKey = fxKey('fire2');
+        if (this.textures.exists(fireKey)) {
+          for (const dx of [-10 * big, 10 * big]) {
+            const torch = this.add
+              .sprite(cx + dx, cy - 7 * big, fireKey, 0)
+              .setOrigin(0.5, 0.78)
+              .setScale(0.16)
+              .setDepth(11.5 + cy);
+            this.life?.loop(torch, cx + dx, cy - 7, 'castles');
+            this.world.add(torch);
+            this.castles.push(torch);
           }
-          const puffs = this.life?.smoke(cx + 14 * big, cy - 36 * big, 'chimney', (i * 0.37) % 1, 'castles');
-          if (puffs) this.castles.push(...puffs);
         }
+        const puffs = this.life?.smoke(cx + 14 * big, cy - 36 * big, 'chimney', (i * 0.37) % 1, 'castles');
+        if (puffs) this.castles.push(...puffs);
         close(flag);
         this.life?.loop(flag, flag.x, flag.y, 'castles');
 
-        // The new artwork includes its own gate and dome and has no chimney.
-        if (custom) {
-          if (r.fog !== 'unseen') torches.push({ x: cx, y: cy + 6, kind: 'capital' });
-          return;
-        }
-
-        if (r.fog !== 'unseen') {
-          if (this.textures.exists(GATE_KEY)) {
-            const gate = this.add
-              .image(cx, cy + 10, GATE_KEY)
-              .setOrigin(0.5, 0.85)
-              .setScale(0.34)
-              .setDepth(10.2 + cy);
-            this.world.add(gate);
-            this.castles.push(gate);
-            close(gate);
-          }
-          if (this.textures.exists(DOME_KEY)) {
-            const dome = this.add
-              .image(cx - 28, cy + 1, DOME_KEY)
-              .setOrigin(0.5, 0.85)
-              .setScale(0.3)
-              .setDepth(10.1 + cy);
-            this.world.add(dome);
-            this.castles.push(dome);
-            close(dome);
-          }
-          const bKey = arabBannerKey(owner.color);
-          if (this.textures.exists(bKey)) {
-            const banner = this.add
-              .image(cx - 32, cy - 4, bKey)
-              .setOrigin(0.22, 0.92)
-              .setScale(0.42)
-              .setDepth(10.4 + cy);
-            this.world.add(banner);
-            this.castles.push(banner);
-            close(banner);
-            this.banners.push({ img: banner, x: cx - 32, y: cy - 4, ctrl: null });
-          }
-          torches.push({ x: cx, y: cy + 6, kind: 'capital' });
-        }
-
-        if (r.fog === 'unseen') return;
-        if (!custom) {
-          for (const p of this.life?.smoke(cx - 20, cy - 56, 'chimney', i * 0.37, 'castles') ?? []) {
-            close(p);
-            this.castles.push(p);
-          }
-        }
+        if (r.fog !== 'unseen') torches.push({ x: cx, y: cy + 6, kind: 'capital' });
         return;
       }
       if (r.fog === 'unseen') return;
       this.shadow(cx, cy + 3, 42, shadows);
-      const hasHouse = this.textures.exists(HOUSE_KEY);
       const house = this.add
-        .image(
-          cx,
-          cy + 4,
-          hasHouse ? buildingVariant(this, owner.color, HOUSE_KEY) : this.building(owner.color, 'house1'),
-        )
+        .image(cx, cy + 4, buildingVariant(this, owner.color, HOUSE_KEY))
         .setOrigin(0.5, 0.85)
-        .setScale(hasHouse ? 0.34 : HOUSE_SCALE)
+        .setScale(0.34)
         .setDepth(10 + cy);
       this.landmarks.set(i, house);
       this.world.add(house);
@@ -1740,7 +1633,6 @@ export class SeasonMapScene extends AtlasScene {
       this.houses.push(s as Phaser.GameObjects.Image);
     }
     this.atmosphere?.syncTorches(torches);
-    this.syncBannerWind(this.time?.now ?? 0);
     this.drawWalkers();
   }
 
@@ -1751,8 +1643,8 @@ export class SeasonMapScene extends AtlasScene {
     this.closeObjects = this.closeObjects.filter((o) => !life.walkerObjects().includes(o));
     life.clear('walkers');
     const me = this.view_.kingdoms.find((k) => k.id === this.view_.myKingdomId);
-    const idle = me ? this.tinted(me.color, (f) => unitTexture(f, 'pawn', 'idle')) : '';
-    const run = me ? this.tinted(me.color, (f) => unitTexture(f, 'pawn', 'run')) : '';
+    const idle = me ? this.tinted(me.color, (f) => workerTexture(f, 'idle')) : '';
+    const run = me ? this.tinted(me.color, (f) => workerTexture(f, 'run')) : '';
     let n = 0;
     const spawned = new Set<string>();
     const spawnSheep = (r: MapViewRegion, i: number) => {
@@ -1826,7 +1718,7 @@ export class SeasonMapScene extends AtlasScene {
       if (r.burned) {
         const at = this.builderAt(r.id, r.burned.target, r.burned.position);
         if (at) {
-          // Scorched ground, pack fire on it and dark smoke rising (the raid's result stays for a day).
+          // Scorched ground, fire on it and dark smoke rising (the raid's result stays for a day).
           const scorch = this.add.graphics().setDepth(13 + at[1]);
           scorch.fillStyle(0x3a2210, 0.6).fillEllipse(at[0], at[1] + 2, 30, 10);
           this.world.add(scorch);
@@ -1903,14 +1795,11 @@ export class SeasonMapScene extends AtlasScene {
     // Measured in the browser's performance timeline ("season-map-paint"): ground, swaps and sprites.
     performance.mark('season-map-paint:start');
     prepareKit(this);
-    registerTsAnimations(this);
+    registerGameAnimations(this);
     ensureSiteTextures(this);
     registerPaletteSwapFilter(this);
     registerWaveFilters(this);
-    ensureArabicDioramaArt(
-      this,
-      this.view_.kingdoms.map((k) => k.color),
-    );
+    ensureArabicDioramaArt(this);
     this.land = [];
     this.drawnRegions.clear();
     this.world = this.add.layer();
@@ -2098,11 +1987,6 @@ export class SeasonMapScene extends AtlasScene {
     this.events.on('prerender', this.cull, this);
     this.events.once('shutdown', () => {
       this.events.off('prerender', this.cull, this);
-      for (const b of this.banners) {
-        b.img.filters?.internal?.clear();
-        b.ctrl?.destroy();
-      }
-      this.banners = [];
       this.atmosphere?.destroy();
       this.atmosphere = null;
       this.armies?.destroy();
@@ -2465,7 +2349,7 @@ export class SeasonMapScene extends AtlasScene {
       const rock = key.startsWith('ts:rock');
       const gold = key.startsWith('ts:goldstone');
       const scale = tree ? 0.22 : rock ? 0.42 : gold ? 0.28 : 0.3;
-      // Trees and bushes sway (pack sheets, on screen only); everything stands on a soft shadow.
+      // Trees and bushes sway (on screen only); everything stands on a soft shadow.
       const img = rock || gold ? this.add.image(x, y, key) : this.add.sprite(x, y, key, 0);
       img
         .setOrigin(0.5, 0.9)
@@ -2576,7 +2460,7 @@ export class SeasonMapScene extends AtlasScene {
       if (customSite || this.textures.exists(icon.key)) {
         const sh = this.shadow(x, y + 1, s.kind === 'forest' ? 30 : 26);
         if (sh) this.closeObjects.push(sh);
-        // Live sites: custom 40x40 animated sheets when loaded, falling back to pack icons/sheets.
+        // Live sites: custom 40x40 animated sheets when loaded, falling back to drawn icons.
         const img =
           loop && this.textures.exists(loop)
             ? this.add.sprite(0, 0, loop, 0)
@@ -2674,7 +2558,7 @@ export class SeasonMapScene extends AtlasScene {
   }
 
   /**
-   * Land nobody has seen: a dark soft gradient under drifting pack clouds (docs/visual-language.md "Fog").
+   * Land nobody has seen: a dark soft gradient under drifting clouds (docs/visual-language.md "Fog").
    * Rebuilt when fog lifts.
    */
   private drawClouds() {
@@ -3009,7 +2893,6 @@ export class SeasonMapScene extends AtlasScene {
     this.atmosphere?.resize();
     this.layoutFar(tier === 'far');
     this.armies?.update(gameNow());
-    this.syncBannerWind(this.time?.now ?? 0);
   }
 
   /** New-player guide: dim the other lands and point a hand at this one (null: off). */
@@ -3497,7 +3380,6 @@ export class SeasonMapScene extends AtlasScene {
     // Its first seconds are played at full pace; after that it turns with the rest of the living map.
     if (this.omen?.tick(time)) this.noteActivity();
     this.atmosphere?.tick(time);
-    this.syncBannerWind(time);
     if (this.targetGfx && this.targets) this.targetGfx.setAlpha(0.65 + 0.35 * Math.sin(time / 260));
     if (this.selected !== null && this.selection) {
       this.selection.setAlpha(0.78 + 0.22 * Math.sin(time / 420));
@@ -3513,54 +3395,12 @@ export class SeasonMapScene extends AtlasScene {
       );
   }
 
-  private syncBannerWind(time: number) {
-    if (!this.banners.length) return;
-    const renderer = this.renderer as Phaser.Renderer.WebGL.WebGLRenderer | undefined;
-    const hasWebGL = Boolean(renderer && renderer.type === (Phaser.WEBGL ?? 2) && renderer.gl);
-    if (!hasWebGL || this.reduced || this.tier !== 'close') {
-      for (const b of this.banners) {
-        if (!b.ctrl) continue;
-        b.img.filters?.internal?.clear();
-        b.ctrl.destroy();
-        b.ctrl = null;
-      }
-      return;
-    }
-    const visible = this.banners
-      .filter((b) => b.img.visible && this.inView(b.x, b.y, 48))
-      .sort((a, b) => Math.hypot(a.x - this.x, a.y - this.y) - Math.hypot(b.x - this.x, b.y - this.y));
-    const activeSet = new Set(visible.slice(0, 3));
-    for (const b of this.banners) {
-      if (activeSet.has(b)) {
-        if (!b.ctrl) {
-          b.img.enableFilters();
-          const ctrl = new WindSwayController(this.cameras.main, {
-            amplitude: 0.014,
-            speed: 2.4,
-            phase: (b.x + b.y) * 0.01,
-          });
-          ctrl.setPaddingOverride(-4, 0, 4, 0);
-          b.img.filters?.internal?.add(ctrl);
-          b.ctrl = ctrl;
-        }
-        b.ctrl.reduced = false;
-        b.ctrl.active = true;
-        b.ctrl.time = time / 1000;
-      } else if (b.ctrl) {
-        b.img.filters?.internal?.clear();
-        b.ctrl.destroy();
-        b.ctrl = null;
-      }
-    }
-  }
-
   protected override motionChanged() {
     if (this.reduced) for (const c of this.clouds) c.img.setPosition(c.x, c.y);
     this.sea?.setMotion(!this.reduced);
     this.riverFlow?.setMotion(!this.reduced);
     this.life?.motionChanged();
     this.atmosphere?.motionChanged();
-    this.syncBannerWind(this.time?.now ?? 0);
     if (this.world) this.drawBuilders();
     for (const f of this.farChips) {
       if (this.reduced) f.flag.stop().setFrame(0);

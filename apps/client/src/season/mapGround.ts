@@ -1,9 +1,7 @@
 /**
- * The season map's ground and sea, painted from the Tiny Swords pack (docs/visual-language.md "Palette"):
- * - land: the pack's grass tile repeated and clipped to the coast, a bushy dark edge like the pack's own tile
- *   edges, the cliff tile below it, and each region's terrain read from the ground itself (a different
- *   tileset colour: deep green forest, stone highland, lush river land) instead of an alpha wash;
- * - sea: the pack's animated foam ring along the coast, small glints drifting on the water near the coast
+ * The season map's ground and sea, painted from our own biome textures:
+ * - land: the biome of each region clipped to the coast, a bushy dark edge and a sandstone cliff below it;
+ * - sea: an animated foam ring along the coast, small glints drifting on the water near the coast
  *   (a few dozen tiny images, not a full-screen layer, to keep fill cost low) and animated rocks in the shallows.
  *
  * The land is baked once into one canvas texture (one draw call, no per-frame cost). Foam frames are stepped
@@ -13,7 +11,7 @@ import type Phaser from 'phaser';
 import { createRng, type MapViewRegion } from '@mamalik/shared';
 import { WORLD } from '../ui/kit/index.ts';
 import { registerWaveFilters, WaterRippleController } from '../ui/shaders/waveShaders.ts';
-import { T_FOAM, TILE, tilesetTexture } from '../ui/tsAssets.ts';
+import { T_FOAM } from '../ui/gameArt.ts';
 import type { Coast, Pt, SeasonGeometry } from './mapGeometry.ts';
 import { nearBridge, paintBridges } from './mapBridges.ts';
 import { playFrom } from './mapLife.ts';
@@ -22,28 +20,28 @@ import { paintPeaks, planRidges } from './mapRidges.ts';
 import { paintWoods, planWoods } from './mapWoods.ts';
 import { paintRivers, type River } from './mapRivers.ts';
 
-/** Tilesets the ground needs: 1 oasis plains, 2 lush river/oasis, 3 enchanted grove, 4 desert/ruins, 5 sandstone highlands. */
-export const GROUND_TILESETS = [1, 2, 3, 4, 5] as const;
-type TilesetN = (typeof GROUND_TILESETS)[number];
-const ARABIAN_BIOME_FILES: Record<TilesetN, string> = {
+/** The ground's biomes: 1 oasis plains, 2 lush river/oasis, 3 enchanted grove, 4 desert/ruins, 5 sandstone highlands. */
+const BIOMES = [1, 2, 3, 4, 5] as const;
+type Biome = (typeof BIOMES)[number];
+const BIOME_FILES: Record<Biome, string> = {
   1: '/assets/map/biomes/biome-plains.png',
   2: '/assets/map/biomes/biome-lush.png',
   3: '/assets/map/biomes/biome-forest.png',
   4: '/assets/map/biomes/biome-desert.png',
   5: '/assets/map/biomes/biome-mountain.png',
 };
-const arabianBiomeKey = (n: TilesetN): string => `arabian:biome:${n}`;
+const biomeKey = (n: Biome): string => `arabian:biome:${n}`;
 
-export function loadArabianBiomes(scene: Phaser.Scene): void {
+export function loadBiomes(scene: Phaser.Scene): void {
   const prev = scene.load.path;
   scene.load.setPath('');
-  for (const n of GROUND_TILESETS) {
-    const key = arabianBiomeKey(n);
-    if (!scene.textures.exists(key)) scene.load.image(key, ARABIAN_BIOME_FILES[n]);
+  for (const n of BIOMES) {
+    const key = biomeKey(n);
+    if (!scene.textures.exists(key)) scene.load.image(key, BIOME_FILES[n]);
   }
   scene.load.setPath(prev);
 }
-const TERRAIN_SET: Record<string, TilesetN> = {
+const TERRAIN_BIOME: Record<string, Biome> = {
   plains: 1,
   great_citadel: 1,
   pasture: 2,
@@ -53,11 +51,6 @@ const TERRAIN_SET: Record<string, TilesetN> = {
   ruins: 4,
   mountain: 5,
 };
-/** Tile cells (column, row) in the 64 px tileset grid. */
-const GRASS: Pt = [1, 1];
-const CLIFF: Pt = [6, 4];
-/** World units per 64 px pack tile (the sea uses the same scale). */
-const TILE_WORLD = 32;
 const MAX_TEXTURE = 2048;
 const CLIFF_DROP = 13;
 /** The bushy coast: one bump every this many world units. */
@@ -98,7 +91,7 @@ function resample(pts: readonly Pt[], step: number): Pt[] {
 }
 
 /**
- * Paint the land into one texture and return it as an image at depth 1, or null when the tilesets did not
+ * Paint the land into one texture and return it as an image at depth 1, or null when the biomes did not
  * load (the scene then keeps its flat drawn island). It comes in pieces: spread them over frames and nothing on the
  * screen stops; the last one gives the image.
  */
@@ -111,7 +104,7 @@ export function* groundPieces(
   walls: readonly (readonly [string, string])[] = [],
   roads: readonly (readonly [string, string])[] = [],
 ): Generator<undefined, Phaser.GameObjects.Image | null, undefined> {
-  if (!scene.textures.exists(tilesetTexture(1))) return null;
+  if (!scene.textures.exists(biomeKey(1))) return null;
   const res = Math.min(1, MAX_TEXTURE / geo.size);
   const px = Math.ceil(geo.size * res);
   const canvas = document.createElement('canvas');
@@ -124,46 +117,19 @@ export function* groundPieces(
   // painted at once when the picture goes to the graphics card.
   const settle = () => void ctx.getImageData(0, 0, 1, 1);
 
-  const patterns = new Map<string, CanvasPattern | string>();
-  const pattern = (set: TilesetN, [c, r]: Pt): CanvasPattern | string => {
-    const key = `${set}:${c}:${r}`;
-    const have = patterns.get(key);
+  const patterns = new Map<Biome, CanvasPattern | string>();
+  const pattern = (biome: Biome): CanvasPattern | string => {
+    const have = patterns.get(biome);
     if (have) return have;
-    const isGrass = c === GRASS[0] && r === GRASS[1];
-    const arabianKey = arabianBiomeKey(set);
-    if (isGrass && scene.textures.exists(arabianKey)) {
-      const src = scene.textures.get(arabianKey).getSourceImage() as CanvasImageSource;
-      const p = ctx.createPattern(src, 'repeat');
-      const made = p ?? `#${WORLD.grass.toString(16)}`;
-      if (p) p.setTransform(new DOMMatrix().scale(0.85));
-      patterns.set(key, made);
-      return made;
-    }
-    const tex = scene.textures.exists(tilesetTexture(set)) ? tilesetTexture(set) : tilesetTexture(1);
-    const tile = document.createElement('canvas');
-    tile.width = tile.height = TILE;
-    tile
-      .getContext('2d')
-      ?.drawImage(
-        scene.textures.get(tex).getSourceImage() as CanvasImageSource,
-        c * TILE,
-        r * TILE,
-        TILE,
-        TILE,
-        0,
-        0,
-        TILE,
-        TILE,
-      );
-    if (set === 5) tintStone(tile);
-    const p = ctx.createPattern(tile, 'repeat');
+    const key = scene.textures.exists(biomeKey(biome)) ? biomeKey(biome) : biomeKey(1);
+    const p = ctx.createPattern(scene.textures.get(key).getSourceImage() as CanvasImageSource, 'repeat');
+    p?.setTransform(new DOMMatrix().scale(0.85));
     const made = p ?? `#${WORLD.grass.toString(16)}`;
-    if (p) p.setTransform(new DOMMatrix().scale(TILE_WORLD / TILE));
-    patterns.set(key, made);
+    patterns.set(biome, made);
     return made;
   };
 
-  // Bumps sit just outside the coast line, like the pack's rounded tile edges.
+  // Bumps sit just outside the coast line.
   const bumps = geo.coasts.flatMap(({ line, centre: [cx, cy] }) =>
     resample(line, BUMP_STEP).map(([x, y]): Pt => {
       const d = Math.hypot(x - cx, y - cy) || 1;
@@ -203,20 +169,19 @@ export function* groundPieces(
   }
 
   // The cliff below the land: a dark sandstone foot, then warm terracotta cliffs.
-  const hasArabian = scene.textures.exists(arabianBiomeKey(1));
-  ctx.fillStyle = hasArabian ? '#4a2c1a' : '#2f4f4b';
+  ctx.fillStyle = '#4a2c1a';
   ctx.beginPath();
   traceCoasts(CLIFF_DROP + 4);
   ctx.fill();
-  ctx.fillStyle = hasArabian ? '#8f5633' : pattern(1, CLIFF);
+  ctx.fillStyle = '#8f5633';
   ctx.beginPath();
   traceCoasts(CLIFF_DROP);
   ctx.fill();
   // Dark rim of the land, then the sunlit oasis ground.
-  ctx.fillStyle = hasArabian ? '#3a2210' : '#2f4f4b';
+  ctx.fillStyle = '#3a2210';
   landPath(BUMP_R + 1.8);
   ctx.fill('nonzero');
-  ctx.fillStyle = pattern(1, GRASS);
+  ctx.fillStyle = pattern(1);
   landPath(BUMP_R);
   ctx.fill('nonzero');
 
@@ -249,15 +214,15 @@ export function* groundPieces(
   ctx.clip('nonzero');
   const paintRegion = (r: MapViewRegion, i: number) => {
     const terrain = r.terrain as string | null;
-    const set = terrain ? TERRAIN_SET[terrain] : undefined;
+    const set = terrain ? TERRAIN_BIOME[terrain] : undefined;
     const cell = geo.cells[i];
     const centre = geo.centres[i];
     if (!cell || cell.length < 3 || !centre) return;
     if (set && set !== 1) {
-      const fill = pattern(set, GRASS);
+      const fill = pattern(set);
       ctx.save();
       // Soft feathered edge pass so adjacent biomes blend organically like the Gate 0 mockup
-      if (hasArabian && 'filter' in ctx) {
+      if ('filter' in ctx) {
         ctx.filter = 'blur(8px)';
         ctx.fillStyle = fill;
         ctx.beginPath();
@@ -266,32 +231,31 @@ export function* groundPieces(
         ctx.filter = 'none';
       }
       ctx.fillStyle = fill;
-      ctx.globalAlpha = hasArabian ? 0.78 : 1;
+      ctx.globalAlpha = 0.78;
       ctx.beginPath();
       organicTrace(cell, r.id);
       ctx.fill();
       ctx.restore();
     }
     const radius = inner(cell, centre);
-    if (hasArabian) {
-      // Non-repeating sunlit macro variation washes so large regions never look like flat wallpaper
-      const mr = createRng(`macro:${r.id}`);
-      for (let w = 0; w < 3; w++) {
-        const ang = mr.next() * Math.PI * 2;
-        const dist = radius * (0.15 + mr.next() * 0.55);
-        const wx = centre[0] + Math.cos(ang) * dist;
-        const wy = centre[1] + Math.sin(ang) * dist;
-        const rad = radius * (0.35 + mr.next() * 0.4);
-        const grad = ctx.createRadialGradient(wx, wy, 2, wx, wy, rad);
-        const warm = w % 2 === 0;
-        grad.addColorStop(0, warm ? 'rgba(255, 232, 160, 0.13)' : 'rgba(62, 118, 52, 0.10)');
-        grad.addColorStop(1, 'rgba(255, 232, 160, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(wx, wy, rad, 0, Math.PI * 2);
-        ctx.fill();
-      }
+    // Non-repeating sunlit macro variation washes so large regions never look like flat wallpaper
+    const mr = createRng(`macro:${r.id}`);
+    for (let w = 0; w < 3; w++) {
+      const ang = mr.next() * Math.PI * 2;
+      const dist = radius * (0.15 + mr.next() * 0.55);
+      const wx = centre[0] + Math.cos(ang) * dist;
+      const wy = centre[1] + Math.sin(ang) * dist;
+      const rad = radius * (0.35 + mr.next() * 0.4);
+      const grad = ctx.createRadialGradient(wx, wy, 2, wx, wy, rad);
+      const warm = w % 2 === 0;
+      grad.addColorStop(0, warm ? 'rgba(255, 232, 160, 0.13)' : 'rgba(62, 118, 52, 0.10)');
+      grad.addColorStop(1, 'rgba(255, 232, 160, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(wx, wy, rad, 0, Math.PI * 2);
+      ctx.fill();
     }
+
     if (terrain === 'plains' || terrain === 'gold_mine' || terrain === 'ruins') {
       paintSandPatches(ctx, cell, centre, radius, r.id);
     } else if (terrain === 'great_citadel') {
@@ -337,20 +301,6 @@ export function* groundPieces(
     .setOrigin(0, 0)
     .setScale(1 / res)
     .setDepth(1);
-}
-
-/** The pack's cool slate reads as water next to the sea and rivers: turn it into warm grey stone. */
-function tintStone(tile: HTMLCanvasElement) {
-  const c = tile.getContext('2d');
-  if (!c) return;
-  c.globalCompositeOperation = 'color';
-  c.fillStyle = '#9c9a8c';
-  c.fillRect(0, 0, tile.width, tile.height);
-  // Sunlit, so it stands apart from fogged land.
-  c.globalCompositeOperation = 'soft-light';
-  c.fillStyle = '#e6dfc8';
-  c.fillRect(0, 0, tile.width, tile.height);
-  c.globalCompositeOperation = 'source-over';
 }
 
 /** Distance from the centre to the nearest cell edge (same idea as mapGeometry.innerRadius). */

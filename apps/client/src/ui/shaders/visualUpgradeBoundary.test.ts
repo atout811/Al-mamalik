@@ -55,9 +55,6 @@ import {
   WATER_RIPPLE_FRAG,
   WATER_RIPPLE_NODE_ID,
   WaterRippleController,
-  WIND_SWAY_FRAG,
-  WIND_SWAY_NODE_ID,
-  WindSwayController,
 } from './waveShaders.ts';
 
 function makeMinimalGraphicsScene() {
@@ -321,7 +318,6 @@ describe('Gate 2 Visual Upgrade Boundary & Fallback Regressions', () => {
     expect(PALETTE_SWAP_FRAG).toContain('outRgb * c.a');
     expect(PALETTE_SWAP_FRAG).toContain('uniform vec3 uBaseHsl;');
     expect(PALETTE_SWAP_FRAG).toContain('uniform vec3 uTargetHsl;');
-    expect(WIND_SWAY_FRAG).toContain('float weight = clamp(outTexCoord.y, 0.0, 1.0);');
     expect(WATER_RIPPLE_FRAG).toContain('boundedSampler(uMainSampler');
 
     // Wave filter reduced-motion uniform gating
@@ -342,13 +338,6 @@ describe('Gate 2 Visual Upgrade Boundary & Fallback Regressions', () => {
       setupUniforms: (c: unknown, ctx: unknown) => void;
       programManager: { setUniform: ReturnType<typeof vi.fn> };
     };
-    const SwayNode = nodes.get(WIND_SWAY_NODE_ID) as NodeCtor;
-    const swayNode = new SwayNode({});
-    const swayCtrl = new WindSwayController(scene.cameras.main, { amplitude: 0.03, reduced: true });
-    expect(swayCtrl.setPaddingOverride).toHaveBeenCalledWith(-4, 0, 4, 0);
-    swayNode.setupUniforms(swayCtrl, {});
-    expect(swayNode.programManager.setUniform).toHaveBeenCalledWith('uAmp', 0);
-
     const RippleNode = nodes.get(WATER_RIPPLE_NODE_ID) as NodeCtor;
     const rippleNode = new RippleNode({});
     const rippleCtrl = new WaterRippleController(scene.cameras.main, { amplitude: 0.01, reduced: true });

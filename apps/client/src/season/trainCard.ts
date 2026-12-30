@@ -32,7 +32,7 @@ import { COLORS, Patch, WORLD, kitText, recycleKitTexts, setKitText } from '../u
 import type { Block } from '../ui/panel/blocks.ts';
 import { trainBlocksV6, type TrainV6Ui } from './trainCardV6.ts';
 import { slotBuildingKey } from './seasonBuildings.ts';
-import type { Faction } from '../ui/tsAssets.ts';
+import type { Faction } from '../ui/gameArt.ts';
 import { offText, ringOptions, shortTime } from './buildRing.ts';
 import { ROW_BTN_H, costLine, everySecond, patchCostLine, patchRowButton, rowButton } from './buildUi.ts';
 import { countdown, durationText, shortOf, shortText, slotAction, slotEntry } from './economyView.ts';

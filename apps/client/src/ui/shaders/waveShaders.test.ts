@@ -1,7 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const setPaddingMock = vi.fn();
-
 vi.mock('phaser', () => {
   class Controller {
     active = true;
@@ -11,7 +9,6 @@ vi.mock('phaser', () => {
       this.camera = camera;
       this.renderNode = renderNode;
     }
-    setPaddingOverride = setPaddingMock;
     destroy = vi.fn();
   }
   class BaseFilterShader {
@@ -39,22 +36,18 @@ import {
   WATER_RIPPLE_FRAG,
   WATER_RIPPLE_NODE_ID,
   WaterRippleController,
-  WIND_SWAY_FRAG,
-  WIND_SWAY_NODE_ID,
-  WindSwayController,
 } from './waveShaders.ts';
 
 describe('waveShaders', () => {
-  it('defines GLSL templates and boundedSampler in both shaders', () => {
-    for (const frag of [WATER_RIPPLE_FRAG, WIND_SWAY_FRAG]) {
+  it('defines GLSL template and boundedSampler', () => {
+    for (const frag of [WATER_RIPPLE_FRAG]) {
       expect(frag).toContain('#pragma phaserTemplate(shaderName)');
       expect(frag).toContain('#pragma phaserTemplate(fragmentHeader)');
       expect(frag).toContain('boundedSampler(uMainSampler');
     }
   });
 
-  it('constructs WaterRippleController and WindSwayController with defaults and padding', () => {
-    setPaddingMock.mockClear();
+  it('constructs WaterRippleController with defaults', () => {
     const cam = {} as Phaser.Cameras.Scene2D.Camera;
     const ripple = new WaterRippleController(cam);
     expect(ripple.renderNode).toBe(WATER_RIPPLE_NODE_ID);
@@ -62,13 +55,6 @@ describe('waveShaders', () => {
     expect(ripple.frequency).toBe(38);
     expect(ripple.speed).toBe(2.2);
     expect(ripple.reduced).toBe(false);
-
-    const sway = new WindSwayController(cam, { phase: 1.4 });
-    expect(sway.renderNode).toBe(WIND_SWAY_NODE_ID);
-    expect(sway.amplitude).toBe(0.018);
-    expect(sway.speed).toBe(2.6);
-    expect(sway.phase).toBe(1.4);
-    expect(setPaddingMock).toHaveBeenCalledWith(-4, 0, 4, 0);
   });
 
   it('registers once on WebGL, freezes uAmp when reduced, and no-ops on Canvas', () => {
@@ -93,7 +79,7 @@ describe('waveShaders', () => {
 
     expect(registerWaveFilters(scene)).toBe(true);
     expect(registerWaveFilters(scene)).toBe(true);
-    expect(addNodeConstructor).toHaveBeenCalledTimes(2);
+    expect(addNodeConstructor).toHaveBeenCalledTimes(1);
 
     type NodeInstance = {
       setupUniforms: (c: unknown, ctx: unknown) => void;
@@ -106,14 +92,5 @@ describe('waveShaders', () => {
     rNode.setupUniforms(ripple, {});
     expect(rNode.programManager.setUniform).toHaveBeenCalledWith('uTime', 4.2);
     expect(rNode.programManager.setUniform).toHaveBeenCalledWith('uAmp', 0);
-
-    const SwayNode = nodes.get(WIND_SWAY_NODE_ID) as new (m: unknown) => NodeInstance;
-    const sNode = new SwayNode({});
-    const sway = new WindSwayController(scene.cameras.main, { amplitude: 0.02, phase: 0.7 });
-    sway.time = 2.5;
-    sNode.setupUniforms(sway, {});
-    expect(sNode.programManager.setUniform).toHaveBeenCalledWith('uTime', 2.5);
-    expect(sNode.programManager.setUniform).toHaveBeenCalledWith('uAmp', 0.02);
-    expect(sNode.programManager.setUniform).toHaveBeenCalledWith('uPhase', 0.7);
   });
 });

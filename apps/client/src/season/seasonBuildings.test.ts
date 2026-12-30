@@ -7,7 +7,7 @@ it('loads four distinct slot images for cards and two extra landmarks for the ma
   const loaded = new Map<string, string>();
   const dyed = new Set<string>();
   const load = {
-    path: '/assets/ts/',
+    path: '/assets/painted/',
     setPath(p: string) {
       this.path = p;
     },
@@ -21,7 +21,7 @@ it('loads four distinct slot images for cards and two extra landmarks for the ma
     textures: { exists: (key: string) => loaded.has(key) || dyed.has(key) },
   } as unknown as Phaser.Scene;
   loadSeasonBuildings(scene);
-  expect(load.path).toBe('/assets/ts/');
+  expect(load.path).toBe('/assets/painted/');
   expect(loaded.size).toBe(4);
   for (const kind of ['barracks', 'watchtower', 'storehouse', 'fort'] as const) {
     // Dyed once per colour, the first colour too: its dome must match its flag.
@@ -33,5 +33,5 @@ it('loads four distinct slot images for cards and two extra landmarks for the ma
   expect(loaded.has(HOUSE_KEY)).toBe(true);
   expect(new Set(loaded.values()).size).toBe(6);
   expect(load.image).toHaveBeenCalledTimes(6);
-  expect(load.path).toBe('/assets/ts/');
+  expect(load.path).toBe('/assets/painted/');
 });

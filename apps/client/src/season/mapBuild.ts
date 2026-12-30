@@ -20,7 +20,7 @@ import {
 import { arDigits } from '../digits.ts';
 import { markDirty } from '../ui/gameLife.ts';
 import { COLORS, kitText, Patch, pedestalKey, selectRingKey, setKitText, WORLD } from '../ui/kit/index.ts';
-import { fxKey, ICON, iconKey, T_SHADOW } from '../ui/tsAssets.ts';
+import { fxKey, ICON, iconKey, T_SHADOW } from '../ui/gameArt.ts';
 import { resourceIcon } from './buildUi.ts';
 import { hudCellCenter } from './hudLayout.ts';
 import {

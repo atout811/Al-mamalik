@@ -43,7 +43,7 @@ import { errorMessage } from '../format.ts';
 import { destroyGame, renderOnDemand } from '../ui/gameLife.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
-import { PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
+import { PAINTED_ART_CONFIG } from '../ui/gameArt.ts';
 import {
   autoDraftV6,
   deployedTotal,
@@ -589,7 +589,7 @@ export function FormationEditorV6({
         parent: el,
         scene: s,
         banner: false,
-        ...PIXEL_ART_CONFIG,
+        ...PAINTED_ART_CONFIG,
         audio: { noAudio: true },
         input: { keyboard: false, mouse: true, touch: true, gamepad: false },
         scale: {

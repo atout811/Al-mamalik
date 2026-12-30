@@ -67,7 +67,7 @@ import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { dropPooled, PanelCanvas, warmPanelPool } from '../ui/panel/PanelCanvas.tsx';
 import { sleepGame, wakeGame } from '../ui/gameLife.ts';
 import { play } from '../ui/sound.ts';
-import type { SfxName } from '../ui/tsAssets.ts';
+import type { SfxName } from '../ui/gameArt.ts';
 import { detectNewIds, toastSfx } from './seasonSfx.ts';
 import { audioRows, useAudioPreferences } from '../ui/panel/shared.ts';
 import type { PanelModel } from '../ui/panel/blocks.ts';
@@ -3719,7 +3719,6 @@ export function SeasonMapScreen({
         makeScene={makeScene}
         sceneRef={scene}
         label={map.finalStandings ? roomName : `خريطة ${roomName}`}
-        pixelArt
       />
       {map.finalStandings ? (
         <SeasonFinalCard

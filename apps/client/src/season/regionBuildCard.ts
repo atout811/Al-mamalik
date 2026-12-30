@@ -20,7 +20,7 @@ import { arDigits } from '../digits.ts';
 import { COLORS, kitText, Patch, recycleKitTexts, setKitText, WORLD } from '../ui/kit/index.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { slotBuildingKey } from './seasonBuildings.ts';
-import type { Faction } from '../ui/tsAssets.ts';
+import type { Faction } from '../ui/gameArt.ts';
 import {
   offText,
   ringOptions,
@@ -315,7 +315,7 @@ function applyActionTone(h: ActionPillHandle, tone: ActionTone) {
   h.t.setColor(tone === 'quiet' ? COLORS.bad : COLORS.cream);
 }
 
-/** Compact Tiny Swords 9-slice action button (`>= 44 px` tall when standalone). */
+/** Compact 9-slice action button (`>= 44 px` tall when standalone). */
 function actionPill(
   scene: Phaser.Scene,
   x: number,

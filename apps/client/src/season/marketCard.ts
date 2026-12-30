@@ -19,7 +19,7 @@ import {
   type StockAmounts,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
-import { RESOURCE_ICONS } from '../ui/tsAssets.ts';
+import { RESOURCE_ICONS } from '../ui/gameArt.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { stockNow } from './economyView.ts';
 import { arrivalText } from './marchView.ts';

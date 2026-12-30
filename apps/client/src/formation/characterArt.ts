@@ -51,7 +51,7 @@ export const artKey = (unit: V6Unit, team: Team): string =>
 
 /** Queues the seven atlases (call from `preload`). Already loaded ones are skipped. */
 export function loadCharacterArt(scene: Phaser.Scene): void {
-  // Another loader may have set a base path (`loadTsAssets` sets `/assets/ts/`): ours are root paths.
+  // Another loader may have set a base path (`loadGameArt` sets `/assets/painted/`): ours are root paths.
   const prev = scene.load.path;
   scene.load.setPath('');
   for (const name of Object.values(ART_OF)) {

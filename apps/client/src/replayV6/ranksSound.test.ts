@@ -7,7 +7,7 @@ import {
   toCombatRanksSide,
   type CountsV6,
 } from '@mamalik/shared';
-import { SFX } from '../ui/tsAssets.ts';
+import { SFX } from '../ui/gameArt.ts';
 import { buildCasualtyTimeline, SHOT_FLIGHT } from './ranksLayout.ts';
 import { battleCues, BattleSounds } from './ranksSound.ts';
 

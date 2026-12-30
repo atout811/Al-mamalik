@@ -2,7 +2,7 @@
 // Usage: node tools/art/gen.mjs <jobs.json> [onlyName,...]
 // jobs.json: { "style": "...", "ref": "path/to/style-ref.png"?, "out": "dir", "jobs": [{ "name", "prompt", "seeds": [n], "w"?, "h"?, "ref"? }] }
 // Each job is rendered once per seed to <out>/<name>-<seed>.png. A ref image (style reference) is fed through
-// ReferenceLatent so every asset shares the approved look. Raw output goes to art-src/ (not in git); sources are listed in docs/m4-assets.md.
+// ReferenceLatent so every asset shares the approved look. Raw output goes to art-src/ (not in git); sources are listed in docs/assets.md.
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 

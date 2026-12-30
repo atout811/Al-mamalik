@@ -1,4 +1,4 @@
-"""Painted UI icons: the 1–10 pack icons, three resource icons and the four bottom-bar tabs.
+"""Painted UI icons: the ten kit icons, three resource icons and the four bottom-bar tabs.
 
 Run from the repo root with ComfyUI's embedded Python after `node tools/art/gen.mjs tools/art/jobs/icons.json`:
     python tools/art/build_icons.py

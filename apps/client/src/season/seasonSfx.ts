@@ -1,4 +1,4 @@
-import type { SfxName } from '../ui/tsAssets.ts';
+import type { SfxName } from '../ui/gameArt.ts';
 
 /**
  * Compare a fresh set of IDs (active warnings or inbox battle items) against what was already seen this visit.

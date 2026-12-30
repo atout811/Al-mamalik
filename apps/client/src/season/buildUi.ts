@@ -1,6 +1,6 @@
 /**
  * Small kit pieces for the build UI (step 4), all from docs/visual-language.md: the Big Blue/Red Button
- * 9-slice at half art scale (a 48 px row button), a cost line with pack resource icons, the danger chip and
+ * 9-slice at half art scale (a 48 px row button), a cost line with resource icons, the danger chip and
  * the HUD bar (WoodTable) with the five resources.
  */
 import type Phaser from 'phaser';
@@ -16,7 +16,7 @@ import {
 import { arDigits } from '../digits.ts';
 import { COLORS, Patch, kitText, setKitText, WORLD } from '../ui/kit/index.ts';
 import { onKitDestroy } from '../ui/kit/text.ts';
-import { RESOURCE_ICONS } from '../ui/tsAssets.ts';
+import { RESOURCE_ICONS } from '../ui/gameArt.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { durationText, num, rateText, stockNow } from './economyView.ts';
 import { gameNow } from './gameClock.ts';
@@ -29,7 +29,7 @@ const STAR_GOLD = '#ffd54a';
 
 export const ROW_BTN_H = 48;
 
-/** Pack icon for a stockpiled resource, fitted into a `size` px box. */
+/** Icon for a stockpiled resource, fitted into a `size` px box. */
 export function resourceIcon(scene: Phaser.Scene, x: number, y: number, id: StockResource, size: number) {
   const key = RESOURCE_ICONS[id];
   if (!scene.textures.exists(key)) return null;
@@ -122,7 +122,7 @@ type CostSlot = {
 const costLineSlots = new WeakMap<Phaser.GameObjects.Container, CostSlot[]>();
 
 /**
- * Cost as pack icons and numbers, laid right to left from `right`. Short resources are red.
+ * Cost as icons and numbers, laid right to left from `right`. Short resources are red.
  * Shrinks (never below 0.86) to fit `maxW`. Returns the container.
  */
 export function costLine(
@@ -320,7 +320,7 @@ type HudData = { economy: KingdomEconomyView; onTap: () => void };
 const hudTickers = new WeakMap<Phaser.GameObjects.Container, () => void>();
 
 /**
- * The HUD bar: WoodTable with the five resources in one row. Each cell: pack icon, the amount (counting up
+ * The HUD bar: WoodTable with the five resources in one row. Each cell: icon, the amount (counting up
  * lazily each second) and a thin fill bar (amount / cap) that turns gold near the cap. Cap and rate live in the
  * resources sheet that a tap opens.
  */

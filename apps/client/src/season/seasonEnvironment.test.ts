@@ -15,7 +15,7 @@ function fakeScene(existingTextures: string[] = [], existingAnims: string[] = []
   const tex = new Set(existingTextures);
   const anims = new Set(existingAnims);
   const load = {
-    path: 'assets/ts/',
+    path: 'assets/painted/',
     setPath: vi.fn((p: string) => {
       load.path = p;
     }),
@@ -44,7 +44,7 @@ describe('seasonEnvironment', () => {
     loadSeasonEnvironment(scene);
 
     expect(load.setPath).toHaveBeenNthCalledWith(1, '');
-    expect(load.setPath).toHaveBeenLastCalledWith('assets/ts/');
+    expect(load.setPath).toHaveBeenLastCalledWith('assets/painted/');
     expect(load.spritesheet).toHaveBeenCalledTimes(PALM_SHEETS.length + SITE_SHEETS.length);
     expect(load.spritesheet).toHaveBeenCalledWith('season:date-palm-left', expect.any(String), {
       frameWidth: ENVIRONMENT_FRAME_SIZE,

@@ -27,7 +27,7 @@ export function BeastStory({ onDone }: { onDone: () => void }) {
   }, []);
   return (
     <div className="world-map-wrap season-map">
-      <AtlasCanvas makeScene={makeScene} sceneRef={scene} label="خريطة التجربة" pixelArt />
+      <AtlasCanvas makeScene={makeScene} sceneRef={scene} label="خريطة التجربة" />
       {part === 'wait' ? (
         <PanelCanvas
           mode="sheet"

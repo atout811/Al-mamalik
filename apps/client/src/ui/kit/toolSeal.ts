@@ -5,7 +5,7 @@ import type { ToolGlyph } from '../panel/blocks.ts';
 export const TOOL_D = 48;
 export const TOOL_GAP = 10;
 
-/** A round seal with a drawn glyph, a pack icon or a text label. 48 px wide. */
+/** A round seal with a drawn glyph, an icon or a text label. 48 px wide. */
 export function toolSeal(
   scene: Phaser.Scene,
   x: number,

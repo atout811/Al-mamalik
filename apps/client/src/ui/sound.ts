@@ -1,4 +1,4 @@
-﻿import type { SfxName } from './tsAssets.ts';
+﻿import type { SfxName } from './gameArt.ts';
 
 import { readAudioSettings, writeAudioSetting, type AudioSettingKey } from './audioSettings.ts';
 

@@ -1,9 +1,8 @@
 import type Phaser from 'phaser';
 import { isSlotProducer, type SlotBuilding, type SlotProducer } from '@mamalik/shared';
-import { buildingTexture, type Faction, type TsBuilding } from '../ui/tsAssets.ts';
+import type { Faction } from '../ui/gameArt.ts';
 import capital from './capital-b.png?url';
 import { CAPITAL_KEY, buildingVariant } from './capitalArt.ts';
-import { colorTexture } from './factionArt.ts';
 import { siteSheetKey } from './seasonEnvironment.ts';
 import { SITE_ICON } from './siteIcons.ts';
 import house from './house.png?url';
@@ -17,15 +16,8 @@ const slots = { barracks, fort, watchtower, storehouse } satisfies Record<
   Exclude<SlotBuilding, SlotProducer>,
   string
 >;
-const fallback: Record<Exclude<SlotBuilding, SlotProducer>, TsBuilding> = {
-  barracks: 'barracks',
-  fort: 'castle',
-  watchtower: 'tower',
-  storehouse: 'house1',
-};
-
 export function loadSeasonBuildings(scene: Phaser.Scene, includeLandmarks = false): void {
-  // A pooled panel may still have the pack loader's directory set.
+  // A pooled panel may still have the shared loader's directory set.
   const path = scene.load.path;
   scene.load.setPath('');
   if (includeLandmarks && !scene.textures.exists(CAPITAL_KEY)) scene.load.image(CAPITAL_KEY, capital);
@@ -46,10 +38,6 @@ export function slotBuildingKey(
   // A resource building looks the same in a slot as on its site.
   if (isSlotProducer(kind)) return siteSheetKey(scene, kind) ?? SITE_ICON[kind].key;
   const key = 'season:' + kind;
-  if (!scene.textures.exists(key)) {
-    if (faction) return buildingTexture(faction, fallback[kind]);
-    return colorTexture(scene, color, (f) => buildingTexture(f, fallback[kind]));
-  }
   return buildingVariant(
     scene,
     color ?? Math.max(0, ['blue', 'red', 'yellow', 'purple'].indexOf(faction ?? 'blue')),

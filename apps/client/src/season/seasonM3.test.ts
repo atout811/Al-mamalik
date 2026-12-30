@@ -435,11 +435,11 @@ vi.mock('../gallery/unitArt.ts', () => ({
   unitScale: () => 1,
   markerRole: () => 'swordsman',
 }));
-vi.mock('../ui/tsAssets.ts', () => ({
+vi.mock('../ui/gameArt.ts', () => ({
   ICON: { close: 1 },
   iconKey: (n: number) => `icon:${n}`,
-  loadTsAssets: vi.fn(),
-  PIXEL_ART_CONFIG: {},
+  loadGameArt: vi.fn(),
+  PAINTED_ART_CONFIG: {},
   NAV_ICONS: { map: 'nav:map', armies: 'nav:armies', news: 'nav:news', more: 'nav:more' },
   RESOURCE_ICONS: {
     food: 'food',
@@ -449,15 +449,6 @@ vi.mock('../ui/tsAssets.ts', () => ({
     gold: 'gold',
     horses: 'horses',
   },
-  UNIT_DEFS: {
-    pawn: { frame: 64 },
-    warrior: { frame: 64 },
-    lancer: { frame: 64 },
-    archer: { frame: 64 },
-    monk: { frame: 64 },
-  },
-  buildingTexture: (f: string, b: string) => `b:${f}:${b}`,
-  unitTexture: (f: string, u: string) => `u:${f}:${u}`,
 }));
 
 vi.mock('./siteArt.ts', () => ({

@@ -11,7 +11,6 @@ import { LoadingScreen } from './ui/LoadingScreen.tsx';
 import { UpdateNotice } from './updates/UpdateNotice.tsx';
 import './styles.css';
 
-const KitDemo = lazy(() => import('./ui/kit/KitDemo.tsx').then((m) => ({ default: m.KitDemo })));
 const FormationDemoV6 = lazy(() =>
   import('./formation/FormationDemoV6.tsx').then((m) => ({ default: m.FormationDemoV6 })),
 );
@@ -29,7 +28,6 @@ const beastTrial = import.meta.env.DEV && new URLSearchParams(location.search).h
 const TrainDemoV6 = lazy(() => import('./season/TrainDemoV6.tsx').then((m) => ({ default: m.TrainDemoV6 })));
 const trainDemoV6 = import.meta.env.DEV && new URLSearchParams(location.search).has('trainv6');
 const loadingDemo = import.meta.env.DEV && new URLSearchParams(location.search).has('loading');
-const kitDemo = DEMO && new URLSearchParams(location.search).has('kit');
 const shareToken = new URLSearchParams(location.search).get('share');
 const root = document.getElementById('root');
 if (!root) throw new Error('#root missing');
@@ -66,10 +64,6 @@ createRoot(root).render(
     ) : formationDemo ? (
       <Suspense fallback={null}>
         <FormationDemoV6 params={new URLSearchParams(location.search)} />
-      </Suspense>
-    ) : kitDemo ? (
-      <Suspense fallback={null}>
-        <KitDemo />
       </Suspense>
     ) : shareToken ? (
       <SharedReplay token={shareToken} />

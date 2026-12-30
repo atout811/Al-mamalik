@@ -140,18 +140,14 @@ export type CustomPatchCtx = CustomCtx & {
 };
 
 export type PanelModel = {
-  /** Load the Tiny Swords tower and wall tiles used by an outpost card. */
-  regionDefenceArt?: boolean;
-  /** Load the pack sprites used for map sites (forest, quarry, pasture, gold vein). */
+  /** Load the art of the map sites (forest, quarry, pasture, gold vein). */
   siteArt?: boolean;
   /** Load the painted buff and trap icons. */
   buffArt?: boolean;
   /** Load the castle and tower of a landmark season. */
   landmarkArt?: boolean;
-  /** Load the pack buildings of this faction (slot buildings on a region card). */
+  /** Load the slot buildings (on a region card); the owner's colour. */
   buildingArt?: 'blue' | 'red' | 'yellow' | 'purple' | 'black';
-  /** Load the idle pose of every pack unit of this faction (unit cards in the train panel). */
-  unitArt?: 'blue' | 'red' | 'yellow' | 'purple' | 'black';
   /** A short ribbon toast over the panel; shown once per new `id`. */
   toast?: { id: number; text: string; kind?: 'info' | 'good' | 'bad' };
   /** Sheet and modal: the tallest the sheet may be, as a share of the screen (the dimmed world stays visible above). */

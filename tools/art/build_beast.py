@@ -86,4 +86,3 @@ def pose(name, body_name):
 
 
 pose("pose", "body")
-pose("pose_rage", "rage")
