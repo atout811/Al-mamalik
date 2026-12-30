@@ -31,7 +31,7 @@ pnpm -s playtest:admin snapshot             # standings, regions, armies, events
 pnpm playtest:season --players 11 --seed 1 --days 7 --map islands --landmarks --eras --kit --plan --war --keen --out .playtest/s1
 ```
 
-`--keen` bots look in every hour, like the busiest friends; without it 2 or 3 times a day. The report covers battles, land, points and
+The report lands under `apps/worker/`. `--keen` bots look in every hour, like the busiest friends; without it 2 or 3 times a day. The report covers battles, land, points and
 broken rules. Same seed, one change at a time. A season does not repeat exactly, so small gaps mean nothing.
 
 ## Bot rounds with pictures and videos
