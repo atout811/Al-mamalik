@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { KingdomEconomyView, MapViewRegion } from '@mamalik/shared';
 import { setSeasonClock } from './seasonClock.ts';
-import { countdown, durationText, shortText, siteAction, slotAction, stockNow } from './economyView.ts';
+import {
+  countdown,
+  durationText,
+  shortText,
+  siteAction,
+  slotAction,
+  stockNow,
+  stockTrend,
+} from './economyView.ts';
 
 const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 11, 1, 12);
@@ -57,6 +65,27 @@ describe('stockNow', () => {
     expect(by.wood?.near).toBe(false);
     expect(by.gold?.amount).toBe(800);
     expect(by.gold?.full).toBe(true);
+  });
+});
+
+describe('stockTrend', () => {
+  const line = (rate: number, amount = 400) => {
+    const e = economy();
+    e.stock.food = { amount, ratePerHour: rate, cap: 800 };
+    const food = stockNow(e, T0).find((l) => l.id === 'food');
+    if (!food) throw new Error('no food line');
+    return food;
+  };
+  it('marks growth with an arrow alone, a loss with its number, and nothing when still or full', () => {
+    expect(line(36).id).toBe('food');
+    expect(stockTrend(line(36.4))).toEqual({ dir: 'up', text: '' });
+    expect(stockTrend(line(-4.25))).toEqual({ dir: 'down', text: '٤٫٣/س' });
+    expect(stockTrend(line(0))).toEqual({ dir: 'flat', text: '' });
+    expect(stockTrend(line(36, 800))).toEqual({ dir: 'flat', text: '' });
+  });
+  it('still warns when a full stock is shrinking, and stops with the season', () => {
+    expect(stockTrend(line(-12, 800)).dir).toBe('down');
+    expect(stockTrend(line(36), true)).toEqual({ dir: 'flat', text: '' });
   });
 });
 

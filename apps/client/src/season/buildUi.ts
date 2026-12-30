@@ -18,14 +18,17 @@ import { COLORS, Patch, kitText, setKitText, WORLD } from '../ui/kit/index.ts';
 import { onKitDestroy } from '../ui/kit/text.ts';
 import { RESOURCE_ICONS } from '../ui/gameArt.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
-import { durationText, num, rateText, stockNow } from './economyView.ts';
+import { durationText, num, rateText, stockNow, stockTrend } from './economyView.ts';
 import { gameNow } from './gameClock.ts';
 import { seasonClock } from './seasonClock.ts';
-import { HUD_MAX_W } from './hudLayout.ts';
+import { HUD_MAX_W, HUD_ROW_Y } from './hudLayout.ts';
 import { netWords } from './trainView.ts';
 
 /** Star gold from the palette, as CSS for text. */
 const STAR_GOLD = '#ffd54a';
+
+/** Trend colours on the dark HUD cell: light tints of grass and danger red, readable at 12 px. */
+const TREND_COLOR = { up: '#b9e08a', down: '#ff9c8c' } as const;
 
 export const ROW_BTN_H = 48;
 
@@ -321,8 +324,8 @@ const hudTickers = new WeakMap<Phaser.GameObjects.Container, () => void>();
 
 /**
  * The HUD bar: WoodTable with the five resources in one row. Each cell: icon, the amount (counting up
- * lazily each second) and a thin fill bar (amount / cap) that turns gold near the cap. Cap and rate live in the
- * resources sheet that a tap opens.
+ * lazily each second), a green arrow while it grows or a red one with the net loss per hour while it shrinks, and
+ * a thin fill bar (amount / cap) that turns gold near the cap. Rates and caps live in the sheet a tap opens.
  */
 export function hudBlock(economy: KingdomEconomyView, onTap: () => void): Block {
   const data: HudData = { economy, onTap };
@@ -345,18 +348,29 @@ export function hudBlock(economy: KingdomEconomyView, onTap: () => void): Block 
         const right = cx + cw / 2;
         const g = scene.add.graphics();
         g.fillStyle(WORLD.ink, 0.55).fillRoundedRect(cx - cw / 2, 5, cw, HUD_H - 12, 8);
-        const icon = resourceIcon(scene, right - 13, 21, id, 18);
-        const amount = kitText(scene, right - 25, 21, '', {
+        const icon = resourceIcon(scene, right - 13, HUD_ROW_Y, id, 18);
+        const amount = kitText(scene, right - 25, HUD_ROW_Y, '', {
           size: 15,
           bold: true,
           color: COLORS.cream,
         }).setOrigin(1, 0.5);
+        const trend = kitText(scene, cx, 31, '', {
+          size: 12,
+          bold: true,
+          color: TREND_COLOR.down,
+          align: 'center',
+        });
+        const arrow = scene.add.graphics();
         const bar = scene.add.graphics();
-        parent.add([g, ...(icon ? [icon] : []), amount, bar]);
+        parent.add([g, ...(icon ? [icon] : []), amount, trend, arrow, bar]);
         return {
           id,
           amount,
+          trend,
+          arrow,
           bar,
+          cx,
+          lastTrend: '',
           left: cx - cw / 2 + 6,
           barW: cw - 12,
           lastText: '',
@@ -368,7 +382,9 @@ export function hudBlock(economy: KingdomEconomyView, onTap: () => void): Block 
       const tick = () => {
         const eco = (latest().data as HudData | undefined)?.economy ?? economy;
         const room = cw - 30;
-        for (const line of stockNow(eco, gameNow())) {
+        const now = gameNow();
+        const stopped = now >= (eco.productionEndsAt ?? Infinity);
+        for (const line of stockNow(eco, now)) {
           const c = cells.find((x) => x.id === line.id);
           if (!c) continue;
           const nextText = num(line.amount);
@@ -383,17 +399,35 @@ export function hudBlock(economy: KingdomEconomyView, onTap: () => void): Block 
             c.lastColor = nextColor;
             c.amount.setColor(nextColor);
           }
+          const trend = stockTrend(line, stopped);
+          const trendKey = `${trend.dir}${trend.text}`;
+          if (trendKey !== c.lastTrend) {
+            c.lastTrend = trendKey;
+            setKitText(c.trend, trend.text);
+            c.arrow.clear();
+            const maxW = cw - 20;
+            c.trend.setScale(c.trend.width > maxW ? maxW / c.trend.width : 1);
+            c.trend.setX(c.cx - 5);
+            if (trend.dir !== 'flat') {
+              // Drawn, not a glyph: centred alone, or right of the number, where reading starts.
+              const ax = trend.text ? c.cx + 2 + (c.trend.width * c.trend.scaleX) / 2 : c.cx;
+              const s = trend.dir === 'up' ? 1 : -1;
+              c.arrow
+                .fillStyle(parseInt(TREND_COLOR[trend.dir].slice(1), 16), 1)
+                .fillTriangle(ax - 4, 30 + 3 * s, ax + 4, 30 + 3 * s, ax, 30 - 4 * s);
+            }
+          }
           const f = line.cap > 0 ? Math.min(1, line.amount / line.cap) : 0;
           const fillW = f > 0 ? Math.round(c.barW * f) : 0;
           if (fillW !== c.lastFillW || line.near !== c.lastNear) {
             c.lastFillW = fillW;
             c.lastNear = line.near;
             c.bar.clear();
-            c.bar.fillStyle(WORLD.ink, 0.9).fillRoundedRect(c.left, 35, c.barW, 5, 2);
+            c.bar.fillStyle(WORLD.ink, 0.9).fillRoundedRect(c.left, 39, c.barW, 4, 2);
             if (fillW > 0)
               c.bar
                 .fillStyle(line.near ? 0xffd54a : WORLD.grass, 1)
-                .fillRoundedRect(c.left + c.barW - fillW, 35, fillW, 5, 2);
+                .fillRoundedRect(c.left + c.barW - fillW, 39, fillW, 4, 2);
           }
         }
       };

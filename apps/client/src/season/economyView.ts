@@ -44,6 +44,21 @@ export function stockNow(e: KingdomEconomyView, now: number): StockLine[] {
   });
 }
 
+export type StockTrend = { dir: 'up' | 'down' | 'flat'; text: string };
+
+/**
+ * The HUD's quiet mark under a stock: growing is an arrow alone, shrinking adds the net loss per hour (after the
+ * army's food and pay), and a still or full stock shows nothing. The arrow carries the direction, so the text has
+ * no sign to flip in RTL.
+ */
+export function stockTrend(line: StockLine, stopped = false): StockTrend {
+  const r = Math.round(Math.abs(line.rate) * 10) / 10;
+  if (stopped || r === 0 || (line.full && line.rate > 0)) return { dir: 'flat', text: '' };
+  if (line.rate > 0) return { dir: 'up', text: '' };
+  const shown = r >= 10 ? Math.round(r) : r;
+  return { dir: 'down', text: `${arDigits(shown).replace('.', '٫')}/س` };
+}
+
 export type Short = { id: StockResource; need: number };
 
 /** What the stock at `now` cannot cover, and by how much. */
