@@ -266,7 +266,6 @@ export const SFX = [
   'train',
   'march',
   'arrival',
-  'step',
   'draw',
   'slash',
   'hit',

@@ -6,9 +6,6 @@
 export const RESOURCE_IDS = ['food', 'wood', 'stone', 'iron', 'gold', 'horses'] as const;
 export type ResourceId = (typeof RESOURCE_IDS)[number];
 
-/** A cost or upkeep that only names the resources it uses. */
-export type ResourceCost = Readonly<Partial<Record<ResourceId, number>>>;
-
 export interface ResourceDef {
   readonly id: ResourceId;
   readonly nameAr: string;

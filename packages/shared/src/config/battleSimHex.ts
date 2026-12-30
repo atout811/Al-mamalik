@@ -14,8 +14,6 @@ export const V6X_TYPES = [
   'hakim',
 ] as const;
 export type V6xType = (typeof V6X_TYPES)[number];
-export type V6xStance = 'advance' | 'hold';
-export type V6xPriority = 'auto' | 'nearest' | 'backline' | 'lowest_hp';
 export const V6X_TERRAINS = ['plain', 'forest', 'mountain', 'river'] as const;
 export type V6xTerrain = (typeof V6X_TERRAINS)[number];
 export type V6xTerrainStat = 'dmg' | 'chargeDmg' | 'heal' | 'range' | 'speed';

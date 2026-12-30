@@ -1,7 +1,7 @@
 import type { V6xTerrain, V6xType } from '../../config/battleSimHex.ts';
 import type { RelicId, TrapId } from '../../config/loadoutV12.ts';
 import type { AttackPrepId, BattleBuffId, BattleKit, KitTrapId } from '../../config/battleKit.ts';
-import type { CombatV6Result, CombatV6SideResult, V6xSideId } from '../hex/types.ts';
+import type { CombatV6SideResult, V6xSideId } from '../hex/types.ts';
 
 export type RanksOrder = 'hold' | 'attack' | 'left' | 'right' | { readonly protect: number };
 
@@ -204,9 +204,3 @@ export interface CombatRanksOutput {
   /** Soldiers left in each side's allied squad. Missing when nobody brought one. */
   readonly allied?: Readonly<Partial<Record<V6xSideId, number>>>;
 }
-
-/** Structural compatibility check: `CombatRanksResult` carries every field `afterSimV6` / `resultV6` needs. */
-export type CombatSideCompat = Pick<
-  CombatV6Result,
-  'winner' | 'reason' | 'durationMs' | 'attacker' | 'defender' | 'totalDamage' | 'healingDone'
->;
