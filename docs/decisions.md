@@ -72,5 +72,6 @@ Next season's decisions live in [al-mamalik-version-2.md](al-mamalik-version-2.m
 - 2026-12-23 · Look at a result critically twice before showing it: the thing itself, then how it behaves in the game.
 - 2026-12-24 · Patch notes only for important changes that affect play.
 - 2026-12-30 · `main` is the main branch. `codex/deploy-playtest` only moves by a push from `main`, on Hesham's word.
+- 2026-12-31 · The repo stays public for now. Never add ready-made art packs to it.
 - 2026-12-31 · The code is the source of truth. Documents hold the idea of the game and are corrected to match the code.
 - 2026-12-31 · The review team runs only when Hesham asks for it. It is no longer a required step.

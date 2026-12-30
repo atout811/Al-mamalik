@@ -164,6 +164,31 @@ describe('daily journal', () => {
     expect(out.map((r) => r.player_id).sort()).toEqual([A, B, C].sort());
   });
 
+  it('names the battlefield, and says a win on a protected core took loot or found it shielded', async () => {
+    await db.query("update regions set terrain = 'forest' where id = $1", [target]);
+    await winAndPublish();
+    const first = (await get('journals')).journals[0];
+    expect(first.battles[0].terrain).toBe('forest');
+    expect(first.text).toContain('(غابة)');
+
+    // The same fight on a capital, once looted and once inside the loot shield, in the next day's journal.
+    const copy = (effect: object, after: number) =>
+      db.query(
+        `insert into battles (season_id, region_id, attacker_kingdom_id, defender_kingdom_id, kind, goal, result,
+           seed, sim_version, log, effect, fought_at)
+         select season_id, region_id, attacker_kingdom_id, $1, kind, goal, result, seed, sim_version, log, $2::jsonb,
+           $3 from battles order by fought_at limit 1`,
+        [kB, JSON.stringify(effect), new Date(clock + after)],
+      );
+    await copy({ core: true }, 60_000);
+    await copy({ core: true, lootShielded: true }, 120_000);
+    clock = nextJournalAt(clock);
+    await run();
+    const texts = (await get('journals')).journals.map((j: { text: string }) => j.text).join('\n');
+    expect(texts).toContain('في قلب مملكة منى وخدت الغنيمة');
+    expect(texts).toContain('في قلب مملكة منى، والغنيمة محمية');
+  });
+
   it('is idempotent per day and reschedules itself for the next day', async () => {
     await winAndPublish();
     expect(await journalCount()).toBe(1);

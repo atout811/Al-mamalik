@@ -35,8 +35,6 @@ The cleanup of 2026-12-31 moved things:
 - Found on 2026-12-31, waiting for Hesham:
   - Joint campaigns and paid protection only work with the removed daily war hour, so no player can reach them. Bring them back on
     arrival time, or delete them.
-  - The daily journal names the battlefield only for old battle versions (`services/journal.ts`, `sim_version` 10 or 11), so new
-    battles have no terrain line.
 - Open design findings, none approved, are in the "Design review" part of the archived progress file: repeated attacks, how hard the
   planning screen is to learn, and how strong the defence is.
 
