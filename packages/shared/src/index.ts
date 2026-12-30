@@ -47,7 +47,6 @@ export * from './config/market.ts';
 export * from './market/market.ts';
 
 export * from './agreements.ts';
-export * from './campaigns.ts';
 export * from './config/eras.ts';
 export * from './season/eras.ts';
 export * from './season/battleKit.ts';

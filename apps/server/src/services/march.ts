@@ -76,7 +76,6 @@ import {
   warnDefensiveAllies,
   type AidRow,
 } from './aid.ts';
-import { campaignForBattle, confirmCampaignMarch, withdrawCampaignMarch } from './campaigns.ts';
 import { newSeed, recordBattle } from './battles.ts';
 import { advanceLane, cancelBuildsForTarget, lockStock, recomputeEconomy, writeStock } from './build.ts';
 import { cancelTrainingIn } from './train.ts';
@@ -786,19 +785,6 @@ export async function startMarch(
       await betrayPact(tx, seasonId, kingdomId, target.owner_kingdom_id, now, cmd.previewPactId ?? null);
     if (returning) await supersedeReturn(tx, armyId);
     const legId = randomUUID();
-    if (cmd.campaignId) {
-      if (!clash || !target.owner_kingdom_id) throw new ApiError(409, 'campaign_unavailable');
-      await confirmCampaignMarch(
-        tx,
-        cmd.campaignId,
-        kingdomId,
-        target.id,
-        cmd.goal,
-        times.arrivesAt,
-        armyId,
-        legId,
-      );
-    }
     const initialAbroad =
       redirect && context
         ? abroadOnRoad(redirect.path, 0, context.owned)
@@ -952,18 +938,6 @@ export async function recallPactArmies(
   }
 }
 
-export async function recallCampaignMarch(
-  tx: Queryable,
-  kingdom: string,
-  army: string,
-  leg: string,
-  at: number,
-) {
-  const a = await lockArmy(tx, army);
-  if (a?.kingdom_id === kingdom && a.status === 'marching' && a.leg_id === leg && a.arrives_at.getTime() > at)
-    await turnHome(tx, a, at);
-}
-
 /**
  * The most an army needs to walk the road it is on, without a wait for the night truce: the way back never
  * includes that wait. Only paced seasons need it, because in the others the clock itself stops at night.
@@ -979,7 +953,6 @@ async function ownWalkMs(tx: Queryable, a: ArmyLeg, clock: SeasonClock): Promise
 async function turnHome(tx: Queryable, a: ArmyLeg, now: UtcMillis): Promise<{ arrivesAt: number }> {
   const kingdomId = a.kingdom_id;
   await endMarchAid(tx, a.leg_id, now);
-  await withdrawCampaignMarch(tx, a.leg_id, kingdomId);
   {
     const clash = await seasonClashClock(tx, a.season_id);
     const clock = await seasonClock(tx, a.season_id);
@@ -1550,8 +1523,6 @@ async function completeArrivalV6(
   const occupied = won && a.goal === 'occupy' && !core;
 
   const effect: Record<string, unknown> = {};
-  const campaign = await campaignForBattle(tx, a.leg_id);
-  if (campaign) effect.campaignId = campaign;
   if (fought && !won && defenderId && (await kingdomHasWarRules(tx, defenderId))) {
     const wounded = returningWounded(garrison, defenderLeft);
     if (armyTotal(wounded)) effect.wounded = armyTotal(wounded);

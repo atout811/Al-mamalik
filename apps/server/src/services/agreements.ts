@@ -5,7 +5,6 @@ import {
   fixedHoursMs,
   realHoursMs,
   marchLegHours,
-  nextClashAt,
   spendStock,
   stockShortfall,
   addStock,
@@ -19,7 +18,7 @@ import {
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { lockStock, writeStock } from './build.ts';
-import { seasonClock, seasonClashClock } from './clock.ts';
+import { seasonClock } from './clock.ts';
 import { addInbox } from './inbox.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 import { rememberPassage } from './seasonMap.ts';
@@ -39,7 +38,6 @@ interface AgreementRow {
   status: AgreementView['status'];
   expires_at: Date;
   ends_at: Date | null;
-  escrow: number;
 }
 
 interface ShipmentRow {
@@ -81,7 +79,9 @@ const asView = (row: AgreementRow, shipments: ShipmentRow[] = []): AgreementView
 export async function readAgreements(tx: Queryable, kingdomId: string, at: number): Promise<AgreementView[]> {
   const rows = (
     await tx.query<AgreementRow>(
-      'select * from diplomatic_agreements where $1 in (proposer_id, recipient_id) order by expires_at desc, id',
+      // Paid protection was removed on 2026-12-31; old seasons may still hold rows of it.
+      `select * from diplomatic_agreements where $1 in (proposer_id, recipient_id)
+         and terms->>'kind' <> 'protection' order by expires_at desc, id`,
       [kingdomId],
     )
   ).map(withTerms);
@@ -162,44 +162,6 @@ export async function proposeAgreement(db: Db, kingdomId: string, cmd: ProposeAg
   });
 }
 
-async function setupProtection(tx: Queryable, row: AgreementRow, at: number) {
-  const terms = row.terms;
-  if (terms.kind !== 'protection') throw new Error('Expected protection terms');
-  const clock = await seasonClashClock(tx, row.season_id);
-  const [eligible] = await tx.query(
-    `select 1 from regions r where r.id=$1 and r.season_id=$2 and r.owner_kingdom_id=$3
-       and exists (select 1 from treaties t where t.season_id=$2 and t.status='active'
-         and t.kind in ('defensive','full') and t.ends_at > $5
-         and ((t.proposer_id=$3 and t.recipient_id=$4) or (t.proposer_id=$4 and t.recipient_id=$3)))`,
-    [terms.regionId, row.season_id, row.proposer_id, row.recipient_id, iso(terms.clashAt)],
-  );
-  if (
-    !clock ||
-    !eligible ||
-    nextClashAt(at, clock) > terms.clashAt ||
-    nextClashAt(terms.clashAt - 1, clock) !== terms.clashAt
-  )
-    throw new ApiError(409, 'agreement_terms');
-  let clashAt = terms.clashAt;
-  for (let index = 0; index < (terms.clashes ?? 1); index++) {
-    if (clock.endsAt !== null && clashAt >= clock.endsAt) throw new ApiError(409, 'agreement_terms');
-    const [overlap] = await tx.query(
-      `select 1 from protection_clashes c join diplomatic_agreements a on a.id=c.agreement_id
-       where c.clash_at=$1 and a.status='active' and a.terms->>'regionId'=$2`,
-      [iso(clashAt), terms.regionId],
-    );
-    if (overlap) throw new ApiError(409, 'agreement_terms');
-    await tx.query('insert into protection_clashes (agreement_id,clash_at) values ($1,$2)', [
-      row.id,
-      iso(clashAt),
-    ]);
-    if (index + 1 < (terms.clashes ?? 1)) clashAt = nextClashAt(clashAt, clock);
-  }
-  const escrow = terms.price * (terms.clashes ?? 1);
-  if (escrow) await debit(tx, row.proposer_id, { gold: escrow }, at);
-  return clashAt;
-}
-
 export async function respondToAgreement(
   db: Db,
   kingdomId: string,
@@ -250,11 +212,7 @@ export async function respondToAgreement(
     const terms = row.terms;
     const clock = await seasonClock(tx, season);
     let end = at;
-    let escrow = 0;
-    if (terms.kind === 'protection') {
-      end = await setupProtection(tx, row, at);
-      escrow = terms.price * (terms.clashes ?? 1);
-    } else if (terms.kind === 'passage') {
+    if (terms.kind === 'passage') {
       end = at + fixedHoursMs(clock, terms.hours);
       if (terms.price) {
         await debit(tx, row.proposer_id, { gold: terms.price }, at);
@@ -278,60 +236,10 @@ export async function respondToAgreement(
           at + fixedHoursMs(clock, terms.intervalHours) * (installment - 1),
         );
     }
-    await tx.query("update diplomatic_agreements set status='active',ends_at=$2,escrow=$3 where id=$1", [
-      id,
-      iso(end),
-      escrow,
-    ]);
+    await tx.query("update diplomatic_agreements set status='active',ends_at=$2 where id=$1", [id, iso(end)]);
     await notify(tx, row, 'accepted', 'الاتفاق اتقبل', at);
-    return asView({ ...row, status: 'active', ends_at: new Date(end), escrow });
+    return asView({ ...row, status: 'active', ends_at: new Date(end) });
   });
-}
-
-export async function settleProtectionAtClash(tx: Queryable, seasonId: string, at: number) {
-  const agreements = await tx.query<AgreementRow>(
-    `select a.* from diplomatic_agreements a join protection_clashes c on c.agreement_id=a.id
-       where a.season_id=$1 and a.status='active' and c.clash_at=$2 and c.fulfilled is null order by a.id`,
-    [seasonId, iso(at)],
-  );
-  for (const row of agreements) {
-    if (row.terms.kind !== 'protection') continue;
-    const { regionId, unit, count } = row.terms;
-    const [present] = await tx.query(
-      `select 1 from allied_aid x join treaties t on t.id=x.treaty_id join regions r on r.id=x.target_region_id
-       where x.season_id=$1 and x.sender_id=$2 and x.recipient_id=$3 and x.target_region_id=$4
-         and x.unit=$5 and x.count >= $6 and x.side='defence' and x.status='defending' and x.arrives_at <= $7
-         and t.status='active' and t.ends_at > $7 and r.owner_kingdom_id=$3`,
-      [seasonId, row.recipient_id, row.proposer_id, regionId, unit, count, iso(at)],
-    );
-    await tx.query('update protection_clashes set fulfilled=$3 where agreement_id=$1 and clash_at=$2', [
-      row.id,
-      iso(at),
-      Boolean(present),
-    ]);
-    const recipient = present ? row.recipient_id : row.proposer_id;
-    if (row.terms.price) await credit(tx, recipient, { gold: row.terms.price }, at);
-    const [outcome] = await tx.query<{ pending: boolean; successful: boolean; missed: boolean }>(
-      `select bool_or(fulfilled is null) as pending, bool_or(fulfilled is true) as successful,
-          bool_or(fulfilled is false) as missed from protection_clashes where agreement_id=$1`,
-      [row.id],
-    );
-    let status: AgreementView['status'] = 'active';
-    if (outcome && !outcome.pending)
-      status = outcome.successful ? (outcome.missed ? 'partial' : 'fulfilled') : 'refunded';
-    await tx.query('update diplomatic_agreements set status=$2,escrow=escrow-$3 where id=$1', [
-      row.id,
-      status,
-      row.terms.price,
-    ]);
-    await notify(
-      tx,
-      row,
-      'protection:' + at,
-      present ? 'أجر حماية الحسم اتصرف' : 'أجر حماية الحسم رجع لصاحبه',
-      at,
-    );
-  }
 }
 
 interface RoadRegion {

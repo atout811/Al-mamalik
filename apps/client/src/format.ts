@@ -81,7 +81,6 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   room_too_small: 'محتاجين لاعيبة أكتر عشان الموسم يبدأ.',
   room_season_running: 'مينفعش تخرج والموسم شغال. استنى لما يخلص.',
   same_kingdom: 'اختار مملكة تانية.',
-  campaign_unavailable: 'الحملة مبقتش متاحة للجيش ده أو ميعاد وصوله مختلف.',
   agreement_unavailable: 'العرض ده مبقاش متاح.',
   agreement_terms: 'راجع شروط الاتفاق قبل ما تبعته.',
   agreement_funds: 'الرصيد مش كفاية للشروط دي.',

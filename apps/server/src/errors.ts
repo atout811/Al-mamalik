@@ -50,7 +50,6 @@ const hints: Record<RefusalDetails['code'], string> = {
   bad_units: 'Pick at least one soldier and valid unit types.',
   defensive_alliance_limit: 'The defensive alliance limit has been reached.',
   full_alliance_limit: 'The full alliance limit has been reached.',
-  campaign_unavailable: 'The campaign cannot be used for this army or clash.',
   aid_requires_alliance: 'A defensive or full alliance is required.',
   aid_target: 'Choose an allied target and a source you control.',
   aid_unavailable: 'This aid is no longer available.',

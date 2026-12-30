@@ -1,7 +1,5 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
-  ProposeCampaignCommand,
-  RespondCampaignCommand,
   ProposeAgreementCommand,
   RespondAgreementCommand,
   ShareScoutCommand,
@@ -72,7 +70,6 @@ import {
 import { cancelTrain, orderTrain } from './services/train.ts';
 import { orderUpgrade, readRunningUpgrade, readUnitLevels } from './services/unitLevels.ts';
 import { assertClashReady, processDueEvents } from './services/events.ts';
-import { proposeCampaign, respondCampaign } from './services/campaigns.ts';
 import { proposeAgreement, respondToAgreement } from './services/agreements.ts';
 import { shareScout } from './services/intel.ts';
 import { requestAid, dispatchAid, withdrawAid } from './services/aid.ts';
@@ -401,22 +398,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.post('/rooms/:roomId/scout', (req) =>
     politicsRoute(req, async (k, at) => ({
       report: await sendScout(deps.db, k, ScoutCommand.parse(req.body).regionId, at),
-    })),
-  );
-  app.post('/rooms/:roomId/campaigns', (req) =>
-    politicsRoute(req, async (k, at) => ({
-      campaign: await proposeCampaign(deps.db, k, ProposeCampaignCommand.parse(req.body), at),
-    })),
-  );
-  app.post('/rooms/:roomId/campaigns/:campaignId', (req) =>
-    politicsRoute(req, async (k, at) => ({
-      campaign: await respondCampaign(
-        deps.db,
-        k,
-        param(req, 'campaignId'),
-        RespondCampaignCommand.parse(req.body),
-        at,
-      ),
     })),
   );
   app.post('/rooms/:roomId/agreements', (req) =>

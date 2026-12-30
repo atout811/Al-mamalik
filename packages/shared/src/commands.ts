@@ -179,7 +179,6 @@ export const API_ERRORS = [
   'batch_too_big',
   'no_road',
   'bad_units',
-  'campaign_unavailable',
   'aid_requires_alliance',
   'aid_taken',
   'aid_too_late',
@@ -257,7 +256,6 @@ export const RenameArmyCommand = z.strictObject({ name: z.string().max(256) });
 
 /** Select troops from any owned region to march against a target. */
 export const StartMarchCommand = z.strictObject({
-  campaignId: z.string().uuid().optional(),
   fromRegionId: z.string().uuid(),
   targetRegionId: z.string().uuid(),
   /** The pact displayed in the march sheet, or null if the preview found none. */

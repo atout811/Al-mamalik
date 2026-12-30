@@ -125,19 +125,7 @@ it('keeps requests private and prevents spoofed, duplicate and over-cap dispatch
     expect((await map(c)).regions.find((r) => r.id === b.capitalRegionId)?.fog).toBe('unseen');
     const preview = await call(a, 'armies/preview', march);
     expect(preview.statusCode, preview.body).toBe(200);
-    const invite = await call(a, 'campaigns', {
-      allyId: b.id,
-      ownTargetRegionId: c.capitalRegionId,
-      allyTargetRegionId: c.capitalRegionId,
-      ownRole: 'raid',
-      allyRole: 'raid',
-    });
-    expect(invite.statusCode, invite.body).toBe(200);
-    const campaignId = invite.json().campaign.id;
-    expect((await map(c)).campaigns).toEqual([]);
-    const join = await call(b, 'campaigns/' + campaignId, { action: 'accept' });
-    expect(join.statusCode, join.body).toBe(200);
-    const raid = await call(a, 'armies', { ...march, goal: 'raid', raidAction: 'loot', campaignId });
+    const raid = await call(a, 'armies', { ...march, goal: 'raid', raidAction: 'loot' });
     expect(raid.statusCode, raid.body).toBe(200);
     const [army] = await db.query<{ path: string[]; warned_kingdom_id: string; arrives_at: Date }>(
       "select path,warned_kingdom_id,arrives_at from armies where status='marching' and kingdom_id=$1",
@@ -146,7 +134,6 @@ it('keeps requests private and prevents spoofed, duplicate and over-cap dispatch
     expect(army?.path).toEqual([a.capitalRegionId, targetRegionId, c.capitalRegionId]);
     expect(army?.warned_kingdom_id).toBe(c.id);
     expect((army?.arrives_at.getTime() ?? 0) - now).toBeGreaterThanOrEqual(3 * 3600000);
-    expect((await map(b)).campaigns?.find((c) => c.id === campaignId)?.proposerArmyId).toBeTruthy();
     const ask = await call(b, 'aid/request', request);
     expect(ask.statusCode, ask.body).toBe(200);
     expect((await map(a)).aid).toContainEqual(

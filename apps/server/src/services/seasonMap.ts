@@ -39,7 +39,6 @@ import type { Queryable } from '../db.ts';
 import { seasonIsCombatV6 } from './clock.ts';
 import { readExpedition } from './expeditions.ts';
 import { seasonDecree } from './decree.ts';
-import { readCampaigns } from './campaigns.ts';
 import { readAgreements } from './agreements.ts';
 import { passageSightOwners } from './passage.ts';
 import { readAid } from './aid.ts';
@@ -576,7 +575,6 @@ export async function readSeasonMap(
       clock,
     ),
     pacts,
-    campaigns: kingdomId ? await readCampaigns(db, kingdomId, now) : [],
     agreements: kingdomId ? await readAgreements(db, kingdomId, now) : [],
     aid: kingdomId ? await readAid(db, kingdomId, now) : [],
     decree,

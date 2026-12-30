@@ -1,12 +1,7 @@
 import {
   AGREEMENTS,
-  AID,
-  ALL_SIM_UNITS,
   STOCK_RESOURCES,
   STOCK_RESOURCE_NAMES,
-  nextClashAt,
-  daySpeed,
-  timedActive,
   type AgreementTerms,
   type AgreementView,
   type SeasonMapView,
@@ -14,12 +9,9 @@ import {
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
-import { arrivalText } from './marchView.ts';
-import { UNIT_NAME } from './trainView.ts';
 
 const KIND: Record<AgreementTerms['kind'], string> = {
   trade: 'تجارة دورية',
-  protection: 'حماية مدفوعة',
   passage: 'إذن مرور',
 };
 const PURPOSE = {
@@ -34,8 +26,6 @@ const STATUS: Record<AgreementView['status'], string> = {
   declined: 'اترفض',
   expired: 'انتهى',
   fulfilled: 'اتنفّذ',
-  refunded: 'الأجر رجع',
-  partial: 'جزء من الأجر اتدفع والباقي رجع',
 };
 const SHIPMENT: Record<AgreementView['shipments'][number]['status'], string> = {
   traveling: 'في الطريق',
@@ -51,7 +41,7 @@ function cargoText(cargo: StockCost): string {
     .join(' + ');
 }
 
-export function agreementDetail(terms: AgreementTerms, map: SeasonMapView, now: number): string {
+export function agreementDetail(terms: AgreementTerms): string {
   if (terms.kind === 'trade') {
     return (
       cargoText(terms.send) +
@@ -62,31 +52,14 @@ export function agreementDetail(terms: AgreementTerms, map: SeasonMapView, now: 
       arDigits(terms.installments)
     );
   }
-  if (terms.kind === 'passage') {
-    return (
-      'مرور ' +
-      PURPOSE[terms.purpose] +
-      ' لمدة ' +
-      arDigits(terms.hours) +
-      ' ساعة · ' +
-      arDigits(terms.price) +
-      ' دهب'
-    );
-  }
-  const region = map.regions.find((entry) => entry.id === terms.regionId)?.name ?? 'الإقليم';
   return (
-    region +
-    ' · ' +
-    UNIT_NAME[terms.unit] +
-    ' × ' +
-    arDigits(terms.count) +
-    ' · أول حسم ' +
-    arrivalText(terms.clashAt, now) +
-    ' · عدد مرات الحسم ' +
-    arDigits(terms.clashes ?? 1) +
-    ' · ' +
+    'مرور ' +
+    PURPOSE[terms.purpose] +
+    ' لمدة ' +
+    arDigits(terms.hours) +
+    ' ساعة · ' +
     arDigits(terms.price) +
-    ' دهب لكل حسم'
+    ' دهب'
   );
 }
 
@@ -132,38 +105,10 @@ export function agreementSheet(opts: {
   const { map, peerId, now, agreements, editor, busy, edit, submit, respond, close } = opts;
   const peer = map.kingdoms.find((entry) => entry.id === peerId);
   const title = 'اتفاقات مع ' + (peer?.name ?? 'المملكة');
-  const clock = { startsAt: map.season.startsAt, speed: daySpeed(map.season.clock ?? { speed: 1 }) };
   const me = map.myKingdomId;
-  const regions = map.regions.filter((region) => region.ownerId === (editor?.counter?.proposerId ?? me));
-  const clashes: number[] = [];
-  const pactEndsAt = (map.pacts ?? []).find(
-    (pact) =>
-      me &&
-      pact.kingdoms.includes(me) &&
-      pact.kingdoms.includes(peerId) &&
-      (pact.kind === 'defensive' || pact.kind === 'full') &&
-      timedActive(pact.endsAt, now),
-  )?.endsAt;
-  if (map.season.dailyClash && pactEndsAt) {
-    let at = nextClashAt(now, clock);
-    while (at < Math.min(map.season.endsAt, pactEndsAt) && clashes.length < AGREEMENTS.maxClashes) {
-      clashes.push(at);
-      at = nextClashAt(at, clock);
-    }
-  }
-
   const defaults = (kind: AgreementTerms['kind']): AgreementTerms => {
     if (kind === 'trade') return { kind, send: { food: CARGO_START }, intervalHours: 24, installments: 1 };
-    if (kind === 'passage') return { kind, purpose: 'trade', hours: 24, price: 0 };
-    return {
-      kind,
-      regionId: regions[0]?.id ?? '',
-      unit: 'swordsman',
-      count: 1,
-      clashAt: clashes[0] ?? 0,
-      clashes: 1,
-      price: 1,
-    };
+    return { kind, purpose: 'trade', hours: 24, price: 0 };
   };
   if (!editor) {
     const blocks: Block[] = agreements.map((offer) => {
@@ -175,7 +120,7 @@ export function agreementSheet(opts: {
           text: 'من ' + (proposer?.name ?? 'المملكة') + ' إلى ' + (recipient?.name ?? 'المملكة'),
           size: 14,
         },
-        { k: 'text', text: agreementDetail(offer.terms, map, now), size: 14 },
+        { k: 'text', text: agreementDetail(offer.terms), size: 14 },
         { k: 'text', text: STATUS[offer.status], size: 14 },
       ];
       if (offer.shipments.length > 0) {
@@ -216,8 +161,7 @@ export function agreementSheet(opts: {
       }
       return { k: 'card', title: KIND[offer.terms.kind], children };
     });
-    for (const kind of ['trade', 'passage', 'protection'] as const) {
-      if (kind === 'protection' && (!clashes.length || !regions.length)) continue;
+    for (const kind of ['trade', 'passage'] as const) {
       blocks.push({
         k: 'button',
         label: 'اعرض ' + KIND[kind],
@@ -293,7 +237,7 @@ export function agreementSheet(opts: {
     step('عدد الدفعات', terms.installments, 1, AGREEMENTS.maxInstallments, (installments) =>
       update({ ...terms, installments }),
     );
-  } else if (terms.kind === 'passage') {
+  } else {
     blocks.push(
       { k: 'text', text: 'اللي بيقبل بيسمح لمقدم العرض بالمرور في أرضه حسب النوع والمدة.', size: 14 },
       {
@@ -311,55 +255,13 @@ export function agreementSheet(opts: {
     );
     step('المدة بالساعات', terms.hours, 1, AGREEMENTS.maxHours, (hours) => update({ ...terms, hours }));
     step('الثمن بالدهب', terms.price, 0, AGREEMENTS.maxAmount, (price) => update({ ...terms, price }));
-  } else {
-    blocks.push(
-      {
-        k: 'text',
-        text: 'مقدم العرض بيحجز الأجر لكل حسم. الأجر بيتدفع لو الفرقة جاهزة، وبيرجع لو النجدة ما وصلتش.',
-        size: 14,
-      },
-      { k: 'heading', text: 'الإقليم' },
-      choices(
-        regions.map((r) => r.id),
-        terms.regionId,
-        (id) => regions.find((r) => r.id === id)?.name ?? 'إقليم',
-        (regionId) => update({ ...terms, regionId }),
-        busy,
-      ),
-      { k: 'heading', text: 'نوع الفرقة' },
-      choices(
-        ALL_SIM_UNITS,
-        terms.unit,
-        (unit) => UNIT_NAME[unit],
-        (unit) => update({ ...terms, unit }),
-        busy,
-      ),
-    );
-    step('عدد الجنود', terms.count, 1, AID.maxTroops, (count) => update({ ...terms, count }));
-    const start = clashes.indexOf(terms.clashAt);
-    if (clashes.length > 0) {
-      blocks.push({ k: 'text', text: 'أول حسم ' + arrivalText(terms.clashAt, now), size: 14 });
-      step('اختار أول حسم', Math.max(1, start + 1), 1, clashes.length, (index) =>
-        update({ ...terms, clashAt: clashes[index - 1] ?? terms.clashAt, clashes: 1 }),
-      );
-      step('عدد مرات الحسم', terms.clashes ?? 1, 1, clashes.length - Math.max(0, start), (count) =>
-        update({ ...terms, clashes: count }),
-      );
-    }
-    step('الأجر بالدهب لكل حسم', terms.price, 0, AGREEMENTS.maxAmount, (price) =>
-      update({ ...terms, price }),
-    );
   }
 
   blocks.push(
     {
       k: 'button',
       label: editor.counter ? 'ابعت العرض المعدّل' : 'ابعت العرض',
-      disabled:
-        busy ||
-        (terms.kind === 'trade' && !Object.keys(terms.send).length) ||
-        (terms.kind === 'protection' &&
-          (!regions.some((region) => region.id === terms.regionId) || !clashes.includes(terms.clashAt))),
+      disabled: busy || (terms.kind === 'trade' && !Object.keys(terms.send).length),
       onTap: () => submit(editor),
     },
     { k: 'button', label: 'ارجع للاتفاقات', color: 'grey', onTap: () => edit(null) },

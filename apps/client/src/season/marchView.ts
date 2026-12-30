@@ -358,21 +358,6 @@ export function availableAttackRegions(map: SeasonMapView, targetId?: string, fr
     .sort((a, b) => headCount(b.garrison ?? {}) - headCount(a.garrison ?? {}) || a.id.localeCompare(b.id));
 }
 
-/** Legacy helper kept for compatibility: returns idle standing armies if any exist. */
-export function availableAttackArmies(map: SeasonMapView, targetId?: string, fromId?: string): MapArmyView[] {
-  return (map.armies ?? [])
-    .filter(
-      (a) =>
-        a.mine &&
-        a.status === 'idle' &&
-        !!a.regionId &&
-        map.regions.some((r) => r.id === a.regionId && r.ownerId === map.myKingdomId) &&
-        (!fromId || a.regionId === fromId) &&
-        (!targetId || marchTargets(map, a.regionId).includes(targetId)) &&
-        headCount(a.units ?? {}) > 0,
-    )
-    .sort((a, b) => headCount(b.units ?? {}) - headCount(a.units ?? {}) || a.id.localeCompare(b.id));
-}
 /** What a foreign or bandit card offers: attack from my best region, or why not (never hidden). */
 export type AttackOption =
   | { kind: 'attack'; fromId: string; fromName: string }

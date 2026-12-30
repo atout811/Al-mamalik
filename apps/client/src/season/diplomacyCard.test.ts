@@ -1,11 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AgreementView, CampaignView, SeasonMapView } from '@mamalik/shared';
+import type { AgreementView, SeasonMapView } from '@mamalik/shared';
 import { agreementDetail, agreementSheet, type AgreementEditor } from './agreementCard.ts';
-import { campaignSide, marchCampaigns } from './campaignCard.ts';
 
 const map: SeasonMapView = {
   myKingdomId: 'me',
-  season: { id: 'season', number: 1, startsAt: 0, endsAt: 86_400_000, dailyClash: true },
+  season: { id: 'season', number: 1, startsAt: 0, endsAt: 86_400_000 },
   kingdoms: [],
   regions: [],
   roads: [],
@@ -14,7 +13,7 @@ const map: SeasonMapView = {
   warnings: [],
 };
 
-describe('agreement and campaign choices', () => {
+describe('agreement choices', () => {
   it('accepts the exact agreement revision shown and lets the recipient edit the offered terms', () => {
     const offer: AgreementView = {
       id: 'offer',
@@ -89,7 +88,7 @@ describe('agreement and campaign choices', () => {
     tap(1, 'دهب');
     const terms = { send: { food: 300, wood: 100, iron: 40 }, want: { gold: 100 } };
     expect(editor.terms).toMatchObject(terms);
-    expect(agreementDetail(editor.terms, map, 10)).toContain('٣٠٠ أكل + ١٠٠ خشب + ٤٠ حديد مقابل ١٠٠ دهب');
+    expect(agreementDetail(editor.terms)).toContain('٣٠٠ أكل + ١٠٠ خشب + ٤٠ حديد مقابل ١٠٠ دهب');
     send()?.onTap?.();
     expect(submit).toHaveBeenCalledWith({ terms: expect.objectContaining(terms) });
 
@@ -99,36 +98,22 @@ describe('agreement and campaign choices', () => {
     expect(send()?.disabled).toBe(true);
   });
 
-  it('only offers the current player an active and unfilled campaign role for the draft target', () => {
-    const accepted: CampaignView = {
-      id: 'active',
-      proposerId: 'ally',
-      recipientId: 'me',
-      ownTargetRegionId: 'first',
-      allyTargetRegionId: 'second',
-      ownRole: 'raid',
-      allyRole: 'occupy',
-      clashAt: 50,
-      status: 'active',
-      proposerArmyId: 'allied-army',
-      recipientArmyId: null,
-    };
-    const withCampaigns = {
-      ...map,
-      campaigns: [
-        accepted,
-        { ...accepted, id: 'matched', recipientArmyId: 'my-army' },
-        { ...accepted, id: 'pending', status: 'proposed' as const },
-        { ...accepted, id: 'expired', clashAt: 20 },
-      ],
-    };
-    expect(campaignSide(accepted, 'me')).toEqual({
-      target: 'second',
-      role: 'occupy',
-      army: null,
-      peer: 'ally',
+  it('offers trade and passage, and nothing else', () => {
+    const sheet = agreementSheet({
+      map,
+      now: 10,
+      peerId: 'ally',
+      agreements: [],
+      editor: null,
+      busy: false,
+      edit: vi.fn(),
+      respond: vi.fn(),
+      submit: vi.fn(),
+      close: vi.fn(),
     });
-    expect(marchCampaigns(withCampaigns, 'second', 30)).toEqual([accepted]);
-    expect(marchCampaigns(withCampaigns, 'first', 30)).toEqual([]);
+    expect(sheet.blocks.flatMap((block) => (block.k === 'button' ? [block.label] : []))).toEqual([
+      'اعرض تجارة دورية',
+      'اعرض إذن مرور',
+    ]);
   });
 });

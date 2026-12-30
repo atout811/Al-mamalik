@@ -7,7 +7,6 @@ export type PushKind =
   | 'attack'
   | 'allyAttack'
   | 'aid'
-  | 'campaign'
   | 'betrayal'
   | 'siege'
   | 'goldLow'
@@ -41,7 +40,6 @@ export const PUSH_RULES: Record<PushKind, PushRule> = {
   attack: { night: true },
   allyAttack: {},
   aid: {},
-  campaign: {},
   betrayal: {},
   siege: {},
   goldLow: {},

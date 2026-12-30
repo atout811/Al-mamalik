@@ -1,13 +1,10 @@
 import { z } from 'zod';
 import { STOCK_RESOURCES, type StockCost, type StockResource } from './config/economy.ts';
-import { ALL_SIM_UNITS } from './config/battleSim.ts';
-import { AID } from './config/aid.ts';
 
 export const AGREEMENTS = {
   maxAmount: 100_000,
   maxHours: 24 * 21,
   maxInstallments: 21,
-  maxClashes: 21,
   offerHours: 12,
   caravanSpeedFactor: 1,
 } as const;
@@ -55,15 +52,6 @@ export const AgreementTerms = z.preprocess(
       intervalHours: hours,
       installments: z.number().int().min(1).max(AGREEMENTS.maxInstallments),
     }),
-    z.object({
-      kind: z.literal('protection'),
-      regionId: id,
-      unit: z.enum(ALL_SIM_UNITS),
-      count: z.number().int().min(1).max(AID.maxTroops),
-      clashAt: z.number().int().nonnegative().max(8_640_000_000_000_000),
-      clashes: z.number().int().min(1).max(AGREEMENTS.maxClashes).optional(),
-      price,
-    }),
     z.object({ kind: z.literal('passage'), purpose, hours, price }),
   ]),
 );
@@ -92,7 +80,7 @@ export interface AgreementView {
   awaitingId: string;
   revision: number;
   terms: AgreementTerms;
-  status: 'offered' | 'active' | 'declined' | 'expired' | 'fulfilled' | 'refunded' | 'partial';
+  status: 'offered' | 'active' | 'declined' | 'expired' | 'fulfilled';
   expiresAt: number;
   endsAt: number | null;
   shipments: AgreementShipment[];

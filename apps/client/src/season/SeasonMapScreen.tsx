@@ -33,7 +33,6 @@ import {
   type SimSideId,
   type StartMarchCommand,
   type AttackArmyCommand,
-  type ProposeCampaignCommand,
   type BuildQueueEntryView,
   type KingdomEconomyView,
   type MarketResource,
@@ -128,7 +127,6 @@ import { TrainingBattle } from '../guide/TrainingBattle.tsx';
 import { kingdomPolitics, pactSheet, scoutBlocks, shieldSheet, type PactKind } from './politicsCard.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { agreementDetail, agreementSheet, agreementTitle, type AgreementEditor } from './agreementCard.ts';
-import { campaignDetail, campaignSheet, campaignSide } from './campaignCard.ts';
 import {
   aidCallText,
   aidCalls,
@@ -203,7 +201,6 @@ import {
   activeWarnings,
   arrivalText,
   attackOption,
-  availableAttackArmies,
   availableAttackRegions,
   goalsFor,
   leavesEmpty,
@@ -353,8 +350,6 @@ export function SeasonMapScreen({
   const [menuOpen, setMenuOpen] = useState(false);
   const audio = useAudioPreferences();
   const [shieldOpen, setShieldOpen] = useState(false);
-  const [campaignPeer, setCampaignPeer] = useState<string | null>(null);
-  const [campaignDraft, setCampaignDraft] = useState<ProposeCampaignCommand | null>(null);
   const [agreementPeer, setAgreementPeer] = useState<string | null>(null);
   const [agreementEditor, setAgreementEditor] = useState<AgreementEditor | null>(null);
   const [aidDraft, setAidDraft] = useState<AidDraft | null>(null);
@@ -780,7 +775,6 @@ export function SeasonMapScreen({
             ...draftFor(id, m.target),
             counts,
             goal: m.goal,
-            campaignId: m.campaignId,
             raidAction: m.raidAction,
             burn: m.burn,
           });
@@ -899,7 +893,6 @@ export function SeasonMapScreen({
       ...(map.agreements ?? []).map((offer) =>
         offer.status === 'offered' ? offer.expiresAt : (offer.endsAt ?? Infinity),
       ),
-      ...(map.campaigns ?? []).map((campaign) => campaign.clashAt),
     ];
     const next = Math.min(...deadlines.filter((at) => at > from));
     if (!Number.isFinite(next)) return;
@@ -908,17 +901,7 @@ export function SeasonMapScreen({
       Math.min(2_147_000_000, realDelay(next - gameNow()) + 100),
     );
     return () => window.clearTimeout(timer);
-  }, [
-    map.aid,
-    map.agreements,
-    map.campaigns,
-    map.decree,
-    map.kingdoms,
-    map.pacts,
-    map.regions,
-    map.season,
-    reload,
-  ]);
+  }, [map.aid, map.agreements, map.decree, map.kingdoms, map.pacts, map.regions, map.season, reload]);
   useEffect(() => {
     scene.current?.setMap(map, fetchedAt.current);
   }, [map]);
@@ -1779,10 +1762,6 @@ export function SeasonMapScreen({
       case 'upgrades':
         setUpgradesOpen(false);
         return true;
-      case 'campaign':
-        setCampaignPeer(null);
-        setCampaignDraft(null);
-        return true;
       case 'agreement':
         setAgreementPeer(null);
         setAgreementEditor(null);
@@ -1894,7 +1873,6 @@ export function SeasonMapScreen({
             ...(draft.formation.kind === 'squads' ? { formation: { kind: 'auto' as const } } : {}),
           }
         : {}),
-      campaignId: undefined,
       target,
       road: undefined,
       goal: goals.occupy ? 'occupy' : goals.raid ? 'raid' : null,
@@ -2042,7 +2020,6 @@ export function SeasonMapScreen({
       fromRegionId: m.from,
       targetRegionId: m.target,
       previewPactId: m.preview.pactId ?? null,
-      ...(m.campaignId ? { campaignId: m.campaignId } : {}),
       units: m.counts as StartMarchCommand['units'],
       goal: m.goal,
       ...(m.goal === 'raid'
@@ -2058,7 +2035,6 @@ export function SeasonMapScreen({
     const armyBody: AttackArmyCommand = {
       targetRegionId: body.targetRegionId,
       ...(m.redirect ? { redirect: true } : {}),
-      ...(m.campaignId ? { campaignId: m.campaignId } : {}),
       previewPactId: body.previewPactId,
       goal: body.goal,
       ...(body.raidAction ? { raidAction: body.raidAction } : {}),
@@ -2164,16 +2140,7 @@ export function SeasonMapScreen({
             setAttackEdit({ armyId: null });
             nav.open('editor');
           },
-          onCampaign: (id) => {
-            const plan = map.campaigns?.find((entry) => entry.id === id);
-            setMarch((m) =>
-              m
-                ? { ...m, campaignId: id, goal: plan ? campaignSide(plan, map.myKingdomId).role : m.goal }
-                : m,
-            );
-          },
-          onGoal: (g) =>
-            setMarch((m) => (m ? { ...m, campaignId: g === m.goal ? m.campaignId : undefined, goal: g } : m)),
+          onGoal: (g) => setMarch((m) => (m ? { ...m, goal: g } : m)),
           onRaidAction: (a) => setMarch((m) => (m ? { ...m, raidAction: a } : m)),
           onBurn: (b) => setMarch((m) => (m ? { ...m, burn: b } : m)),
           onExplain: (text) => say(text, 'bad'),
@@ -2669,16 +2636,6 @@ export function SeasonMapScreen({
   const allies = defensivePartners(map, now);
   const regionAid = liveAid.filter((aid) => aid.targetRegionId === selected);
   const aidBlocks: Block[] = [];
-  const openCampaigns = (peer: string) => {
-    setCampaignPeer(peer);
-    setCampaignDraft(null);
-    nav.open('campaign');
-  };
-  const closeCampaigns = () => {
-    setCampaignPeer(null);
-    setCampaignDraft(null);
-    nav.close('campaign');
-  };
   const openAgreements = (peer: string) => {
     setAgreementPeer(peer);
     setAgreementEditor(null);
@@ -2782,13 +2739,6 @@ export function SeasonMapScreen({
       label: 'الاتفاقات',
       onTap: () => openAgreements(owner.id),
     });
-    if (
-      map.season.dailyClash &&
-      (allies.includes(owner.id) ||
-        map.campaigns?.some((campaign) => campaignSide(campaign, myKingdomId).peer === owner.id))
-    ) {
-      politics.push({ k: 'button', label: 'الحملات', onTap: () => openCampaigns(owner.id) });
-    }
   }
   const foreign = selected && !isMine ? attackOption(map, selected) : null;
   const selTroops = countTotal(selRegion?.garrison ?? {});
@@ -3288,7 +3238,6 @@ export function SeasonMapScreen({
     resultOpen ||
     pactRegionId ||
     agreementPeer ||
-    campaignPeer ||
     aidDraft
   );
   const rawAdvisorAction = useMemo(
@@ -3959,60 +3908,6 @@ export function SeasonMapScreen({
               }}
             />
           )}
-          {campaignPeer && (
-            <PanelCanvas
-              mode="modal"
-              label="الحملات"
-              model={{
-                ...campaignSheet({
-                  map,
-                  now,
-                  allyId: campaignPeer,
-                  canPropose: allies.includes(campaignPeer),
-                  draft: campaignDraft,
-                  busy: politicsBusy,
-                  edit: setCampaignDraft,
-                  close: closeCampaigns,
-                  propose: (terms) =>
-                    void runPolitics(
-                      () => api.proposeRoomCampaign(roomId, terms),
-                      'عرض الحملة اتبعت',
-                      () => setCampaignDraft(null),
-                      'confirm',
-                    ),
-                  respond: (id, action) =>
-                    void runPolitics(
-                      () => api.respondToRoomCampaign(roomId, id, action),
-                      { accept: 'الحملة اتقبلت', decline: 'الحملة اترفضت', withdraw: 'الانسحاب اتسجل' }[
-                        action
-                      ],
-                      undefined,
-                      'confirm',
-                    ),
-                  plan: (campaign) => {
-                    const side = campaignSide(campaign, myKingdomId);
-                    const army = availableAttackArmies(map, side.target)[0];
-                    const source = army?.regionId ?? availableAttackRegions(map, side.target)[0]?.id;
-                    if (!source) {
-                      say('مفيش إقليم فيه جنود وعلى طريق لهدف الحملة.', 'bad');
-                      return;
-                    }
-                    setCampaignPeer(null);
-                    setCampaignDraft(null);
-                    nav.close('campaign', () =>
-                      beginMarch({
-                        ...draftFor(source, side.target),
-                        ...(army ? { armyId: army.id, counts: army.units ?? {} } : {}),
-                        goal: side.role,
-                        campaignId: campaign.id,
-                      }),
-                    );
-                  },
-                }),
-                ...(toast ? { toast } : {}),
-              }}
-            />
-          )}
           {agreementPeer && (
             <PanelCanvas
               mode="modal"
@@ -4195,23 +4090,6 @@ export function SeasonMapScreen({
                   now,
                   politicsBusy,
                   actions: [
-                    ...(map.campaigns ?? [])
-                      .filter(
-                        (campaign) =>
-                          campaign.clashAt > now &&
-                          ((campaign.status === 'proposed' && campaign.recipientId === myKingdomId) ||
-                            (campaign.status === 'active' && !campaignSide(campaign, myKingdomId).army)),
-                      )
-                      .map((campaign) => ({
-                        title: 'حملة',
-                        detail: campaignDetail(campaign, map, now),
-                        label: 'راجع الحملة',
-                        open: () =>
-                          nav.close('inbox', () => {
-                            setInboxOpen(false);
-                            openCampaigns(campaignSide(campaign, myKingdomId).peer);
-                          }),
-                      })),
                     ...agreements
                       .filter(
                         (offer) =>
@@ -4221,7 +4099,7 @@ export function SeasonMapScreen({
                       )
                       .map((offer) => ({
                         title: agreementTitle(offer.terms),
-                        detail: agreementDetail(offer.terms, map, now),
+                        detail: agreementDetail(offer.terms),
                         label: 'راجع العرض',
                         open: () =>
                           nav.close('inbox', () => {
@@ -4495,18 +4373,13 @@ export function SeasonMapScreen({
               }}
             />
           )}
-          {card &&
-            !messagesOpen &&
-            !campaignPeer &&
-            !agreementPeer &&
-            !aidDraft &&
-            !(pactRegionId && pactOwner) && (
-              <PanelCanvas
-                mode="modal"
-                model={{ ...(guidedCard ?? card), ...(toast ? { toast } : {}) }}
-                label={card.blocks[0]?.k === 'title' ? card.blocks[0].text : 'الإقليم'}
-              />
-            )}
+          {card && !messagesOpen && !agreementPeer && !aidDraft && !(pactRegionId && pactOwner) && (
+            <PanelCanvas
+              mode="modal"
+              model={{ ...(guidedCard ?? card), ...(toast ? { toast } : {}) }}
+              label={card.blocks[0]?.k === 'title' ? card.blocks[0].text : 'الإقليم'}
+            />
+          )}
         </>
       )}
     </div>

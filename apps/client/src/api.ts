@@ -18,7 +18,6 @@ import type {
   ProposePactCommand,
   RequestAidCommand,
   ProposeAgreementCommand,
-  ProposeCampaignCommand,
   RespondAgreementCommand,
   DispatchAidCommand,
   ScoutReport,
@@ -378,10 +377,6 @@ const realApi = {
     request<{ report: ScoutReport }>('POST', `/rooms/${roomId}/scout`, { regionId }),
   offerRoomPact: (roomId: string, body: ProposePactCommand) =>
     request('POST', `/rooms/${roomId}/pacts`, body),
-  proposeRoomCampaign: (roomId: string, body: ProposeCampaignCommand) =>
-    request('POST', '/rooms/' + roomId + '/campaigns', body),
-  respondToRoomCampaign: (roomId: string, campaignId: string, action: 'accept' | 'decline' | 'withdraw') =>
-    request('POST', '/rooms/' + roomId + '/campaigns/' + campaignId, { action }),
   proposeRoomAgreement: (roomId: string, body: ProposeAgreementCommand) =>
     request('POST', '/rooms/' + roomId + '/agreements', body),
   respondToRoomAgreement: (roomId: string, agreementId: string, body: RespondAgreementCommand) =>

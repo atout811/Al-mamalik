@@ -1,16 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { nextClashAt, type AgreementTerms } from '@mamalik/shared';
-import {
-  proposeAgreement,
-  readAgreements,
-  respondToAgreement,
-  settleProtectionAtClash,
-} from './services/agreements.ts';
-import { dispatchAid, withdrawAid } from './services/aid.ts';
-import { scheduleJournal } from './services/journal.ts';
+import type { AgreementTerms } from '@mamalik/shared';
+import { proposeAgreement, readAgreements, respondToAgreement } from './services/agreements.ts';
 import { processDueEvents } from './services/events.ts';
-import { seedActiveSeason, seedStandingArmy, type SeededSeason } from './test/fixtures.ts';
+import { seedActiveSeason, type SeededSeason } from './test/fixtures.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
 const at = Date.UTC(2026, 11, 2, 8);
@@ -204,84 +197,12 @@ it('intercepts a traveling shipment once when an unpermitted third kingdom takes
   });
 });
 
-async function prepareProtection() {
-  await db.query('update seasons set config=$2 where id=$1', [
-    season.seasonId,
-    JSON.stringify({ dailyClash: true, speed: 1, truce: false, days: 21 }),
+it('skips paid protection rows left by old seasons', async () => {
+  const kept = await propose({ kind: 'passage', purpose: 'trade', hours: 2, price: 0 });
+  const old = await propose({ kind: 'passage', purpose: 'trade', hours: 2, price: 0 });
+  await db.query("update diplomatic_agreements set status='partial',terms=$2::jsonb where id=$1", [
+    old.id,
+    JSON.stringify({ kind: 'protection', regionId: a.capitalRegionId, unit: 'levy', count: 10, price: 40 }),
   ]);
-  await db.query(
-    `insert into treaties (season_id,proposer_id,recipient_id,duration_hours,status,kind,proposal_ends_at,accepted_at,ends_at)
-      values ($1,$2,$3,72,'active','defensive',$4,$4,$5)`,
-    [season.seasonId, a.id, b.id, iso(at), iso(at + 72 * hour)],
-  );
-  return nextClashAt(at, { startsAt: at, speed: 1 });
-}
-
-it('pays for an on-time clash without battle and refunds the later missed clash', async () => {
-  const clashAt = await prepareProtection();
-  const offer = await propose({
-    kind: 'protection',
-    regionId: a.capitalRegionId,
-    unit: 'swordsman',
-    count: 10,
-    clashAt,
-    clashes: 2,
-    price: 40,
-  });
-  await accept(offer.id);
-  expect(await stock(a.id)).toMatchObject({ gold: 20 });
-  expect(await stock(b.id)).toMatchObject({ gold: 100 });
-  await seedStandingArmy(db, b.id, b.capitalRegionId, { swordsman: 10 });
-  await db.query('update regions set owner_kingdom_id=$2 where id=$1', [season.neutralRegionId, b.id]);
-  const aid = await dispatchAid(
-    db,
-    b.id,
-    {
-      fromRegionId: b.capitalRegionId,
-      targetRegionId: a.capitalRegionId,
-      unit: 'swordsman',
-      count: 10,
-    },
-    at,
-  );
-  expect(aid.arrivesAt).toBe(at + hour / 2);
-  await scheduleJournal(db, season.seasonId, clashAt);
-  await events(clashAt);
-  await db.transaction((tx) => settleProtectionAtClash(tx, season.seasonId, clashAt));
-  await db.transaction((tx) => settleProtectionAtClash(tx, season.seasonId, clashAt));
-  expect(await stock(a.id)).toMatchObject({ gold: 20 });
-  // 40 paid, less the wages of the soldiers sent.
-  expect((await stock(b.id))?.gold).toBeGreaterThan(135);
-  expect((await readAgreements(db, a.id, clashAt))[0]?.status).toBe('active');
-  // They stay until withdrawn, so the second promise is only missed if they leave.
-  await withdrawAid(db, b.id, aid.id, clashAt);
-  const secondClash = nextClashAt(clashAt, { startsAt: at, speed: 1 });
-  await events(secondClash);
-  expect(await stock(a.id)).toMatchObject({ gold: 60 });
-  expect((await stock(b.id))?.gold).toBeLessThan(140);
-  expect((await readAgreements(db, a.id, secondClash))[0]?.status).toBe('partial');
-});
-
-it('refunds each missed clash while leaving escrow for later promised clashes', async () => {
-  const clashAt = await prepareProtection();
-  const offer = await propose({
-    kind: 'protection',
-    regionId: a.capitalRegionId,
-    unit: 'levy',
-    count: 10,
-    clashAt,
-    clashes: 2,
-    price: 40,
-  });
-  await accept(offer.id);
-  expect(await stock(a.id)).toMatchObject({ gold: 20 });
-  await db.transaction((tx) => settleProtectionAtClash(tx, season.seasonId, clashAt));
-  expect(await stock(a.id)).toMatchObject({ gold: 60 });
-  expect(await stock(b.id)).toMatchObject({ gold: 100 });
-  expect((await readAgreements(db, b.id, clashAt))[0]?.status).toBe('active');
-  const secondClash = nextClashAt(clashAt, { startsAt: at, speed: 1 });
-  await db.transaction((tx) => settleProtectionAtClash(tx, season.seasonId, secondClash));
-  expect(await stock(a.id)).toMatchObject({ gold: 100 });
-  expect(await stock(b.id)).toMatchObject({ gold: 100 });
-  expect((await readAgreements(db, b.id, secondClash))[0]?.status).toBe('refunded');
+  expect((await readAgreements(db, a.id, at)).map((offer) => offer.id)).toEqual([kept.id]);
 });

@@ -16,7 +16,6 @@ import type { SlotBuilding, StockAmounts, StockCost } from '../config/economy.ts
 
 import type { AgreementView } from '../agreements.ts';
 import type { AidView } from '../aid.ts';
-import type { CampaignView } from '../campaigns.ts';
 import type { DailyDecree } from '../config/decrees.ts';
 import type { PublicPact, ScoutReport } from '../season/politics.ts';
 import type { FinalStanding, NextSeasonVotes } from '../season/finalStandings.ts';
@@ -120,7 +119,6 @@ export interface SeasonMapView {
   };
   myKingdomId: string | null;
   shieldHoursLeft?: number;
-  campaigns?: readonly CampaignView[];
   agreements?: readonly AgreementView[];
   aid?: readonly AidView[];
   pacts?: readonly PublicPact[];
