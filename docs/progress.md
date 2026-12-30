@@ -27,14 +27,13 @@ The cleanup of 2026-12-31 moved things:
 - `ui/tsAssets.ts` is now `ui/gameArt.ts` (`loadGameArt`), and `ts:` texture keys are gone.
 - `docs/` was rewritten. If a document conflicts, keep the one on `main` and add your own facts in a line or two.
 - Unused rules, refusal codes and the old Hex battle code were removed from `packages/shared`, `errors.ts` and `format.ts`.
+- Joint campaigns and paid protection were deleted from the code. Their tables (`campaigns`, `protection_clashes`) and
+  `diplomatic_agreements.escrow` are still in the database, unused.
 - Deleted files are in the tag `pre-cleanup-2026-12-30` and in git history.
 
 ## Next
 
 - Next season's list and what Hesham approved: [al-mamalik-version-2.md](al-mamalik-version-2.md).
-- Found on 2026-12-31, waiting for Hesham:
-  - Joint campaigns and paid protection only work with the removed daily war hour, so no player can reach them. Bring them back on
-    arrival time, or delete them.
 - Open design findings, none approved, are in the "Design review" part of the archived progress file: repeated attacks, how hard the
   planning screen is to learn, and how strong the defence is.
 

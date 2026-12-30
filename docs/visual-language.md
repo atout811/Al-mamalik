@@ -11,7 +11,7 @@ One painted style everywhere: map, buildings, soldiers, battle and interface.
 - Warm dark-brown outline, light from the upper left, soft shadow to the lower right.
 - Carved cedar, brass, parchment, limestone domes, arched gates, a little gold. Reference: the
   [capital](../apps/client/src/season/capital-b.png) and its [building angle](visual-refs/building-angle-b.png).
-- Never: pixel art, ready-made packs, web panels or forms, magic wizards, pharaonic symbols.
+- Never: pixel art, web panels or forms, magic wizards, pharaonic symbols.
 - Icon and loading screen: a gold crown with a turquoise diamond on burgundy.
 
 Soldiers have their own page: [characters/art-style.md](characters/art-style.md).

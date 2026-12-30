@@ -52,13 +52,15 @@ Next season's decisions live in [al-mamalik-version-2.md](al-mamalik-version-2.m
 - 2026-12-23 · Allies send up to 30 soldiers on top of the 100, in defence and attack. That is what gives alliances a use.
 - 2026-12-23 · Approved, not built: a public gold bounty on a region. Its numbers need his approval.
 - 2026-12-23 · Rejected: a shared points pot, alliances with a goal, secret pacts, gold deposits, a secret vote on the winner.
+- 2026-12-31 · Joint campaigns and paid protection are deleted. They only worked with the old daily war hour. Allies still send
+  soldiers, and trade and passage agreements stay.
 - 2026-12-25 · A passage shows the traveler the land it opens. Garrisons stay hidden.
 - Idea, not designed: a "last stand" for a player who lost nearly everything (2026-12-14).
 
 ## Look and screens
 
 - 2026-11-21 · Everything is drawn in Phaser. The game must never feel like a website.
-- 2026-12-20 · One painted style everywhere, Arabian Dawn. No ready-made art packs; the last Tiny Swords pieces left on 2026-12-31.
+- 2026-12-20 · One painted style everywhere, Arabian Dawn. The last Tiny Swords pieces left on 2026-12-31.
 - 2026-12-22 · Twenty player colours, and a symbol on the flag as a second cue.
 - 2026-12-23 · Notifications are calm: attacks at once, the rest grouped. Players called the old ones spam.
 - 2026-12-23 · The game downloads its files once and keeps them on the device.
@@ -72,6 +74,5 @@ Next season's decisions live in [al-mamalik-version-2.md](al-mamalik-version-2.m
 - 2026-12-23 · Look at a result critically twice before showing it: the thing itself, then how it behaves in the game.
 - 2026-12-24 · Patch notes only for important changes that affect play.
 - 2026-12-30 · `main` is the main branch. `codex/deploy-playtest` only moves by a push from `main`, on Hesham's word.
-- 2026-12-31 · The repo stays public for now. Never add ready-made art packs to it.
 - 2026-12-31 · The code is the source of truth. Documents hold the idea of the game and are corrected to match the code.
 - 2026-12-31 · The review team runs only when Hesham asks for it. It is no longer a required step.

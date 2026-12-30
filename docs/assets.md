@@ -4,7 +4,7 @@ Everything in the game is our own work or free to use. Raw files stay in `art-sr
 
 ## Art: ours
 
-No external art pack is used. Two ways of making it:
+All art in the game today was made for it, in two ways. If we use or adapt a ready pack, write its source and licence here.
 
 - **Local model:** ComfyUI with FLUX.2 klein 4B, using our approved capital as the style reference. Prompts are in `tools/art/jobs/`.
 - **Codex image generation** (OpenAI), from our own references, then cut out by scripts.
