@@ -344,7 +344,354 @@
   - **Open:** fun with real people; real phone; server storage of cues, bots using plans, more soldier types. No rule here is approved for seasons.
   - **Run:** `pnpm --filter @mamalik/client exec vite --port 5294` in the worktree, then `/?trial=1`.
 
-- **2026-12-23 · إعادة الشرح** from `codex/replay-guide`, approved for `codex/deploy-playtest` by the owner. The season’s المزيد menu and room lobby now offer Sanad’s introduction beside audio settings. Accepting restarts local training and map guidance against the current kingdom, even beyond three regions. Declining a replay preserves guide memory. See `apps/client/src/guide/{guidePanels,guideState}.ts`, `season/SeasonMapScreen.tsx`, `screens/Rooms.tsx`, patch note `2026-12-23-replay-guide`. Client typecheck and 1,206 tests passed. ESLint reported three existing hook warnings. Observed on Edge 390×844 (local bot1) that skipping returned to the map and starting opened training, then Sanad highlighted the barracks step after skipping combat. Lobby, expanded kingdom and physical phone untested. Next verify the published build and phone flow.
+- **2026-12-30 · `MAP-01` 95 regions with open roads approved and in the code (Claude).** Same worktree and branch as the river map, not
+  committed. `RIVER_LAYOUT` in `config/mapgenRiver.ts` replaces the 73 region layout. It adds two lands for each kingdom between its reserved lands and the bridges; the world is
+  1.127 times wider, so lands keep their size. Run with `--map river`. 182 roads; castle 6 roads away, not 5; nearest tower 4 or 5.
+  - **Simulated, 11 bots, `--war`, full 7 days, the same 6 seeds each, averages,** 73 / 95 with mountains between the new lands of two
+    neighbours / 95 with a road there (the approved one). Keen bots: player battles 228 / 210 / 226; on day 2 15 / 6 / 8; in
+    the middle 108 / 80 / 75; opponents per player 5.1 / 4.3 / 4.8; free land after day 2 15 / 25 / 26, after day 4 2 / 2 / 2; first-to-last
+    gap 155 / 157 / 152 (varies too much to rank). Bots with 2 or 3 visits a day, 73 / 95 with mountains: player battles 15 / 6, free land at the
+    end 24 / 39. No invariant broke.
+  - **Clear:** 95 calms day 2 and gives each player more land, but free land still ends on day 4 or 5, and the middle is quieter. The size of the
+    map does not make free land last. **Hypothesis:** guards or army cost would. Bots cannot show whether it feels roomier.
+  - **Checked:** shared map 95, client map drawing 7 and server river 3 tests after the change, the whole client season folder (1,109) before it, types, lint, format; seen at 390 px in headless Edge, 60 frames a
+    second, home, middle zoom and world. Not on a real phone. `run.ts` now prints a `river:` line with these numbers.
+- **2026-12-30 · `MAP-01` map events simulated on the `arena` shape, no approval (Claude).** Hesham asked to rethink the map, with events on the
+  map itself, and to try "tide" (middle under water, opens in steps, part floods again). No game code changed; `tide.ts`, `run7.ts` and
+  `sum7.mjs` are in the same scratchpad and edit only the in-memory test database.
+  - **Simulated, 11 keen bots, `--war`, full 7 days, 4 seeds each, averages,** in the order static / opens at 48 h and 96 h / the same plus
+    a flood for the last 36 h / towers move daily / opens at 24 h and 96 h / that plus moving towers. Player battles 259 / 255 / 248 / 259 /
+    250 / 257. Middle battles after hour 121: 47 / 48 / 23 / 51 / 48 / 41. Day 2 battles 23 / 39 / 35 / 24 / 24 / 24. First-to-last gap
+    134 / 122 / 135 / 111 / 159 / 138. Kingdoms left with their core only 2 / 1 / 1 / 0.3 / 1.8 / 0.5. No invariant broke.
+  - **Clear in every seed:** the flood halves late fighting in the middle, and opening at 48 h crowds day 2. The gaps vary too much between
+    seeds to rank the rest; moving towers look best. Bots cannot show whether new land is exciting. Moving towers were not tried on `river`.
+  - **Preview drawn (no approval, no game code changed):** `arena`, `river` and `passes` (the river's roads, with ridges in place of water) in the
+    real `SeasonMapScene`, 11 players, 73 regions, headless Edge at 390x760 and full size. Files in the same scratchpad under `look/`
+    (`preview.ts`, `capture.mjs`). Every road has a shared border or a bridge and none crosses a third region. Not checked on a phone.
+  - **Hesham picked `river` on 2026-12-30** (`docs/decisions.md`). Moving towers were then simulated on it, not approved.
+  - **Simulated on `river`, fixed / moving towers, 11 keen bots, `--war`, full 7 days, the same 6 seeds each, averages:** player battles
+    249 / 267 (more in 5 of 6 seeds); first-to-last gap 149 / 136 (smaller in 4 of 6, not reliable); battles at a tower 44 / 40; middle
+    battles after hour 121 44 / 47; different opponents 5.5 / 5.0; kingdoms with their core only 1.0 / 1.2. No invariant broke. The smaller gap
+    seen on `arena` is not confirmed. A tower on outer land drew as many battles a day as one in the middle (2.0). Bots do not know
+    the next place a day ahead, so preparing and bargaining are not measured.
+  - **Second drawing of `river`, a proposal:** existing sand, palm, wood and mountain art in the middle, towers 1.5 times larger on a gold
+    ring, a dashed ring where the tower goes next (`look/capture2.mjs`). Desktop render only.
+  - **Decided 2026-12-30:** 73 regions; fixed towers, daily moving as a season option; the second drawing was rejected.
+  - **Three concept pictures; Hesham chose the royal garden with touches of the ancient capital:** made by Codex image generation over the `river` drawing: royal garden, castle mountain, ancient
+    capital (`look/art/garden.png`, `highland.png`, `oldcity.png` in the scratchpad). Pictures only, not game assets.
+  - **Royal garden pieces previewed (2026-12-30, not approved yet):** 26 cut pieces from Codex image generation (trees, orchard, cypress,
+    rocks, ruins, fountain, flowers, blossom, a new tower lit and unlit) stand in the real `SeasonMapScene` with a brighter ground, a lake
+    round the castle and six bridges. Audit: 73 regions, 138 roads, 17 bridges, no road without a shared border and none through a third
+    region. Seen in desktop headless Edge at phone size only; not on a real phone, frame rate not measured, no game code changed.
+    Raw sheets, prompts, cut pieces, preview code and pictures: `art-src/premium/raw-garden/` (git-ignored, this computer only).
+  - **Approved 2026-12-30:** Hesham approved the garden pieces; they are in the game on `feat/v2-bridge-river` (below).
+- **2026-12-30 · `MAP-01` river map and `MAP-02` reserved lands built, not committed, not merged, not live (Claude).** Worktree
+  `../Al-Mamalik-river`, branch `feat/v2-bridge-river` from `75c780a`.
+  - **Map (73 regions, replaced the same day by 95, above):** `mapgenRiver.ts` (config and generator): 11 players, 73 regions, 138 roads, 11 river bridges, castle 5 roads from every
+    capital, fixed towers on 4 banks. The nearest tower is 3 roads away for 8 capitals and 4 for the other 3. Other room sizes fall
+    back to the islands map. `riverGeometry.ts` draws it.
+  - **Reserved lands:** `core_of_kingdom_id` is set at the start while the land stays neutral, so no migration. The server refuses every
+    other kingdom's march, redirect and preview (`region_reserved`); once taken it is core land. The guide picks it first and the
+    region card says whose it is.
+  - **Royal garden in the game (approved pieces, same day, same branch, not committed):** `tools/art/build_garden.py` packs 22 pieces into
+    `season/garden.webp` (430 KB) and the lit tower into `landmark-tower-garden.webp`. `gardenPlan.ts` places them, each region by itself,
+    off roads, sites, building slots, streams and the lake shore; unseen land shows none. `riverGeometry.ts` adds the castle's lake and six
+    bridges (drawing only, the lake is the castle's land). `mapGround.ts` paints the brighter ground. A held tower's pennant takes the
+    holder's colour in place of the small flag. Other maps keep their look.
+    Client 1,330 tests, types, lint, production build. Headless Edge on this computer: ground painted in 1.0 to 1.4 s and about 57 frames a
+    second; with the processor slowed 4 times, 2.2 s and 53. The slow opening seen before was the covered browser pane (1.5 frames a
+    second), not the map. Seen at 360, 390 and 430 px: start, world, middle, castle. Not seen on a real phone.
+  - **Checked:** shared 562, client 1,325 (1,122 of them, `season` and `guide`, again after the last card text), server 297, worker 14
+    tests; types, lint and format of the changed files. One 4-day season of 11 keen bots (`--map river --war`): 87 battles, attackers
+    63%, 0 violations. Seen at 390x844 in the browser pane: world, home, both reserved cards.
+  - **Not checked:** a real phone, the guide played through to both lands. The daily moving-towers season option is not built. `LIVE_SEASON` still uses the islands map; the patch note
+    goes in when it switches.
+- **2026-12-30 · `MAP-01` new shapes simulated, no approval (Claude).** Hesham fears the ring will look dull and found an 11-island "necklace" idea too: players
+  isolated, too little clash in the middle, islands not required. Compared one continent with an open middle (`arena`, 73 regions), the
+  same with a ring river and 11 bridges (`river`, 73) and two facing rows (`valley`, 80). No game code changed. Scripts are only in the
+  session scratchpad `.../368214114055/scratchpad/shapes` (`maps.ts`, `metrics.ts`, `run.ts`); they import `../Al-Mamalik-war`.
+  - **Road counts, 11 seats, first 3 land steps after the core:** rivals in reach: live map 4 to 6, ring 2, necklace 2, arena 6, river 6,
+    valley 5 to 10. Castle distance is equal for every seat except in the valley (3 to 5). The ring is an approximate rebuild.
+  - **Simulated, 11 keen bots, `--war`, first 4 days, 3 seeds each, averages:** player battles live 123, ring 84, arena 123, river 124,
+    valley 110; different opponents per player 3.4 / 3.0 / 4.1 / 3.9 / 4.4; players with at most one opponent 1.3 / 2.0 / 0.7 / 0 / 0.7;
+    points gap 73 / 99 / 87 / 87 / 79; battles at castle or towers 27 / 14 / 25 / 19 / 21.
+  - **Limits:** 3 seeds, so only the ring's lower fighting is clear. New maps start with the 3 core regions already owned, the live map with
+    one; about 140 neutral guards were counted as the players' in all maps but the live one. The count of battles near the castle failed in
+    some runs and is not used. Not drawn in the real map scene, no phone, no real people. **Next:** Hesham picks a shape to preview.
+- **2026-12-29 · `WAR-01` implemented for new seasons, merged and live (Claude).** Worktree `../Al-Mamalik-war`, branch
+  `feat/v2-war-rules` from 762ab4b. On Hesham's word fast-forwarded to `codex/deploy-playtest` as `75c780a`. Gate `seasons.config.warRules` (`LIVE_SEASON.warRules: true`);
+  running seasons keep their rules. Numbers in `packages/shared/src/config/warRules.ts`, logic in
+  `packages/shared/src/season/warRules.ts` and `apps/server/src/services/warRules.ts`.
+  - **Behavior:** 100 soldiers about 4 h per barracks, orders up to 150; half the defender's own fallen return after a
+    held defence; one army per kingdom and target until its battle ends; a region cut from the capital trains twice as
+    slow, gets nobody from the main land, and shows a map mark, card text, inbox card and push; soldiers walk in from
+    connected inner regions up to 100, leaving 50, with a switch per region.
+  - **Choices made while building, not in the approval:** a region with an enemy army on its way gives nobody; the switch stops
+    receiving, not giving; groups under 5 do not set out; queued training takes room under the 150 cap, so a full order
+    can block a refill; an ally's fallen do not return; one army also covers bandit land.
+  - **Deployed 2026-12-29:** `20261229180000_war_rules.sql` applied to the live playtest DB first (listed there as `war_rules`), then the push.
+    CI, Cloudflare Pages and both Northflank services succeeded; the live client carries the new note and the live API has
+    the refill route. The running season in تيست has no `warRules` flag, so it keeps its rules. Dev DB not migrated.
+  - **Checks:** shared 556, client 1322, server 294, worker 14 tests passed; typecheck, format, build clean; lint 0 errors,
+    7 hook warnings in `SeasonMapScreen.tsx`. Local playtest screens viewed at 360, 390 and 430 px. That pass moved the
+    switch below the attack button, dropped seconds from long times, fitted the dock time and shortened the siege card.
+    A 7-day bot season with `--war` (6 players, seed w1) had 164 battles, attackers won 50%, 0 invariant violations.
+  - **Simulated, siege rerun (4 maps per variant, 6 bots, 4 days, other four rules on), captures / attacks by players:** no siege
+    51/111, approved siege 34/106, old hard siege 46/115. No sign of snowballing; runs vary too much to claim fewer captures.
+  - **Open:** a real phone, feints that pull soldiers out, real people. **Next:** watch the first season that starts with the flag.
+- **2026-12-29 · Next season `WAR-01` rules, the simulations before the build (Claude).** Hesham approved siege, slow training, half of the
+  wounded returning and one army per target (`decisions.md`). Study code is uncommitted in worktree `../Al-Mamalik-v2sim`,
+  branch `study/v2-war-rules` from 762ab4b: switches in `apps/server/src/services/v2Study.ts` (`V2_TRAIN`, `V2_WOUNDED`,
+  `V2_ONE`, `V2_SIEGE`), `apps/worker/src/season/waveStudy.ts` and `study.sh`. No game code, live write or patch note.
+  - **Simulated, one region against fresh waves of 100 (600 sieges per row, level 1, no fort, no traps):** two waves held
+    by 100 men 6% to 14% with half the wounded back, by 150 men 26% to 36%. Three waves 0% to 2% and 6% to 18%.
+  - **Simulated, bots (6 players, kingdoms map, first 4 days, 3 maps per rule set, totals):** repeats by the same attacker
+    within 3 h of a repel 31 today, 0 with the new rules. Captures 65 today, 58 / 61 / 56 with the new rules at today's
+    training speed, 2 h and 4 h. Attacker wins 50% today, 67% / 64% / 63%. The attacker's gain is there without slow
+    training; its cause is not established. Neutral land on day 1 27 against 31 / 31 / 26.
+  - **By garrison, all four sets together:** attackers won 85 of 94 against fewer than 50 men, 134 of 229 against 50 to 99,
+    21 of 78 against 100.
+  - **Limits:** the same seed does not repeat exactly (captures 56 and 65 for today's rules), so gaps under about 10 mean
+    nothing. Bots train far less than the busiest friends, so they cannot choose between 2 h and 4 h. Map was the
+    one-protected-capital map, not the 93 ring.
+  - **Read in code:** a level 1 barracks takes 25 per batch and 4 batches, so its queue is 4 h of work at the new speed; a level 3
+    barracks trains 40% faster. **Proposed only:** let one order fill the queue.
+  - Hesham rejected automatic training and chose soldiers walking in from inner regions. The bots above never moved
+    troops between their own regions, so those runs understate the defender.
+  - **Simulated, refill from inner regions (`V2_PULL`), on top of the four rules at 4 h training, 4 maps each, totals:** no refill 75
+    captures in 112 fights, refill after a held defence 67 in 107, refill also when an attack leaves 48 in 109 (lower on every
+    map: 19/22/22/12 to 17/9/12/10). Defenders stood at 100 in 13, 31 and 72 fights. Walkovers 3, 10 and 8. Refills to
+    100, leaves 50 inside, walks 1 game hour per road. No invariant broke. Feints and the off switch are untested.
+
+- **2026-12-28 · Next season V2 review, `BAL-02` framework & `MAP-01` clean Phaser previews** on `codex/crown-branding` at `04ed707`, uncommitted.
+  Reviewed all 10 non-map items in [الممالك Version 2](al-mamalik-version-2.md) against live `codex/deploy-playtest`
+  (`762ab4b`) code and the 153-battle audit. Hesham approved the `BAL-02` passive character-skills framework
+  (4 passive skills per character in the kingdom upgrade screen, pick 2 season-long with 1 respec, unlocked
+  across 2 era-paced upgrade levels, painted `VFX` on trigger, Sanad prototype + simulation first); recorded
+  in `al-mamalik-version-2.md`, `decisions.md`, and `GDD.md` §7. Audited Codex's 93/115 four-island preview
+  (found disconnected roads, missing `walls`, far-zoom label overlaps, 28 spider bridges, and 11-player hardcoding)
+  and rendered 3 clean scalable Phaser `SeasonMapScene` candidates (`two73`, `two95`, `ring93`, headless Edge
+  390×730 wide/close + full) with real painted mountain ridges and 0 road/bridge geometry errors (`two73`: 73
+  regions, 8 bridges, 5 roads to castle, minRadius 35; `two95`: 95 regions, 8 bridges, 6 roads to castle,
+  minRadius 26; `ring93`: 93 regions, 0 bridges, 6 roads to castle, 8/11 tower-block stability, minRadius 83).
+  Awaiting Hesham's map shape/size choice before building the real generator and `MAP-02` server reservations.
+  No game code, live writes, or patch note.
+
+- **2026-12-28 · Next season only** on `codex/crown-branding` at `04ed707`, uncommitted. Recorded Hesham's
+  three-region floor after Sanad's two conquests in GDD and decisions. Read-only SQL adjacency audit below.
+  Read [الممالك Version 2](al-mamalik-version-2.md) before next-season work. Hesham approved 71 regions for
+  11 players, two reserved conquests per capital and UX-01. Hesham wants more space before contact.
+  MAP-01 four-island Phaser previews for 93 and 115 ready below. Await size and layout selection.
+  MAP-02 server reservations remain pending.
+  Keep technical handoffs here. No game changes, live writes or patch note.
+
+- **2026-12-28 · Live war analysis** on `codex/crown-branding` at `04ed707`, uncommitted. Read-only Supabase
+  counts verified against the player and pair totals below. Follow-up replay audit used deployed code at
+  `762ab4b` (all 153 logs are sim_version 15). Edge checked the external war153.html report across 153
+  selections at 390px and the 75 equal-size filter. No production writes, game changes or patch note.
+  Next check after day four closes is whether the fighting spreads beyond the same four players.
+  Shield comparison and repeat-wave test await owner approval. See Design review for the 153-fight audit.
+
+- **2026-12-27 · Armies sheet & `kitRow` text overlap fix** — merged into `codex/deploy-playtest` (`762ab4b`, fast-forward from `ac58f82`) and pushed to `origin` on the owner's word ("ادمج وارفع").
+  - **Root causes fixed:** `myArmiesCard.ts` put the full 7-unit `unitsLine` in moving-army row titles (causing 3-line wrapping), and `kitRow` placed `title`/`subtitle` at fixed Y offsets inside a fixed `h` without growing the nine-patch or reporting expanded height to `PanelScene`.
+  - **Changed:** `apps/client/src/ui/kit/text.ts` (`measureTextWidth`), `apps/client/src/ui/kit/parts.ts` (`kitRow` dynamic value reserve, vertical stacking with `ROW_PAD_Y = 11` / `ROW_SUB_GAP = 3`, auto-growing nine-patch + hit rect, `patchKitRow` rebuild fallback on height/value growth), `apps/client/src/ui/panel/PanelScene.ts` (`return row.height || rowH`), `apps/client/src/season/myArmiesCard.ts` (moving armies show `action + target (N جندي)` in `title` and `shortUnits` in `subtitle`, with non-breaking spaces to avoid orphan wraps), `apps/client/src/updates/patchNotes.ts` (`2026-12-27-armies-sheet-layout`), plus tests in `text.test.ts` and `bottomNav.test.ts`.
+  - **Verified:** `@mamalik/client` 89 test files / 1,320 tests pass, `pnpm typecheck`, `eslint` + `prettier --check` on touched files, and `vite build` clean; visual QA in headless Edge via CDP at 360x740, 390x844, 430x932, and a 3-line stress-test row at 360x740 confirmed zero text overlap or border clipping.
+  - **Unverified / open:** physical phone with loaded Google Fonts `Cairo` (sandboxed headless Edge fell back to system Arabic font) and live deploy check after CI/hosting completes.
+
+- **2026-12-27 · Repeat attacks during absence** on `codex/crown-branding` 04ed707, review only, uncommitted.
+  See Design review for training, queued waves and a spacing test. Prioritize absence fairness alongside
+  planning UX. Next decision is scope of repeat protection. No production write, game change or patch note.
+
+- **2026-12-27 · Battle planning UX priority** on `codex/crown-branding` 04ed707, review only, uncommitted.
+  See Design review for the hidden trap entry and preview saving pending defence changes on aa41cb5.
+  Next decision is approval for a focused planning flow and safe preview. No game change or patch note.
+
+- **2026-12-27 · Trial war review** on `codex/crown-branding` 04ed707, uncommitted. Read-only Supabase
+  season f373e839 through 01:15 Cairo and local replay experiments on aa41cb5 below. No gameplay change
+  or patch note. Next, check whether players understood routing and the two different defences at بر العقيق.
+
+- **2026-12-26 · C season review** on `codex/crown-branding` 04ed707, uncommitted. Hesham asked to check
+  five wins per day against the whole season. See Design review for map capacity and a proposed shared
+  crossing. Next, test sparse and full rooms on paper before approving any gameplay. No patch note or code.
+
+- **2026-12-26 · C PvP research only** on `codex/crown-branding` 04ed707, uncommitted. Before choosing a
+  format, Hesham wants precedents and failure cases, especially an absent opponent. See Design review for
+  evidence and a neutral crossing test. Open question is how live play fits mutable defences at arrival.
+  No gameplay change, approval, patch note or new gameplay tests.
+
+- **2026-12-26 · Thread scope C** (Hesham) explores a mini-RTS where live matches drive the shared map.
+  Keep the B discussion independent. Concept review on `codex/crown-branding` 04ed707, uncommitted.
+  See Design review for the convoy proposal and 24 existing scorpion tests. Next decision is whether to
+  prototype two linked encounters outside the season. No implementation, rule change or patch note.
+
+- **2026-12-26 · Thread scope B** (Hesham): explore async kingdom strategy with short live PvE here.
+  RTS-first C is a separate discussion. Review only on `codex/crown-branding` 04ed707, uncommitted.
+  Next decision: test whether a live lesson transfers to an independent map choice. No rule change or patch note.
+
+- **2026-12-26 · Complexity and felt impact, review only** on `codex/crown-branding` 04ed707, uncommitted.
+  Owner reports supersede the expedition as the next review priority. See Design review for aa41cb5 matched fights.
+  No game or patch note change. Next decision: test one visible army choice and compare planned vs live control.
+
+- **2026-12-26 · Day-three surplus (owner and friends), review only** on `codex/crown-branding` 04ed707, uncommitted.
+  Prioritize meaningful spending and play after upgrades, ahead of further comeback changes. Verified upgrade totals and
+  a capital-only example against aa41cb5 below. No game change or patch note. Next decision: try a two-stage expedition.
+
+- **2026-12-26 · Neon's ideas for short visits, review only** on `codex/crown-branding` at 04ed707, uncommitted.
+  Compared the 25 Dec trial snapshot below with `git show aa41cb5:<path>` on the local deploy ref (see Design review).
+  No gameplay change or patch note. Next, if Hesham approves, test a friend’s training defence with the group.
+
+- **2026-12-25 · Day-2 slump in the trial season (Claude), findings only.** Read from the live database at 15:08 Cairo, about 26 h after
+  the start and 6 h after the war opened, and from `origin/codex/deploy-playtest` 23eb61f. Nothing changed in the game.
+  - **Observed:** 31 of 35 ordinary neutral lands and both towers are taken; two kingdoms hold 23 of the 44 owned lands; 6 of 11 have
+    only a capital. Of those, two never opened the season, one left on day 1, three first built on day 2 (09:46, 09:59, 14:37). The first
+    of them found all its neighbouring lands taken. The five that expanded have pacts in 6 of their 10 pairs. Two battles between
+    players so far, both against a one-land kingdom. Nobody has more than 10 points.
+  - **Observed in code:** the help for the last three (GDD §11, `CATCH_UP`) is not used anywhere in server, worker or client.
+  - **Proposed, not approved:** help for trailing active kingdoms, the castle earlier in this season; for the next season reserved
+    home lands, land opening in waves, one contested land a day, no points for a plain non-aggression pact.
+  - **Not checked:** what the players themselves say, and no simulation of any proposal.
+
+- **2026-12-24 · Battle guide posters and video, delivered locally (Claude)** in `../Mamalik-BattleGuide/`: eight 1080x1920 posters
+  (`posters/`) and a 2:01 explainer (`Mamalik-Battle-Guide{,-WhatsApp}.mp4`). Rules and numbers read from 386115a. Art by Codex, voice by
+  Gemini 3.8 TTS. All 15 lines are narrated; `finish.sh` there rebuilds the video. No game change, patch note or commit. Not posted, not checked on a phone.
+
+- **2026-12-24 · Land capture and battle ending (Claude).** The owner approved the look from the video. Finished on
+  `study/land-and-ending` (worktree `../Al-Mamalik-moments`), commit 955bdcf, merged into `codex/deploy-playtest` on the owner's word
+  ("ادمج وارفع"), during the trial season; its handoff and decision are on that branch. Launch entries `moments-api`, `moments-client`.
+
+- **2026-12-24 · New-player guide review (Claude).** The owner then approved it: built on `feat/guide-refresh` (worktree
+  `../Al-Mamalik-guide`), not merged; its handoff is on that branch. The review, at 0b1126d: Played as a new player at 390x844 in headless Edge on a fresh local season
+  with the new-season flags (launch entries `guide-trial-api` / `guide-trial-client`), one run, up to the first won land.
+  - **Observed:** all five map steps can be finished in one short visit and the guide says goodbye before the first army arrives (1 h 28 min
+    away). It never mentions points, the season's length, eras, the 3-point land race, resources or the second free builder.
+    The pact step lights a 12-hour pact on day one, which ends before the war opens. The attack step passes over the buff and
+    the paid preparation, and the second "confirm" tap for sending everyone is not explained. Sanad is absent on the defence
+    board, and opening and closing it completes the step. After the first win only the "idle workers" pill remains.
+  - **Bugs seen:** the army tab says "٢٥ من ١٨ جندي، ١٢ بيقاتلوا" (hard-coded in `trainCard.ts` 1209-1214, real limits 150 and 100);
+    `attackedAlready` still assumes a start with 3 regions, seasons on the kingdoms map start with 1 (read in code).
+  - **Proposed, needs the owner's approval:** first visit in a new order with the goal and resources, a return step after the
+    first win, one-time tips when a system first matters, and a guide page. This would bring forward parts 3 and 4, which the
+    2026-12-21 decision left until someone who never played has tried parts 1 and 2.
+  - **Not checked:** real phone, an actual new player, the war and castle days, x8 speed.
+
+- **2026-12-24 · Mobile UX and button layout review (Claude).** The owner then approved a revised layout: built in
+  `../Al-Mamalik-home`, branch `feat/home-layout`, merged into `codex/deploy-playtest` as 7f3baf7 and live; its handoff is on that branch. The review: Season map played at
+  390x844 and 360x640 in headless Edge on a copy of the allied-soldiers trial data (891bbc4). No game change or patch note.
+  - **Observed:** the lone alert chip reads "وفيه ١ كمان" with nothing before it (`inboxStack`, only battles count as shown) and
+    stays over open sheets; the send button of the attack sheet is below the first screen, no `bottomBar`; the first advisor step
+    says "ابني ثكنة" to a kingdom with 112 soldiers while four stores are full; the first nav tab changes its name and is a zoom
+    toggle; Diwan sits in both News and More; rank and time left are only in More; the zero in "٠ من ٢" reads as a dot.
+  - **Proposed:** fixed five tabs with Diwan, up to three context buttons at the lower right, world toggle at the lower left, rank
+    and time chip, pinned send button. This reopens the 2026-12-05 four-tab decision and the player feedback that moved the
+    season line to the menu, so it needs the owner's approval.
+  - **Not checked:** real phone, a live season with marching armies, formation and replay screens.
+
+- **2026-12-23 · Promo delivered locally** in `../Mamalik-Promo23/Al-Mamalik-Dec23.mp4` from deployment notes through 0b1126d. Local trial footage and illustrative allied troops. No game changes or patch note on `codex/crown-branding` 04ed707. Not posted or tested on a physical phone.
+
+- **2026-12-23 · Allied soldiers (Claude), merged into `codex/deploy-playtest` on the owner's word ("ادمج وطبّق").** Worktree
+  `../Al-Mamalik-allies`, branch `feat/allied-soldiers` from 9e82e14, rebased on 0640659. Rules: `docs/decisions.md`. Patch note
+  `2026-12-23-allied-soldiers`.
+  - **Migration:** `20261223230000_allied_soldiers.sql` applied to the live database before the push and read back; no season was
+    active and no aid row existed. Not applied to the dev project.
+  - **Live, checked after the push (891bbc4):** CI green, the site carries the patch note, `/health` is ok and the server answers the new
+    withdraw route and no longer the old preview route. No battle with allied soldiers was played on the live version.
+  - **Built:** `services/aid.ts`, `march.ts`, an allied squad in the sim, and the request, send, withdraw, warning, inbox, armies
+    and result screens.
+  - **Played at 390 px in the local client, before the rebase:** 90 + 30 attacked 70 + 30; request, answer, warning with the ally's
+    name, battle with both allied squads, result, survivors home, withdrawal and its notice.
+  - **Fixed at the merge:** the trial page's side ambush would have been counted as the ally's squad beside eight squads; and a
+    divided allied squad could report 31 survivors of 30.
+  - **Open, older than this work:** when a squad divides, the sim can round a half up by one man (15 shown as 16), so
+    `remaining` can be one too high. Losses are right. Not changed, since it touches every battle.
+  - **Tests after the rebase:** shared 506, client 1,235, server and worker 281, typecheck, lint, format and build clean. Run server
+    tests alone with `--maxWorkers=6`: under load their set-ups and worker messages time out.
+  - **Not checked:** a real phone, push delivery, and the loot split, refusal and defender's send-home on screen (server tests only).
+    A replay does not mark which squad is the ally's.
+  - **Next:** the Diwan (who is allied with whom, offer a pact from it), then the bounty.
+
+- **2026-12-23 · Politics review (Claude), findings only.** Read from `origin/codex/deploy-playtest` 9e82e14 and counts from the
+  live database. Allied aid, paid protection and campaigns cannot be used in live seasons. Details in Design review.
+  Hesham then approved allied soldiers on both sides, bounties and the public Diwan, and rejected the points pot
+  (`docs/decisions.md`, GDD §10). He put allied soldiers on top of
+  the 100 limit and rejected the other alliance ideas too. He then approved the detailed rules of allied
+  soldiers and asked for the build (entry above).
+
+- **2026-12-23 · Haddam + Watar combo, simulated, promising, not approved (Claude).** Same scratch copy of 58ca509, no game
+  change. Rule tried: for the 8 s after Haddam breaks a Sanad squad's wall, Watar aims at that squad first, his arrows hit
+  it 4 times as hard and lose the ×0.6 cut for shooting into a melee (6.7 times today's hit there). With the rule off the
+  copy matched the original in 160 of 160 battles.
+  - **Simulated, 800 battles per version (10 by 10 armies, 4 grounds):** attacker wins 26.8% to 33.0% (gain 4.0 to 8.5).
+    Aiming alone gives 27.5%, so the gain comes from the arrows. A 2.2 version gives 30.6%. Watar hits the broken squad
+    in 89% of battles, and it lasts 4.8 s (median).
+  - **Simulated, 60 varied armies, 1,740 battles per version:** armies with both go 58.6% to 59.5%, armies with 30 or more
+    Sanad 53.2% to 52.0%. Warning: armies with both in the top ten go from 4 to 7, and the pair was already strong.
+  - Watar saving arrows until the wall breaks: 35.0%, but it costs armies with neither soldier 2.5 points. Not advised first.
+  - **Open:** buffs, traps, forts and unit levels were not in these battles, and no replay was watched. Needs the owner's
+    approval before any build. No patch note or commit.
+
+- **2026-12-23 · Shoela + Barq combo, simulated and not recommended (Claude).** Experiment in a scratch copy of 58ca509
+  (`sim_version: 15`), nothing in the game changed. Rule tried: Shoela's fire opens Sakhr's spears for a few seconds so
+  Barq can ride past or charge. With the rule off the copy matched the original in 160 of 160 battles.
+  - **Simulated:** 10 attacking by 10 defending armies on 4 grounds, 2 seeds each. Best simple version (opens on the first
+    volley, 5 s): attacker wins 64.9% to 66.1%, and Barq hits the opened squad in 4% of battles. With a cue made for it
+    ("go when the spears open") he hits in 19%, but the army wins 58.8%, less than riding at once.
+  - **Why:** Shoela beats Sakhr alone. The opened squad is dead or fleeing 2.4 s later (median), before Barq arrives.
+  - **Lesson for other combos (hypothesis):** the setter must not kill the target, and the finisher must already be in reach.
+  - The oil and Shoela combo belongs to another agent and was not touched. No patch note or commit.
+
+- **2026-12-23 · Painted battle effects, study only (Claude)** in `~/Downloads/Mamalik-Effects/Effects.mp4`, live battle against the same battle with painted effects. Owner has not judged it yet. No game edits, patch note or commit.
+  - **Direction (owner):** set aside all soldier walk studies, Codex's and Claude's, as too fine a detail for small, crowded soldiers. Look at battle effects, each character's skill and the traps on the live soldiers instead. The study files are kept.
+  - **Observed in the live replay (58ca509):** charges, breaches, shield walls and bursting pots reach the player mostly as a coloured ring and a word; fire is a soft gradient, blows are small crosses, the sand pit is concentric lines and the stakes are sticks, against a painted arena and painted soldiers.
+  - **What was tried:** one 4x4 sheet painted by GPT Image through Codex (`art/sheet.png`, prompt beside it), placed by `fx.cjs` from the recorded log only, so the battle is identical. Dust, stones, a knock-back and a light camera kick on charges; painted fire, explosions with a scorch mark, shield shards, whirlpool pit, stakes, sand gusts and healing. Six kinds of word pill are dropped where the picture says it, and flanking is named once per squad. `cap.cjs` patches the served scene in a test browser on port 5296; `film.cjs` renders.
+  - **Checked:** three whole battles (each trap once, plain ground) with the same events and result in both versions; at most 87 effect images at once. Reviewed as stills, not in playback.
+  - **Open:** phone speed, reduced motion, other terrains, sound. The spear block and aimed volley only reuse the hit flash, and mirror shield, steadfast and the horn keep their old look. The large trap picture still covers the trap as it springs.
+  - **Next, if the owner approves:** traps and impacts first, then one signature look per character, then sound.
+
+- **2026-12-23 · Haddam walk V2 (Claude, after Codex's critique)** in `~/Downloads/Haddam-2D-Keys/WalkClaude/V2/Walk.mp4`, current walk against new. Owner has not judged it. Local study, no game edits, patch note or commit.
+  - **Changed from the first WalkClaude study:** step follows the measured 45° march, both contacts are equal (97 px and 97 px, were 76 and 111), knees bend, the axe moves as one piece.
+  - **Measured in the engine, same logs as before:** foot slide with frames chosen by distance is 8% of body travel at 6 against 6 and 10% at 24 against 24 (were 21% and 23%); chosen by time it is 36% and 38%. The current art's slide is still unmeasured.
+  - **Open:** a loop takes about 505 ms at the median march speed, against 720 ms today. The far foot is hidden in two or three front frames. The new art reads darker than the live one in the crowd, and the rear headband is weaker. North and south views, the strike and a real phone were not tested.
+  - **WalkPaint review:** both GPT Image poses keep the face, armour and axe consistent, but barely differ from the assembled frames at 64 px and are darker. Next, only if the owner approves the motion: Codex paints Contact, Down, Passing and Up over V2 poses in lighter colours. Codex has not been sent V2 yet.
+
+- **2026-12-23 · Haddam WalkPaint** on `codex/crown-branding` 04ed707. Two external GPT Image front poses only in `~/Downloads/Haddam-2D-Keys/WalkPaint/`. Review Compare.png and Compare-64.png with Claude and Hesham before further drawing. No game changes, patch note or commit.
+
+- **2026-12-23 · Battle planning discussion (Claude), design only.** Owner approved the target order with three groups, the scout report with army mix but no layout, two new cues, the side ambush and path arrows for traps (`docs/decisions.md`), none built. He wants the ideas solid before any prototype. He dropped the record of past battles. Not approved: changes to the rehearsal. Parked: combos such as buried oil and Shoela. Base any work on `codex/deploy-playtest` 58ca509 (`sim_version: 15`, battle kit), not this older checkout. Prototype started the same day, below. No game change, patch note or commit from the discussion.
+- **2026-12-23 · Battle planning prototype (Claude), trial page only; merged into `codex/deploy-playtest` on the owner's word.** Worktree `../Al-Mamalik-plan`, branch `feat/plan-prototype` from 58ca509, rebased on 3ab45a7. Launch entry `plan-trial` (port 5297, `/?trial=1`).
+  - **Built:** target groups, cues `broken` and `horse`, side ambush (`BattleKit.ambush`), scout mix (`formation/scoutMix.ts`), path arrows (`KIT_PATHS`), three tabs for orders on the board (`BoardLab`, passed only by `TrialBattle.tsx`), result lines, ambush icon (Codex). On the owner's first feedback the hidden squad also goes back to the line by dragging (or to the other side, or into a squad of its kind), not only by the button. The live board does not pass `lab`. The formation schema on this branch already accepts the two cues, so recheck that before any merge.
+  - **Simulated, side ambush, 15 men, not mountain:** attacker wins 43.8% with it, 44.6% with nothing, 51.4% with war drums (760 paired battles, about ±3.5). With both sides fully prepared 38.9% (954 battles, ±3) against 44.5% with the live preparations. No type and no target group clearly beat the drums, and entering 0, 1, 2 or 4 seconds after contact made no clear difference. It is weak, not too strong. The main line was the automatic one with 15 fewer men, so a hand-made plan around it is not measured.
+  - **Simulated, paths:** riders cross in two narrow side lanes on every ground, mountain included (x 100 and 300), so mountain has side arrows too, unlike the approved wording. Foot soldiers spread over the middle. How wide the defender lines up did not matter, so the arrows depend on the ground only.
+  - **Checked:** shared 505, client 1,227 and worker 14 tests pass, server 247 of 248 under load (a setup time-out in `journal.test.ts`; its 9 tests pass alone), typecheck and lint clean; 80 battles without the new fields are identical to 58ca509. Played in headless Edge at 360x640, 360x740, 390x844 and 430x932. Not tried on a real phone; fun not judged.
+  - **Ambush strengthened in the prototype (owner asked for a morale shock and an ambush that helps its user).** First strike costs the squad it hits 50 morale (by share of 15 men). The shock alone left swordsmen worse than no ambush (37.1% against 50.0%, 380 battles), so until that strike the squad also runs at double speed and takes 30% of arrow damage. Smallest ambush is now 12 men, not the approved 5: with 5 to 10 men it beat every other preparation (49.4 to 50.8% against 47.0%, 1,057 battles). Values in `BATTLE_KIT.ambush`.
+  - **Simulated after that, both sides fully prepared, not mountain:** 15 men 45.6%, other preparations 45.8%, no preparation 41.9% (2,912 paired battles, about ±1.8). Halberdiers and sappers gain nothing on average. 12 men 47.6%, 15 men 46.9%, others 47.0% (separate 1,057). The earlier numbers above are from before this change. The owner approved this form the same day (`decisions.md`).
+  - **Planning screen redesigned on the trial page (owner approved the mock-up: "ابدا اعمل الشغل").** Nothing chosen: five ready plans with icons and the start button. A chosen squad: its order as three words (when, what, on whom), one word's choices at a time with icons, and "تمام" back to the plan. Split, count, reserve and the rest sit behind "•••", shown only when they can be used. Yellow arrows on the ground show what each squad was told, with the icon of its moment and target; the enemy's usual ways are now red and appear only while a trap is dragged. The ready plan "الكمين" is called "الاستدراج" here. Files `orderBoard.ts`, `orderIcons.ts`, `buildLab` in `FormationSceneRanks.ts`; the ordinary board keeps its layout. Checked in headless Edge at 360x640, 360x740 and 430x932 (attack, defence, trap, ambush, mountain), not on a real phone. Shared 506, client 1,231 tests pass, typecheck, lint and build clean, 80 old battles identical.
+  - **Checked after the rebase:** shared 506, client 1,234, server 259 and worker 14 tests pass (15 server set-ups timed out under load, all pass on a quieter run), typecheck, lint and build clean, 80 old battles identical. One ambush battle played through.
+  - **Players see nothing of it:** the trial page exists only in development builds, and the server's preparations do not include the ambush. The replay sounds of the ambush use the new `ranksSound.ts`.
+  - **Next:** opening it in real seasons is a separate owner decision (server support, a season switch, patch note). Mountain side arrows approved (`decisions.md`). Open: ambush type by ground, and the 40 to 43% goal, before release. No patch note, since players cannot reach it.
+
+- **2026-12-23 · Haddam diagonal walk, corrected study (Claude, while Codex is at its usage limit until 21:36)** in `~/Downloads/Haddam-2D-Keys/WalkClaude/Walk.mp4`, current walk against new. Owner has not judged it yet. Local study, no game edits, patch note or commit.
+  - **Why:** the guide in `WalkStudy/study.cjs`, and the painted `front.png`/`rear.png` made from it, limp: the feet are 34 px apart at one contact and 142 px at the other, because the stance is wider than the step.
+  - **What:** `walk.cjs` builds 12 frames per view from the painted legs of those sheets and the painted master `src.png`, with shoulders, axe, ponytail and headband moving by warp. It is a motion reference with painted pieces, not 24 new full drawings. `atlas.cjs` puts them in the live sheet layout; `capture.cjs`, `slip.cjs` and `film.cjs` replay, measure and film.
+  - **Measured in the engine (port 5296, `Al-Mamalik-buffs`, `sim_version` 15, same log in every version):** soldiers travel about 17.7 field units per 720 ms walk loop, more than one drawn stride. While a foot is down it slides 43% of the body's travel with frames chosen by time and 21% with frames chosen by distance walked (6 against 6; 45% and 23% at 24 against 24). The current art's slide was not measured.
+  - **Open:** choosing walk frames by distance would be a change in `ReplaySceneRanks.ts` and needs the owner's approval. From behind the ponytail covers part of the team headband. The far foot is mostly hidden in two front frames. North and south views, the strike and a real phone were not tested.
+  - **Next:** if the owner likes the motion, Codex paints full frames over `WalkClaude/Frames.png` poses, front view first.
+
+- **2026-12-23 · Critical review workflow** added to AGENTS.md, CLAUDE.md, decisions and the local mamalik-character-animation skill. Next walk study should block alternating steps against the ground before painting. No new walk or game edits, patch note or commit. Branch `codex/crown-branding` 04ed707.
+
+- **2026-12-23 · Haddam diagonal walk and strike** in `~/Downloads/Haddam-2D-Keys/Diagonal/Battle.mp4`. Owner rejected the walk, specifically the leg poses. Oversized soles face the camera in `extra.png`, used by `atlas.cjs` in both walk directions. Revisit step length and boot proportions before another preview. Diagonal strike feedback pending. Two local Phaser comparisons, no integration. `codex/crown-branding` 04ed707, no game edits, patch note or commit.
+
+- **2026-12-23 · Haddam eight drawings** — owner rated the side strike in `~/Downloads/Haddam-2D-Keys/Eight/Compare.mp4` best so far. Use it as the comparison reference for future studies. Integration remains undecided. Owner preferred the live animation to the articulated `Strike/Haddam-2D.mp4` and rejected Blender for likeness, hands and strike. Local study on `codex/crown-branding` 04ed707. No game edits, patch note or commit.
+
+- **2026-12-23 · 20s invitation** is the latest promo in `~/Downloads/Mamalik-Promo-23/trailer/Mamalik-20s{,-WhatsApp}.mp4`. Direct invitation and replay focus per owner. Ready for phone review, unpublished. Checkout `codex/crown-branding` 04ed707. No game change, patch note or commit.
+
+- **2026-12-23 · Last Night promo** in `~/Downloads/Mamalik-Promo-23/trailer/Mamalik-Last-Night{,-WhatsApp}.mp4`. New 46s story edit ready for phone review. Unpublished, previous versions preserved. Checkout `codex/crown-branding` 04ed707. No gameplay change, patch note or commit for the promo.
+
+- **2026-12-23 · Friends promo** Gemini edit in `~/Downloads/Mamalik-Promo-23/trailer/Mamalik-Gemini{,-WhatsApp}.mp4` ready for phone review. Original and Hype exports preserved. Checkout `codex/crown-branding` 04ed707. Unpublished. No game change, patch note or commit for this edit.
+
+- **2026-12-23 · Crown branding deployed** — 04ed707 merged over 3d065d3 as 1c98646 on `codex/deploy-playtest`. Patch note formatting and verification record followed in 1a797ff. Full `pnpm format:check` passed, Pages succeeded again and public files matched. This checkout remains on `codex/crown-branding` with unrelated work. See Design review. Physical installed launch still untested.
+
+- **2026-12-23 · Battle motion review** on `codex/deploy-playtest` e4857eb. Updated comparison at `http://127.0.0.1:5317/` via `node serve.cjs` in `~/Downloads/Mamalik-motion-23`. Combined direction confirmed below. Next review a river crossing scenario against current squad behavior before choosing prototype scope. No game change or patch note.
+
+- **2026-12-23 · إعادة الشرح** from `codex/replay-guide`, approved for `codex/deploy-playtest` by the owner. The season’s المزيد menu and room lobby now offer Sanad’s introduction beside audio settings. Accepting restarts local training and map guidance against the current kingdom, even beyond three regions. Declining a replay preserves guide memory. See `apps/client/src/guide/{guidePanels,guideState}.ts`, `season/SeasonMapScreen.tsx`, `screens/Rooms.tsx`, patch note `2026-12-23-replay-guide`. Client typecheck and 1,206 tests passed. ESLint reported three existing hook warnings. Observed on Edge 390×844 (local bot1) that skipping returned to the map and starting opened training, then Sanad highlighted the barracks step after skipping combat. Lobby, expanded kingdom and physical phone untested. Pushed e4857eb to `codex/deploy-playtest`. Verified the public Pages root served `index-DaGdvA5m.js` (HTTP 200) with the new patch ID and row subtitle. Next check the phone flow.
 
 - **2026-12-23 · Readable text in input fields (reported by the owner; pushed to `codex/deploy-playtest` on his word; patch note `2026-12-23-input-colors`):** typed text was dark ink on the dark `paper2` plate. `.native-input` in `apps/client/src/styles.css` (all fields: room name, code, email, player name, army and formation names) is now cream with a gold caret, and browser autofill gets the same colours. Verified by typing in the create-room screen at 390x844. Open: autofill and a real phone not tried.
 
@@ -1252,6 +1599,8 @@ The native Codex mirror `.codex/agents/game-director.toml` could not be created 
 read-only in this session. Use the Claude agent definition as the canonical instruction for a delegated
 Codex reviewer until the mirror can be added. No game code or rules changed.
 
+**Promo checkpoint (2026-12-23).** In `../Mamalik-Promo23`, `node render.cjs` then `node mix.cjs` produced 28 s of Egyptian Arabic captions, gameplay and game audio. ffprobe confirmed 720×1280 H.264/AAC. `node verify.cjs` played through in Edge at 360×640 with one dropped frame. Reviewed sampled frames and battle audio. Ready for owner sharing.
+
 ## Where we are (2026-12-01): design v2 reset
 
 - 2026-12-20 — Integrated Claude motion `3e31206`, V6 footwork `806d9b2` and Hex lab `2946768` at `fde7195`. Lab TypeScript now uses repository dependencies. Passed pnpm typecheck, client build, isolated client Vitest (1516/1516), lab tsc, node build.ts and node --test sim.test.ts motion.test.ts (16/16). Merged lab Chrome replay matched the guarded log. Full pnpm exec vitest run --testTimeout=30000 --maxWorkers=5 reported 2638 passed and four opt-in DUEL_MATRIX tests skipped, then exited 1 on a Vitest worker onTaskUpdate RPC timeout.
@@ -1338,9 +1687,447 @@ Codex reviewer until the mirror can be added. No game code or rules changed.
 
 ## Design review (2026-12-04): open findings, nothing approved or built yet
 
+### 2026-12-28 · Next season opening and battle preparation
+
+- **MAP-01 · 2026-12-28 preview only.** Same thread directory as map-71 below, external `serve.mjs` +
+  `mock.ts` supplied candidate geometry and revealed fixtures to the real SeasonMapScene via local Vite.
+  Node + Playwright Edge WebGL, all roads at 0.86 and 390×730 far/close captures (`islands.png`,
+  `phone-wide.png`, `phone-close.png`). Both have 11 seats, 33 held regions, 5 landmarks, 28 bridges.
+  All centres hit their own cell. BFS first shared target at equal pace 3 vs 4, castle 6 vs 7 roads.
+  Observed some borders touch without connecting roads and far labels crowd flags. Physical phone, HUD,
+  fog and server generation untested. No game edits or patch note.
+
+- **MAP-01 · simulated alternatives, no approval.** Same thread, `kingdom-roads.html`. Node + Playwright
+  Edge (`page.setContent`, seat and route controls, 320–1024px) checked 7 graphs of 93 regions. BFS from
+  all 11 cores finds first possible shared targets at step 3 at equal speed. Removing each tower alone
+  preserves shortest castle distance in every trial for 4/11 original ring seats, 8/11 with redistributed
+  tower links (+4) and 8/11 on equivalent four islands. No isolation. River seats vary from 5–10 roads.
+  Direct island tower access raises potential rivals to 2–3 and worst detour to 2 roads with border links,
+  4 without. No gameplay, economic or phone validation. No game edits or patch note.
+
+- **MAP-01 · simulated wider starts.** Same thread, `first-contact.html`, independent of game code.
+  Node + Playwright Edge (`page.setContent`, 320/360/390/430/1024px, all neighboring pairs and steps).
+  BFS for all 11 seats on 70/71/93/115 regions gave nearest capitals 6/6/8/10 roads apart and first
+  common targets at expansion 2/2/3/4 after Sanad with equal advances. Two neutral lanes per core,
+  no extra protection. In the 70 variant one frontier doubles as a tower, favoring seats 1 and 2.
+  Economy, real pace and physical phone untested. Larger sizes are proposals only.
+
+- **MAP-01 · simulated, comparison only.** Thread visualization `01a2be49-23ab-7261-83e8-b3a5b8f79cb3/map-71.html`.
+  Node + Playwright Edge (`page.setContent`, all seats, widths 320/360/390/430/1024) checked layout and selections.
+  Each graph has 11 numbered capitals, 22 adjacent reservations and 38 connected contested regions including
+  4 towers and a castle. Identical illustrative site budgets by role. BFS from capitals to castle excluding
+  other cores gives islands 3–5 roads, continent 1–5, ring 4. Vertex-disjoint exits to distinct landmarks
+  after both conquests (unit capacity flow) are 3, 2–5 and 2 respectively. Shared first targets possible
+  after one simultaneous successful expansion (assumed 1h). Actual contact, late return and phone untested.
+
+- **Observed** in تيست via read-only SQL joining both directions of region_adjacency to kingdom capitals.
+  49 regions, 11 capitals, 5 landmarks. Of 24 distinct first neighbors, 9 touch multiple capitals.
+  Seven capitals have one unshared neighbor and four have two. All have a neighbor two roads away.
+  At 762ab4b mapgenIslands.ts starts with empty extras, rooms.ts protects the initial holdings and
+  guideSteps.ts allows a different neutral target. Do not assume the current guide reserves land.
+- **Earlier proposals before owner review.** Compare 60 vs 71 regions (27 vs 38 contestable including landmarks), two reserved
+  conquests, late entry, income and separate exits without crossing another core. Test board-first preparation,
+  optional orders and no-spend preview on phones. Test counters and trap activation separately from effect.
+  No new map, UI or balance variant has been built or tested.
+- **2026-12-28 · Team reference.** Added [الممالك Version 2](al-mamalik-version-2.md) and matching agent
+  instructions. Updated decisions, GDD and visual-language for approved MAP-01, MAP-02 and UX-01 scope.
+  Node checks verified 12 unique items with matching sections, relative links and agent guide body parity.
+  `git diff --check` passed. Layout, loot policy, skills, fortifications and balance values remain open.
+- **Observed, same 153-fight sample below.** Read-only SQL on PvP raid results and battles.effect found
+  21 holds, 10 wins with positive loot and 5 wins with lootShielded. Delivery and net value unverified.
+
+### 2026-12-28 · Live season 1 in تيست, 19:54 Cairo cutoff
+
+- **Observed** via Supabase SQL on `battles` (march with defender kingdom, grouped by Cairo fought_at minus
+  9 hours from Dec 25). Daily counts 7, 48, 60, 38 (partial) total 153. One kingdom fought in 139,
+  including all 38 today. One pair fought 78 times, 39 attacks each. Six of eleven kingdoms attacked.
+  Defense won 86/153 overall and 55/75 at 100 vs 100 (29/40 in the busiest pair, 26/35 elsewhere).
+  Equal headcounts do not control for upgrades, terrain or formations. No balance conclusion yet.
+
+- **Observed and simulated, same cutoff.** Read-only SQL on log squads (exclude born splits), summary and
+  kit. All 153 resolved without timeout. Local Node `simulateCombatRanks` from `git archive 762ab4b`,
+  reversing defender coordinates, angles and left/right, reproduced 149 winners and 119 winners with both
+  loss counts. Log positions are rounded, exact divergence cause unverified. Of 75 full-size fights, 54
+  matched winner and losses. Excluding 3 ambushes, repeated 51 with seeds `comparison-I-J` (I one-based
+  chronological PvP index ordered by fought_at,id and J 1–4). Defense wins 144/204 baseline, 125 without
+  fort, 142 without trap, 111 without defender buff, 109 without all three. Mirror subset 140/200 to 107
+  without mirror. Uniform attacker/defender levels 3/4, 4/4, 4/3 gave 36, 52, 111 attacker wins respectively.
+  Largest-squad substitutions across 108 sides inherit orders and positions, so no universal unit ranking.
+  Repeated seeds are not independent matches. Check broader opponent coverage before balance decisions.
+
+- **2026-12-28 · Observed, same 153 fights.** SQL lag by region ordered by fought_at,id, same attacker
+  and defender less than 3h after a repel. 51 follow-ups in 34 chains, 46 exactly one hour later, 15 captures.
+  38 follow-ups involved the busiest pair. At 100 vs 100 defense won 17/23 follow-ups and 38/52 others.
+  Neither absence nor pre-queued attacks established. **Simulated** excluding that pair, Mirror on/off gave
+  49/96 vs 38/96 defense wins (24 matchups × 4 seeds). **Proposed only** compare current Mirror, 1s,
+  2s half block and Steadfast offline. Check repeated waves and garrison survivors before any rollout.
+  ReplaySceneRanks, ranksFx and ranksSound at 762ab4b read current duration, so preserve old log timing.
+
+### 2026-12-27 · Repeat attacks, training and live control
+
+- **Reported by Hesham:** cheap replacement armies enable repeat attacks during a 2–3h absence.
+  Friends want live control in both PvE and PvP. Hesham finds the scorpion mechanics too shallow.
+- **Observed** in trial f373e839 via read-only Supabase SELECT. Cairo 26 Dec, training_queue done by
+  completes_at, 599 batches / 12,372 troops. Sum of completes_at minus started_at per 100 troops was 58.95s
+  of barracks work, excluding queue waits. Through 27 Dec 01:15, lag by region over PvP marches found 11
+  repeats within 3h of a defence win with the same defender, 10 at exactly 1h and 6 captures. One repeat
+  changed attacker. No proof of absence or that each wave was freshly trained.
+- **Observed** around 01:50 Cairo. 36 marches due at 09:00, 11 targets, 12 attacker-target pairs,
+  3,457 soldiers in army_units. Seven garrisons above 150, maximum 587. Investigate return/overflow paths
+  before attributing excess to training. See aa41cb5 services/{train,formationsV6,march,armyRoster}.ts.
+- **Calculated** from those target counts assuming every defence wins, no new orders or cancellations
+  and all targets eligible from 09:00. Before noon 21 fights at hourly spacing, 12 keeping one wave per
+  attacker/target, 11 with three-hour spacing globally. No forecast of actual outcomes.
+- **Proposed only:** test one incoming offensive march per attacker/target and three hours between a repel
+  and that attacker's next fight there. Compare alternating allies and friendly token raids before extending
+  protection to all. Separately test cavalry choosing between exposed boss and defending archers, then a
+  voluntary no-stakes live duel. No rules approved or human playtest of these variants.
+
+### 2026-12-27 · Finding and testing a defence plan
+
+- **Reported by Hesham:** friends enjoyed the trial and the live encounter, expressed interest in controlling
+  troops, and found army setup complex. Hesham sometimes missed the trap among changing bottom controls.
+  Prioritize planning UX. No new combat format approved.
+- **Observed** via read-only seasons.config for f373e839 (battlePlan and battleKit enabled) and git show aa41cb5.
+  FormationSceneRanks.buildLab/labTools changes ••• with selection. Return via تمام before ••• → التجهيز →
+  trap below the defence buff. Attack preparation is on marchCard. No current device or clipping verification.
+- **Local check** with Node, TypeScript transpile and mocked API on FormationEditorV6 save/preview callbacks
+  from aa41cb5. Pending trap alone called preview only. Changing squads too called formation save, kit save,
+  then preview. SeasonMapScreen → expeditions → battleKit can consume a free use or gold for a new trap.
+  No actual debit observed. previewV6 simulates the player attacking without that defensive trap.
+- **Proposed:** require explicit save for spending, show what preview tests, expose الميزة والفخ with trap state
+  and a clear return to the plan. Test unassisted discovery, placement and cost on 360–390px and verify no
+  preview writes with both changed and unchanged squads. Live control remains a separate question.
+
+### 2026-12-27 · Trial battles on 26 December and the following night
+
+- **Observed** via Supabase SELECT on battles, march with a defender kingdom, Cairo dates, season f373e839.
+  Grouped counts checked against individual logs. On 25 Dec 6 PvP battles, on 26 Dec 35 (16 attacker wins,
+  15 occupations), then 12 through 01:15 on 27 Dec (6 wins, 5 occupations). Across the last 47, MN3M
+  launched 26 and defended 10. Attackers won 10/12 against fewer than 100 and 12/35 against 100+ including aid.
+  At 17:16 بر الكرمة Atout won with 3 standing vs 0, though survivors were 16 vs 46. At snapshot, kingdoms,
+  regions and score_events with aa41cb5 scorePointsV6 give Atout 213, mosha 203, Tarek and MN3M 190 each.
+- **Simulated** using git archive aa41cb5 packages/shared/src and Node simulateCombatRanks, seeds review26-0
+  through review26-39. Rebuilt initial squads from logs excluding born splits, rotating defenders and reversing
+  left/right orders, using logged terrain, fort and kit. At بر العقيق MN3M won 2/40 on the 20:14 setup,
+  40/40 at 21:14. Replacing only the later defending squads with the earlier ones gave 6/40, replacing only
+  sandstorm with victory_call gave 31/40. At 00:57 Atout won 40/40, 17/40 without drums, 19/40 changing
+  sandstorm to victory_call. Synthetic seeds, no exact original-seed verification or player intent inferred.
+
+### 2026-12-26 · C season, five wins and a finite map (review only)
+
+- **Observed** via `git show aa41cb5:<path>` in `packages/shared/src/config/eras.ts`, `apps/server/src/services/eras.ts`
+  and `apps/server/src/eras.test.ts`. The opening era awards 3 points for each of the first 3 neutral acquisitions
+  per kingdom. This limits the bonus, not land take. The 25 Dec snapshot below had 31/35 ordinary neutrals taken.
+- **Arithmetic, not simulation** For 11 kingdoms the bonus covers up to 33 acquisitions, comparable to the
+  whole ordinary pool. With five distinct neutral wins per active player per day, 5 active players could
+  claim 25 in a day and 7 could clear 35. Even 1 claim/day × 11 could clear 35 on day 4. Conversely a permanent
+  3-land cap outside the capital × 5 expanding kingdoms covers at most 15. These bounds ignore roads, losses,
+  special sites and collisions. A globally free region does not ensure a reachable one.
+- **Hypothesis** Separate slower economic land acquisition from a repeatable shared front. Reserve a reachable
+  first opportunity, stagger expansion and its incentives, and test one neutral crossing open to distant players.
+  Each kingdom backs a route with at most one counted live result per round. No extra income, rerolls, conquest
+  or stacked power for repeat wins. The chosen route changes the next field. Keep actual PvP timing unresolved.
+- **Needs friends** Compare a short visit with five matches, sparse and full rooms, blocked starts, absent
+  partners, alliance dominance and endgame relevance. Check whether the fifth match is wanted without a reward.
+  No prototype, simulation, new tests or change to the B discussion.
+
+### 2026-12-26 · C PvP, what if the other player never opens?
+
+- **Observed, developer accounts.** Supercell described [waiting and weak feedback for strong attacks](https://supercell.com/en/games/clashofclans/blog/news/whats-next-for-builder-base-2/)
+  and [removed paired Builder Battles](https://supercell.com/en/games/clashofclans/blog/news/attacking-and-defending-in-builder-base-2-0/).
+  [Warships](https://support.supercell.com/boom-beach/en/articles/intro-to-warships.html) pairs live attackers.
+  [Cosmic Crucible](https://scopely.helpshift.com/hc/en/46-marvel-strike-force/faq/6855-cosmic-crucible-trials/?l=en)
+  compares attacks on prepared rooms over 24h. [Call of War](https://bytro.helpshift.com/hc/en/4-call-of-war/faq/245-release-notes---2022-08-16-1660655154/?p=web)
+  changed AI takeover to preserve coalitions. These precedents do not measure retention here.
+- **Observed** via `git show aa41cb5:apps/server/src/services/march.ts` and GDD §§3, 7–8. Protection can delay
+  arrival, pacts or owner changes can cancel combat, and the actual garrison is read at resolution. Freezing it
+  at dispatch could leak hidden information and invalidate the warning. In `services/beastEvent.ts`, orders
+  arrive at finish. Recovering a live attempt on disconnect would require additional server support.
+- **Hypothesis, unapproved** Test a live attack on a friend's published training defence, with the return
+  attack independent. One objective per attack, no simulated missing attack or overall forfeit. Equal borrowed
+  forces, neutral pass, no season stakes. Freeze both presets before play and withhold rival runs until both
+  finish or the challenge closes. Label a missing preset as practice. No live garrison snapshots.
+- **Needs friends and engineering validation** Swap roles and reserve positions. Check that orders change,
+  defenders want to revise, and each side understands the result. Try no-show, simultaneous starts, duplicate
+  submissions and disconnect after losses. No reroll, double settlement or forced session at arrival.
+
+### 2026-12-26 · C discussion, live command drives the shared map
+
+- **Observed** via `git show aa41cb5:<path>`. The scorpion has squad gestures in `apps/client/src/beast/beastControls.ts`
+  and server replay in `apps/server/src/services/beastEvent.ts`. Attack orders in `packages/shared/src/battle/beast/live.ts`
+  target boss sides. Convoy movement, enemy squad orders, securing positions and handing off a result need new work.
+  Exported `git archive aa41cb5 packages/shared/src` to a temporary root. `vitest run --root <root> packages/shared/src/battle/beast/beast.test.ts`
+  passed 24/24 for existing mechanics only, including replay from orders.
+- **Hypothesis, unapproved** «عدّي القافلة». Commit Barq during the crossing to take the archers' hill or cut off
+  riders at the ford. Cover the other threat with Sakhr or Sanad. The secured position carries a named flag and
+  changes the next player's opening. Test two preset states on one field, equal squads, viable solo start, no
+  waiting, rewards or season writes. One result per leg, practice cannot overwrite it.
+- **Needs friends** Try three pairs at different times. Switch the remaining threat. Look for an unprompted
+  change of orders, recognition of the friend's role and voluntary return the next day. Revise if one opening
+  always works. No prototype or device test yet. No duration or PvP decision.
+
+### 2026-12-26 · B discussion, live practice and async decisions
+
+- **Observed** via `git show aa41cb5:apps/client/src/guide/{trainingBattle,guideSteps,guide.test}.ts` (read
+  individually): the existing training fight teaches archers behind shields. None of the three recommended first
+  armies includes archers. The guide tests cover each separately. This gap does not establish why people leave.
+- **Hypothesis, needs friends:** try one live spear-versus-cavalry encounter, then test whether players apply
+  it unaided in a separate planned fight with a changed opponent. Compare against teaching it by planning alone.
+  `packages/shared/src/battle/beast/live.ts` targets one boss, so a live squad opponent needs new work.
+  No implementation, device test or season-duration decision. Scope applies to this discussion only.
+
+### 2026-12-26 · Complexity, battle choices and pace (review only)
+
+- **Reported by Hesham:** some returning players feel lost, players rely on automatic plans, upgrades feel
+  inconsequential and the live scorpion fight draws repeat attempts. No measured dropout or automatic-plan rate.
+- **Observed** at aa41cb5: `FormationEditorV6.tsx` teaches auto then save for home defence. `draftV6.test.ts`
+  documents 30 shields + 20 archers failing all four other ready-plan checks. Review eligibility before hiding plans
+  (ambush includes a hold order). In contrast, `beast/lessonCourse.ts` teaches escaping a telegraphed hit.
+- **Simulated** via `git archive aa41cb5 packages/shared/src` and temporary `tsx` script. Use `planFormation`,
+  `toCombatRanksSide`, `simulateCombatRanks` version 15, 100 per side, no forts, aid, traps or paid preparation.
+  For each of the four terrains and seven rosters in `apps/client/src/replayV6/TrialBattle.tsx`, defend on auto
+  at level 1. Attack with the first (mixed) roster, default buffs both sides, seeds `kit-review-0` to `kit-review-4`.
+  Auto wins 89/140, anvil 85, pincer 89 (12 gains and 12 losses vs auto), waves 97, ambush 87. At least one
+  alternative flips 55/140. Auto with all attacking types level 2 wins 99, level 4 wins 130, both sides level 4 wins 99.
+- **Sensitivity check:** same matrix without buffs, seeds `review-0` to `review-19`. An alternative flips 274/560.
+  Auto wins 415, pincer 453, auto with attacking types level 4 wins 534, both sides level 4 wins 441. This second
+  sample also changes seeds, so the difference between samples does not isolate buffs.
+- **Matched roster check:** same buffs, auto, level 1, seeds `swap-0` through `swap-9` per terrain. Against a
+  mirror of 25 shields / 50 cavalry / 25 archers, replacing 20 attacking cavalry with 20 spears changes wins
+  from 3 to 33 of 40. On plain vs 25 shields / 50 swordsmen / 25 archers, wins fall from 10 to 7 of 10.
+  These are selected matchups including automatic repositioning, not player win rates or proof of enjoyment.
+- **Needs friends:** try one immediate decision before vs during the same encounter, alternating order, no rewards.
+  Check explanation, voluntary replay and transfer to a changed opponent. Separate non-openers from people who
+  start and leave. Test a week and returns on days 3/5/7 before retiring durations. No phone or player test run.
+
+### 2026-12-26 · Day-three surplus in a seven-day season (findings only)
+
+- **Reported by Hesham with friends' feedback:** most stores full, preferred units and lands developed by day 3,
+  little left beyond attacking people. Comeback feels viable. This updates the priority of the short-visit review.
+- **Calculated, not live telemetry:** `git diff aa41cb5` showed no changes to the relevant shared rules. Ran
+  `node --input-type=module` over `training/unitLevels.ts` planUpgrade for all 7 types at levels 1–3 using
+  `time/clock.ts` realMs(pacedSettings(7), durationMs). 35,000 s of occupied time, excluding unlocks, funding and idle
+  time. Food/wood/stone/iron/gold total 6160/2800/0/2380/1400. Checked all 11 capitals of
+  generateIslandsMap(11, 'review-day3') with `economy/economy.ts` kingdomEconomy and realRate. At site level 3,
+  no other lands or producers, hourly gross 327.6/280.8/163.8/210.6/280.8. Production equivalence excludes upkeep,
+  build costs and overflow. Actual surplus by kingdom remains unmeasured.
+- **Hypothesis, needs friends:** test a persistent expedition with limited cargo. Fund a bridge and bypass guards who
+  reinforce the final fort, or take medical supplies and fight them early. Keep losses inside the expedition and allow
+  missed chapters to accumulate. Compare route changes and saving for the next stage. Park a points-for-deliveries
+  caravan due to pact farming. No rule, price, reward or public castle change approved. No playtest yet.
+
+### 2026-12-26 · Neon's short-visit proposals (review only, no approval or implementation)
+
+- **Observed** at aa41cb5 in `apps/server/src/services/expeditions.ts` and `packages/shared/src/config/ruins.ts`:
+  a ruin repeats with the same guards and seasonal seed. In battle-kit seasons each win pays 1 or 2 kits and
+  only wins use a charge. A secret objective worth 15 would exceed a normal castle reading of 12
+  (`config/landmarks.ts`). The 25 Dec snapshot shows one late player boxed in. A 12–18 h reservation would
+  miss a first visit after 24 h. Bridge timing alone cannot cover rooms under 10 (`services/seasonMap.ts`).
+- **Hypothesis, needs friends:** try «عدّيها لو تقدر» for two days. Rotate who sets one public training defence,
+  require a demonstrated solution with the same roster, keep real garrisons private and let the author see the
+  winning replay. No prizes or speed ranking in the test. Compare voluntary retries, replies and next-day returns
+  with a regular puzzle. Separately try «لو كنت مكاني» by sharing only owner-selected attack details on WhatsApp.
+  Did advice change an actual plan? Only the owner sends. Neither test solves access to a first neutral land.
+- **Cross-review:** easy setups could farm kits. Defer rewards, stacked advisers and gold auctions. Keep immediate
+  warnings and avoid giving combat power for most damage in an hourly event. No simulation or player test run.
+
+- **2026-12-24 · Whole-game review for the owner (Claude), findings only, nothing approved, no code changed.** Code read at
+  b7d5523; read-only counts from the live database. The game was not opened on a screen in this review.
+  - **Observed, live, the three ended seasons with battles between players (5 to 17 December, x8, older rules):** the top
+    kingdom ended with 29 of 34, 23 of 49 and 38 of 61 owned regions, and made 61 of 77, 37 of 90 and 56 of 103 attacks on
+    players. 13 of 24 kingdoms ended with one region. No season has started since; two rooms have a second season waiting in
+    the lobby. No season has been played on the rules, map, eras or politics released since 21 December.
+  - **Observed, code:** `CATCH_UP` (bottom three build faster and train cheaper, GDD §11) and `repairQuote`'s bottom group have
+    no caller, and the last stand of 2026-12-14 is not built. The betrayal mark does not double the cost of a new pact (GDD §10).
+  - **Proposed:** stop adding features; connect the approved catch-up, design the last stand, then play one season with
+    friends before anything else. After it: a real cost for betrayal, the bounty with a use for gold, fewer choices at first.
+  - **Hypothesis:** the square-root land points and once-a-day goals may already soften the runaway leader; unproven with people.
+
+- **2026-12-23 · Politics review, findings only, nothing approved.** Code at 9e82e14; live counts from the three ended friend
+  seasons of 5 to 17 December (8x, before the current scoring and eras). Message text was not read. No screens were opened.
+  - **Observed, code:** `requestAid`, `planAid`, `proposeCampaign` and `setupProtection` need `config.dailyClash`, and the
+    client hides their buttons without it. `LIVE_SEASON` never sets it, so all three are off in every live season. The 10%
+    joint-attack bonus of GDD §10 is not in the code. A second army reaching a region waits out its protection hour.
+  - **Observed, code:** the betrayal mark is display only. In the pact era a kept alliance and a won betrayal both pay 10 in
+    the same daily slot, so breaking it adds no points. The Diwan shows only the player's own pacts.
+  - **Observed, live:** 78 offers: 31 accepted (one an upgrade), 39 expired, 8 declined. 30 pacts, 2 betrayed, 0 cancelled;
+    3 of the other 28 were followed by a fight between the pair within 6 hours. 0 aid, 0 campaigns, 3 trades fulfilled. In the
+    season of 14 December the defender had a defensive or full ally in 29 of 103 player battles.
+  - **Simulated, allied squad (9e82e14, scratch copy, 200 paired battles per case, about ±7):** attacker wins, with nobody /
+    30 for the defender / 30 for the attacker / both. 70 v 70: 41, 16, 74.5, 39%. 100 v 100: 41.5, 17.5, 66.5, 37.5%.
+    100 v 70: 86, 59.5, 96.5, 79.5%. Ten soldiers at 100 v 100: 25.5% defending, 56% attacking, so a smaller squad does not
+    solve it. Random mixes and quick plans, level 1, 4 grounds, the squad at the back centre. No forts, buffs or traps.
+  - **Observed, code:** `defendingAid` and `settleAid` have no caller, so battles ignore allied soldiers. Dropping the clash check
+    alone would not revive aid; the battle, losses and return need rebuilding.
+  - **Hypothesis, proposed to Hesham:** (1) aid and joint attacks that work on arrival time; (2) one chosen main alliance with
+    a points pot, shared if kept and taken by the winner if betrayed; (3) a public gold bounty on a region; (4) everyone's
+    alliances in the Diwan. Numbers, collusion and the effect of aid on defence are not simulated.
+
+- **2026-12-23 · WalkPaint, unapproved study.** Observed with `node compare.cjs` at common scale against WalkClaude F00 and F03. Silhouette heights differ by 1 px per pose at 448, far boot still partly concealed at contact. Median absolute diagonal travel angle in both distance logs was 45° vs 34.8° drawn. Reran WalkClaude `node slip.cjs` on existing logs. Net planted anchor drift relative to body travel was 43% timed vs 21% distance in 6v6 and 45% vs 23% in 24v24. No measurement of shipped art or full painted cycle. Revisit foot path and cadence before commissioning 12 frames.
+
+- **2026-12-23 · Rejected gait review.** Observed in `Diagonal/contact.png`: front poses 2–3 scarcely change leg placement before a high kick, 1 and 5 splay outwards. In `new.json`, mean positions for squad 3 at samples 24 and 42 move 8.9 right and 15.2 down in 720 ms. This measures travel only. Review [weight transfer](https://www.animationmentor.com/blog/tutorial-animating-human-walk-cycle/) and [foot contact at game speed](https://en.esotericsoftware.com/forum/d/17130-character-walks-i-see-that-it-slides-) on the next candidate. Local skill passed `quick_validate.py`, instruction files match except intended titles, `git diff --check` clean.
+
+- **2026-12-23 · Diagonal motion (simulated and observed).** In `Diagonal/`, `node atlas.cjs` builds 8 frames each for front/back diagonal walk and attack. Vite dev replay, seed `haddam-study-23`, Playwright Edge preview overrides only in browser. `video.cjs` and `video6.cjs` old/new validated identical logs for 26 vs 26 and 6 vs 6, matching movement and attack samples every 40 ms. Checked Phaser loaded replacement sheet. `node film.cjs` combines cropped excerpts and closeups. FFprobe 542 frames / 21.68 s, FFmpeg decode clean. Visible separation at melee in both versions. No live room or phone test.
+
+- **2026-12-23 · Haddam frame-by-frame study (observed).** Reviewed 18–20.5 s of [Great Alaskan Lumberjack Show](https://commons.wikimedia.org/wiki/File:Great_Alaskan_Lumberjack_Show_2019_performance.webm) for weight transfer. Imagegen used side-2 and corrected grips for eight full poses. In `Eight/`, `node play.cjs` anchors front boot and plays discrete drawings for 60/100/80/140/40/80/120/140 ms beside shipped 10 frames (760 ms each cycle). Inspected all poses and sampled comparison including 29/64 px. FFprobe 456 frames / 9.12 s, FFmpeg decode clean. Rear foot spacing and blade detail vary. No client or phone test.
+
+- **2026-12-23 · Haddam side strike (local prototype).** `node motion.cjs export` combines painted head, hair and locked grip/axe from `Haddam-grips.png` with redrawn articulated limbs and outfit. Compared to live side attack at 760 ms and one third speed including 29/64 px previews. Checked sampled poses, all 114 samples within frame, ffprobe 456 frames / 9.12 s and FFmpeg decode clean. Review elbow and face occlusion before integration. No client or phone test.
+
+- **2026-12-23 · Haddam grip revision (static).** Imagegen revised the far hand in both lower poses. Checked `grips.html` via Edge headless at 2×. Thumb above shaft, fingers underneath, far cuff visible. Three fingertips visible during downswing vs four at finish. Earlier board preserved.
+
+- **2026-12-23 · Haddam (observed, static only).** Inspected Edge capture of `review.html` with original side-2 cutout and three imagegen proposals from the painted reference. Second pass corrected swapped hands overhead. Check blade scale, handle length and boot alignment before motion. Installed ProkStudio sprite-animation (version moved into metadata) and local mamalik-character-animation in Codex skills, both passed `quick_validate.py`. Krita AI Diffusion 1.53.0 official archive SHA-256 matched, enabled in kritarc and Python import confirmed. Krita UI and ComfyUI connection untested. No animation or phone test.
+
+- **2026-12-23 · Haddam 2D research.** Observed via `nvidia-smi`, file inventory and visual inspection of `art-src/premium/raw-units/edits/` against `picks.json` and `tools/art/build_soldiers.py`. At 832 px, `haddam-side-wind-2.png` shows an extra bent arm shape and a much wider grip than `haddam-side-blow-4.png`. Alternate wind-1 has a double blade. Fix poses before interpolation. Local Krita 5.3.5, ComfyUI portable, FLUX.2 klein 4B weights, RTX 5070 Laptop 8 GiB, 32 GiB RAM.
+  - **Proposed, untested.** Keep painted layers, key the axe as one piece in [Krita](https://docs.krita.org/en/reference_manual/dockers/animation_curves.html), redraw grip and occlusions with [onion skins](https://docs.krita.org/en/reference_manual/dockers/onion_skin.html). Optional [OpenToonz IK](https://opentoonz.readthedocs.io/en/latest/creating_cutout_animation.html), [ProkStudio timing guide](https://github.com/ProkStudio/skills/blob/main/skills/game/2d/sprite-animation/SKILL.md), [Krita selection edits](https://github.com/Acly/krita-ai-diffusion), [Wan 2.2 5B](https://docs.comfy.org/tutorials/video/wan/wan2_2) for motion reference with offloading. [Klein](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) lists ~13 GB VRAM and [ToonCrafter](https://github.com/Doubiiu/ToonCrafter) ~10 GB even with community optimization. No benchmark or phone test.
+
+- **2026-12-23 · Haddam (observed, local prototype only).** Blender 5.3 Cycles, `Haddam.blend`, 5 views × 86 frames (idle, walk, attack, hit, fall), mirrored to 8 directions. `python show.py` exported `Haddam-128.webp` and compared against the shipped 64 px sheet with staged duels and 20 per side. Checked poses and group frames, ffprobe 1200×880 / 1240 frames / 24.8 s, `ffmpeg -v error -i Haddam.mp4 -f null -` clean. Enlarged view favors the higher resolution. No simulator, phone or performance validation.
+
+- **2026-12-23 · Short promo.** Local invitefilm.cjs combines a map view, staged territory capture and actual battle replays with new Gemini 3.8 Egyptian narration. Listened to the full mix and reviewed frames at 1 fps. ffprobe confirmed exactly 20s / 600 frames at 1080×1920 and 720×1280. Both passed `ffmpeg -v error -i FILE -f null -`. No audience test.
+
+- **2026-12-23 · Last Night trailer.** Local film.cjs and flag.cjs combine staged game-art scenes and replay footage across the three eras with Gemini 3.8 Egyptian narration. Reviewed the mix, 1 fps contact sheet and revised castle payoff. ffprobe confirmed 1,380 frames and 46s audio/video for 1080×1920 and 720×1280. Both passed `ffmpeg -v error -i FILE -f null -`. Audience response untested.
+
+- **2026-12-23 · Era and excitement review (player's view; findings only, nothing approved, no code changed), checkout `codex/crown-branding` 04ed707:**
+  - **Observed in code:** the third era adds nothing of its own. `contestedShrinesOpen` and `comebackBonusCharge` (`config/eras.ts`) are read only by a test, yet `ruinsCard.ts` shows players "فتح المعابد الوسطى المتنازع عليها". `decisions.md` 2026-12-22 says the castle and double last night replaced the shrines, while GDD §3 still lists them and the castle opens in era 2.
+  - **Observed in code:** an era change has no event handler, push, report, journal line or map change; the era shows only in المزيد ← الأطلال والعصور. The three ruins have a fixed seed, guards and practice roster, so one solution can be repeated.
+  - **Simulated:** `pnpm playtest:season --players 6 --seed {7,11,12,13} --days 7 --combat-v6 --map kingdoms --landmarks`, 0 violations. 156 battles, 41 against players, 32 of those 41 at the castle or towers. Battles per day by era: 3.4 / 7.0 / 5.6. Lead changes 3 to 5 per season. Resources at cap in 74 to 100% of kingdom-days. Bots do not use ruins, relics or traps.
+  - **Rechecked on the deployed code (1a797ff, `sim_version: 15`); replaces the simulated numbers above, which came from the older checkout.** Same command, seeds 7, 11, 12 with 6 players and seed 7 with 5: 139 battles, 41 against players, 24 of those at landmarks, only 9 at the castle. Per day by era 2.6 / 6.6 / 4.9. Lead changes 1 to 5. Gold at cap in 97 to 100% of kingdom-days, so the castle's market power may be worth little (hypothesis).
+  - **Exists and passes its tests:** castle opening in era 2 and its three powers, double last night, relics and traps in battles between players, ruins, era 2 soldiers. **Does not exist:** any era notice, a "first tower" record, a rival rule. Towers are absent with 3, 5, 7 and 9 players. Map lighting was fixed to day by the owner (2026-12-07). Screens not tried on a phone in this review.
+  - **Needs real friends:** whether any of this is fun. No season with friends on this map yet.
+  - **Gold needs tuning (Hesham calls it important, 2026-12-23).** In the four bot seasons on 1a797ff gold was at cap in 97 to 100% of kingdom-days, so gold rewards may be worth little. Studied below, no fix approved. A gold bounty on a player waits for this.
+  - **Gold study, 2026-12-23 (nothing approved, no code changed):**
+    - **Observed in code:** in a 7-day season the 2-star capital vein makes 108 gold an hour at level 1; wages of a mixed 100-soldier army are about 4.4. Only Barq, Shoela and Balsam cost gold to recruit or upgrade, and all their upgrades together cost 1,400. The growing cost from the seventh region (GDD §5) is not in the code. Bots never call the market or scouting, so their full gold is partly the bots.
+    - **Observed in the live database (read only, 4 ended seasons on older rules):** 27 of 29 kingdoms ended with gold at cap, but at speed 8 the store fills in 1.5 real hours, so that snapshot is weak. In the last season 6 of 10 players used the market, and about two thirds of the bundles they bought were food.
+    - **Simulated on 1a797ff, 6 players, seeds 7 and 11, temporary copy only:** gold at cap / empty by kingdom-days: now 98% / 0%; wages x8 95 to 100% / 0%; veins halved and wages x8 79 to 93% / 0 to 2%; veins halved and wages x16 62 to 64% / 19%. Numbers alone leave most kingdoms full and break the ones with big armies.
+    - **Proposal:** give gold things worth buying (upgrades of every soldier, a spy, a bounty), then cut vein output to fit.
+  - **Era redesign, Hesham's feedback the same day:** he likes the direction but has not approved it. Proposal: عصر الأرض (day 1, no attacks between players), عصر العهود (days 2 to 4, war and the castle open, double points for keeping a pact), عصر التاج (days 5 to 7, the leader wears a crown that whoever beats them takes). He rejected the side ideas "التوقعات" and "الإشاعة", and was lukewarm on "صانع الملوك" ("ممكن شوية"). Nothing is built.
+
+- **2026-12-23 · Gemini narration.** Two local Gemini 3.8 Flash TTS Fenrir takes edited into one Egyptian male read with the gameplay music and cues. Listened to the final 19s mix. Both MP4s passed ffprobe duration checks and `ffmpeg -v error -i FILE -f null -`. Video stream hashes matched the corresponding Hype originals.
+
+- **2026-12-23 · Observed voice edit.** Local `trailer/hype.cjs` recut replay footage with a group voice message, male Egyptian commentary, game audio and crown-splash.webp finale. Reviewed the full mix and one frame per second. ffprobe confirmed 19s video and audio at both 1080×1920 and 720×1280. Both passed `ffmpeg -v error -i FILE -f null -`. No phone or audience test.
+
+- **2026-12-23 · Observed promo export.** Local `make.cjs` used guide-skip.png, Mamalik-motion-23 replay clips and game audio for an 18s Egyptian Arabic friendship/rivalry spot. Checked six frames and ffprobe (1080×1920, 540 frames, H.264/AAC). Both Al-Mamalik.mp4 and the 720×1280 WhatsApp copy decoded with `ffmpeg -v error -i FILE -f null -`. Audience response untested.
+
+### 2026-12-25 · Soldier price study (nothing approved, no code changed)
+
+- Hesham feels training became too cheap. **Observed in code:** the 2026-12-21 rescale split the 12-fighter cost over 100
+  soldiers. A mixed 100 costs 190 food, 110 wood, 40 iron, 20 gold and trains in 73 s (7 days, barracks level 1).
+- **Simulated** on a scratch copy of deploy `319c4a1`: `pnpm playtest:season --players 6 --seed {11,12,13} --days 7 --combat-v6
+  --map kingdoms --landmarks --eras --kit --plan --keen`, 0 violations. Now / cost x3 time x5 / cost x8 time x5:
+  soldiers trained 14.1k / 14.6k / 12.0k; mean army 438 / 415 / 354; weakest kingdom's mean army 303 / 288 / 198; army after
+  one day 233 / 150 / 75; battles 149 / 158 / 126; food at cap 75 / 53 / 38% of kingdom-days. One 10-player pair (seed 7,
+  now and x3) agreed.
+- A flat price rise mostly slows day one, and x8 costs the weakest most. x3 does not meet the goal.
+- **Limits:** three seeds each; bots train small batches on hourly visits, so refill time and the x5 training time are not
+  really tested. Whether losing an army hurts needs real friends.
+- **Open, not simulated:** keep the first soldiers cheap and raise the price as the kingdom's army grows. Not during the trial season.
+
+### 2026-12-25 · Season monster «أم العقارب» (Claude; released into the trial season on the owner's word)
+
+**Released 2026-12-25 19:11 Cairo** as 791baca on `codex/deploy-playtest`, migration `beast_event` on the live database. Storm at 19:15, she comes at
+22:00, ends 22:00 on the 26th. The statements about "local only" and "uncommitted" below are from before the release.
+
+Hesham's idea: a monster with a large shared health pool stays one day, kingdoms send waves of real armies, more damage earns
+more resources, and if it survives, everyone loses half of their occupied lands. Everything below is Claude's proposal around that.
+
+- **When and where (7-day season):** 21:00 on day 3 to 21:00 on day 4, on the closed castle; news 12 hours before.
+- **Waves:** at most 6 per kingdom, up to 100 soldiers, half an hour's march for everyone. Half of the fallen return.
+- **Fight:** claw sweep, tail strike on the most crowded squad (then the tail sticks and the belly is open), burrow, brood; three
+  phases of shared health; at each new phase it resists the soldier type that hurt it most. Needs a new battle mode and one new cue.
+- **Reward:** resources by each wave's damage, the same scale for every kingdom size; a kill bonus; titles for total damage and best wave.
+- **Penalty:** half of the lands outside the capital, rounded down, a quarter if 25% health or less is left. They turn neutral, and
+  kingdoms that never attacked wait 6 hours before taking any of them.
+- **Hypothesis:** 11 kingdoms, health of 55% of all possible average waves. A turnout model with assumed plan values (not the battle
+  simulator) gave a win in 36% of cases at 75% turnout with 4 waves each, 96% at 85% with 5, about 0% at 50% with 3.
+- **Main risk:** a kingdom with only a capital has nothing to lose if the monster survives. No battle has been simulated.
+- **Concept art (Codex, not approved):** `../Mamalik-Beast/boss_battle.png` and `boss_sheet.png`. The shared counter and news card
+  could be reused from `feat/ghost-ship`. Not for the running trial season.
+
+**Trial page, now a live fight (owner, 2026-12-25: "ابني المرحلة الأولى").** Branch `feat/beast-trial`, worktree `../Al-Mamalik-beast`,
+from 23eb61f, uncommitted. Launch entry `beast-trial`, then `http://localhost:5299/?beast=1`; development builds only. No server,
+database, season rule or patch note. Phases 2 and 3 and their art are not built, as asked.
+
+- **Owner's steering the same day:** (1) never hand players the winning plan; they find it. (2) Choosing a time in seconds was rejected as
+  too systematic. (3) Real time instead: lead the squads during the fight, with a limited number of tries. (4) A better looking battle interface
+  (buttons, frames), leaving soldiers and arena alone.
+- **Play:** pick 4 of 7 squads (25 men each), 90 seconds. Drag a squad to a place or onto her; one skill per squad with a cooldown. Each blow
+  except the call of her young is shown at least 2 seconds ahead by her body and the ground, never in words. Her health carries over
+  between 3 tries; leaving early uses a try.
+- **Pointed skills (owner, 2026-12-25):** Shoela's fire and Balsam's cure are swiped from their button to the place or the squad (or tap the
+  button, then the place); a finger brought back to the button lets go. Fire used to fall on the nearest young or 70 ahead, and the cure went
+  to everyone near. The cure now goes to one squad. Power, reach and cooldown are unchanged; simulated damage of the healing team moved by
+  0 to 2k a try. Seen with real touches at 390x844 and 360x640.
+- **Fire on her, pointed charge and arrows (owner, 2026-12-25; no crack for Haddam):** fire now burns her too (`fire.her` 30 a tick, less through
+  the closed shell). The charge is swiped: at a side of her it goes round to that side, elsewhere it rides to the place, and it tramples young
+  on the way (`charge.trample` 80). The volley is swiped to a place, lands 0.8 s later, once, on her or the young (`rain`). Simulated
+  damage a try (16 fights, before to after): fire team slow 5.9k to 7.3k, good 10.4k to 13.2k, quick 31.5k to 37.6k; shooters 3.6k to 6.6k, 9.6k to
+  13.1k, 13.8k to 16.1k; the other teams about the same. The stand-in players do not aim, so aimed play is not simulated.
+- **Announcement and lesson (owner, 2026-12-25; built on the trial page only).** Owner's outline: a sandstorm at the castle with Sanad
+  and a camera flight; 3 hours later, for example at 22:00, she appears and Sanad explains; one attack every 3 hours; a lesson before a
+  player's first fight; hard but well beatable when 60% of the players attack. `?beast=1` now runs storm, a button in place of the 3 hours,
+  her arrival, Sanad's account, the lesson, then the fight. The lesson teaches moving, attacking, a tapped skill, a swiped skill and
+  leaving marked ground; nobody falls, it can be skipped, and it names no way to beat her. The map is a copy of a local season.
+- **Event numbers.** Owner, 2026-12-25, after seeing 3 hours and 30,000: one attack every 2 hours, more health, always in proportion to the
+  number of players, a challenge that can be lost but is not impossible; losing half of the taken lands is wanted, to renew the game.
+  Proposed from that, not yet approved: 24 hours and 50,000 per player (`BEAST.event`, `beastHealth`; 500,000 for 10). Turnout model
+  (`playBeast` damage, 10 players, 8 waking windows, guessed skill mixes), wins at 40/50/60/70% turnout: ordinary group 23/57/81/95%, new
+  group 1/4/19/45%, skilled group 87/99/100/100%. Ordinary group at 60%: 70% with 4 players, 92% with 20. How good the group is matters
+  more than its size, and is not known yet.
+- **Server part, local seasons only (owner, 2026-12-25: "ابدأ ومعاه الاقتراحين", shared health, two hours and the loss, counting active
+  players and health that learns from the group).** Same branch, uncommitted, not on any live database. A season gets the event only from
+  `playtest:start --landmarks --beast <minutes>` (storm after that many minutes, she comes 3 h later; use `--speed 1` and skip with `/dev/clock`).
+  - **Behaviour:** health is set once, 50,000 for each player seen in the 24 h before she comes. The server gives the seed, the client sends
+    only its orders, the server replays them and takes the damage off. A fight cut by a closed game or a lost connection is sent on
+    return. Slain: resources by damage share. Survived: half of the taken lands go to bandits, soldiers walk home, nobody dies.
+  - **Claude's numbers, not approved:** reward base and its x0.5 to x2 range, half rounded down, furthest lands first, 3 minutes' grace for a last
+    fight, learning steps (x0.6 to x1.5 a time, x0.4 to x3 in all), at least 2 players counted.
+  - **Observed** (local seasons, headless Edge, touch, 390x844 and 360x640): storm, arrival, account, sheet, a full fight and its damage on the
+    server, the two-hour wait, closing and losing the connection mid-fight, back, tapping her, the time running out. **Only in server tests:**
+    a real victory with rewards and a real loss of lands; their sheets were seen with made-up data.
+  - **Tests:** shared 547, client 1,312 pass. Server and worker together 292 of 297: five setup steps passed their 10 s limit while suites ran side by
+    side; those five files alone passed (54). Types, lint and formatting clean.
+  - **Absence shield (owner, 2026-12-25: "اعفيه"):** a kingdom whose shield is up when the loss falls keeps all its lands, whenever the shield was
+    raised. Sanad and her sheet say so. Server test: raised in the last minute keeps, ended before the end loses, no shield loses.
+  - **Open:** the castle can still be fought over during the event; real soldiers
+    are not spent; schedule in real seasons; push notices; a real phone; the branch is behind `codex/deploy-playtest`. The trial season's freeze still stands.
+  - **Files:** `packages/shared/src/season/beastEvent.ts`, `apps/server/src/services/beastEvent.ts`, `supabase/migrations/20261225180000_beast_event.sql`,
+    `apps/client/src/beast/{BeastEvent,BeastTelling,BeastLessonFight}.tsx`, `beastSheet.ts`, `beastState.ts`.
+- **New files:** `apps/client/src/season/castleOmen.ts` (`setOmen`, `focusOmen` in `SeasonMapScene`), `apps/client/src/beast/`
+  (`BeastStory.tsx`, `beastLesson.ts`, `lessonCourse.ts`, `sampleMap.json`), `tools/art/build_storm.py`, `assets/beast/storm.webp` (GPT image through Codex).
+- **Files:** `packages/shared/src/config/beast.ts`, `packages/shared/src/battle/beast/{live,players}.ts`, `apps/client/src/beast/`,
+  `apps/client/src/replayV6/liveHud.ts` (painted interface, only for battles led by hand), `tools/art/build_beast.py` and
+  `build_battle_ui.py`. Optional hooks in `ReplaySceneRanks`, `ReplayPlayerV6`, `ranksSound`, `ending.ts`, `resultV6.ts`.
+  The earlier wave version is kept in `../Mamalik-Beast/old-wave-version/`.
+- **Simulated with stand-in players** (damage in one try, of 60,000): charging in 1-3k, tapping every button 2-6k, slow reactions 4-20k,
+  good 22-36k with shields and cavalry or swordsmen (9-10k with shooters), quick 14-49k.
+- **Observed:** headless Edge at 390x844 and 360x640 with real touch input: all blows but thrown stones, the skills of four kinds, win, three used tries,
+  watching again, 57-59 frames a second on this computer. `?trial=1` was played to its result and looks as before.
+- **Checked:** 1,308 client and 539 shared tests, types, lint, format, a throwaway build.
+- **Open:** fun and thumb control on a real phone, frame rate and sound there. The owner kept the 2 seconds of warning and all numbers as they are (2026-12-25). Not built: the hours between
+  tries, and the server replaying the orders to check the damage (`replayBeastFight` gives the same log from seed and orders).
+  The painted interface could later serve ordinary battles; not proposed for the trial season.
+
+### 2026-12-24 · Ideas list for short visits (owner liked four; design only, nothing built)
+
+Players of the trial season asked for something quick to do several times a day. Hesham asked to put these on the list of
+things we want to add. No number or detailed rule below is approved, and no features ship during the trial season.
+
+- **Kingdom stance (وضع المملكة):** one tap picks careful (stronger defence), work (more production) or alert (faster
+  army), each with a cost. Hesham: it needs good balance.
+- **Sea monsters (from the daily challenge idea):** hard places beside the map, for example in the sea, with valuable
+  rewards such as resources or an extra advantage. Optional: an alliance goes together and every winner gets the same reward.
+- **Strange caravan (قافلة غريبة):** appears at random and repeats, so everyone gets a chance; 2 or 3 on big maps by
+  player count. Hesham's example: it carries 1000, one attacker takes at most about 33%, so at most 3 attackers. Open:
+  what happens when two arrive together.
+- **Council vote (تصويت المجلس):** everyone votes on tomorrow's law, for example faster attacks on the castle.
+- **Still looking for its shape:** sending soldiers or a scout somewhere and having them come back with something.
+  Hesham's worry: too many details would turn the game into a big RPG and bore people.
+
 ### 2026-12-23 · Mobile icon and splash proposal
 
 - Cloudflare Pages succeeded on 1c98646. The public root served index-C_CJun4v.js with both crown and battle-plan patch IDs. Five PNGs, the splash WebP, manifest and service worker matched the release. Follow-up only wraps the patch note for Prettier.
+
+- Owner authorized merge and publish. Integrated in separate worktree `../Al-Mamalik-crown-release`. Merged client `pnpm --dir apps/client` typecheck, build and test (1,210 passed). Cloudflare Pages succeeded. Fetched `https://al-mamalik-playtest.pages.dev/` and verified `index-C_CJun4v.js` includes crown and battle-plan patch IDs. All five served PNGs, splash WebP, manifest and service worker matched the release files.
 
 - Final Edge mobile check via Playwright at `http://localhost:5359/?loading` (360×640, 390×844, 430×932) recorded one splash request per load after switching Phaser to image preload reuse. Short-screen preview showed full width and the long Arabic status below the compass. Added padded maskable export. Checked built manifest dimensions from PNG headers with Node. Client typecheck, 1,206 tests, build and targeted ESLint passed again.
 
@@ -1350,6 +2137,18 @@ Codex reviewer until the mirror can be added. No game code or rules changed.
 
 - Observed in `apps/client/public/icon.svg` and `apps/client/src/ui/LoadingScreen.tsx` that the crown and island capital use different silhouettes. Proposal only — echo the crown in the battlements of `season/capital-b.png` and repeat the gate below two rival flags at dawn. Local concept and HTML preview in `~/Desktop/myshemsi/.codex/visualizations/2026/12/23/01a2a2e4-ca86-7132-800d-080059b22ef4/`.
 - Observed with Edge `--headless --window-size=480,780 --screenshot=test.png` on preview.html. At 48 px the circular mask clips the tower bases. At 360×780 the title reads but ribbon tips crop. Allow more margin if approved. Physical phone and installed launch untested.
+
+### 2026-12-23 · Battle motion preference session
+
+- Owner direction, 2026-12-23. Pursue both individual soldier decisions and tactically distinct forces. A rebuild is acceptable if needed. No specific architecture or roster chosen. Director’s proposed test (unbuilt): at a river crossing one spearman protects archers from cavalry while another holds the crossing. Compare with a landing behind the archers. Check at phone size and normal speed whether viewers can explain both individual choices and the effect of the landing without narration.
+
+- Owner clarification, 2026-12-23. Hesham leans toward an organized approach followed by individual fighting. Regrouping should not interrupt a more useful action. Arena richness means varied forces and what they can do in battle (soldiers and boats were examples). No new units or mechanics approved.
+
+- Owner feedback, 2026-12-23. In Age of Empires II each fighter seemed to be following orders as battle began. Mechabellum felt close to Al-Mamalik in concept. Hesham highlighted soldier intelligence and liked the richness of its arena. These are preferences, with no decision yet on individual simulation or interactive terrain.
+
+- Hesham found the initial Steam snippets too sparse to judge. Replaced them in the local review with timestamped YouTube gameplay. Observed at multiple points in Edge, including Age of Empires II (0–22 s) and TABS (29–53 s). Local `test2.cjs` confirmed four playback starts and `vote.cjs` verified four choices after moving the buttons. File mode offers direct links. No preference inferred.
+
+- Observed in Edge at 390×844. Local `capture.cjs` used the client Vite demo `?replayv6=battle&terrain=T&seed=motion23-T` (plain, river, forest), 100v100 simulated armies, no injected events. Captured the replay canvas at a fixed 30 fps without audio through the end beat. `ffprobe` confirmed 16.8, 21.6 and 35.2 s. Local `test.cjs` verified playback of these MP4s and four streamed Steam references, half speed and timestamp selection. Scripts and media stay beside the review page in Downloads. Preferences pending.
 
 ### 2026-12-21 · Top-down army sketch (training prototype only)
 

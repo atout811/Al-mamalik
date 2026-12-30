@@ -1382,6 +1382,10 @@ Chosen by the main session while building, reported to him: battles are grouped 
 3 hours; "everything" replaces the "all finished" push with the single ones and keeps the quiet night; "off" is per device,
 the other two follow the player; opening the game clears whatever was still waiting.
 
+## 2026-12-23 · Critical self-review
+
+Hesham requested multiple critical reviews of every result before presentation. Check the work itself and how it behaves in context, then correct and recheck defects. The workflow is in AGENTS.md and CLAUDE.md.
+
 ## 2026-12-23 · Target order: three groups, never a condition (owner decision, not built)
 
 Hesham asked what happens when the enemy has no soldiers of the targeted type, then approved this ("ثبّت الـ3 أهداف").
@@ -1606,3 +1610,129 @@ Hesham asked to release «أم العقارب» into the running season in "تي
 Supersedes the 2-hour attack interval in the 2026-12-25 scorpion event decision. During the live trial season Hesham asked to change the attack cooldown against «أم العقارب» from every 2 hours to every 1 hour ("نعدله ونخليه كل ساعة عشان خاطر كده مش هنخلص") and merge and deploy immediately.
 
 - `BEAST.event.everyHours` is now `1` (was `2`). No database migration needed: cooldown is calculated live from each kingdom's latest `beast_fights.started_at`, so it takes effect immediately for the running event.
+
+## 2026-12-28 — Three permanent starting regions after expansion, next season only
+
+Hesham confirmed the one-capital opening and Sanad's two conquests. Once acquired, those two starting
+regions and the capital stay with their kingdom for the season, so a defeated player retains three regions.
+This supersedes capital-only protection on new maps for future seasons. The current season stays unchanged.
+Review map spacing, count and layout alongside unit and trap balance and simpler battle planning. No map
+size, allocation method, balance values or interface changes have been approved yet.
+
+## 2026-12-28 — Next-season map, preparation and team reference
+
+Hesham's follow-up supersedes the pending size, allocation and preparation decisions above.
+
+- For 11 players use 71 regions. Compare three visual layouts with the same 11 players before choosing
+  one. Reserve two specific regions per capital at generation, even for late arrivals and guide skips.
+  They enter permanent occupation protection when acquired. Raiding and loot remain under review.
+- Approved the preparation flow in UX-01, including a free preview without saving or spending, and explicit
+  confirmation for defense saves and dispatch. See the next-season sections of GDD and visual-language.
+- Every agent working on the next season reads `docs/al-mamalik-version-2.md` for ideas and status.
+  The existing progress and handoff workflow continues. No combat values or new skills approved here.
+
+## 2026-12-28 — Next-season character skills framework (`BAL-02`, owner decision, not built)
+
+Hesham approved the structure for character skills in the next season ("اه ثبتها"), updating the
+2026-12-21 "no extra ability at level 3" upgrade rule for future seasons once implemented (the current
+running season stays unchanged):
+
+- **Placement:** chosen in the kingdom-wide character upgrade screen, never inside battle preparation
+  (keeping `UX-01` clean on small phones).
+- **Shape:** 4 distinct passive playstyle/counter skills per character (no raw stat-sticks); the player
+  picks **2** that stay fixed for the season, with **1 respec option** per character.
+- **Pacing:** the two skill slots unlock progressively across **2 upgrade levels** tied to season eras,
+  preventing players from finishing progression by day 2.
+- **Visuals & visibility:** each skill shows a distinct painted visual effect (`VFX`) on the character
+  when triggered (rather than 28 full frame-by-frame multi-direction animations), and appears in the
+  battle summary only once triggered in combat.
+- **Rollout:** prototype and simulate **Sanad** alone first (4 skills, 6 pairs, painted VFX, balance
+  check across terrains) before designing the other 6 characters.
+- **Still open:** exact unlock level pair (e.g. L2+L4 vs L3+L4), any respec cost, exact skill
+  definitions and numbers, and final tuning alongside `BAL-01` upgrade scaling.
+
+## 2026-12-29 — Next-season war rules: siege, slow training, returning wounded, one army per target (owner decision, not built)
+
+Hesham approved these for new seasons ("اعتمد وابدأ"). The running season stays unchanged. The approval sets the
+rules; the numbers below are starting values for simulation.
+
+- **Slow training:** 100 soldiers take about 4 hours in one barracks (about a minute today), at today's prices. Every
+  barracks trains on its own, so more land gives a bigger army. Hesham rejected a cap on soldiers and a single
+  training line per kingdom. This supersedes the training time of the 2026-12-21 economy scaling.
+- **Returning wounded:** when the defender wins, half of its fallen soldiers return before the next battle.
+- **One army per target:** a kingdom has at most one attacking army on the road to the same region, from any of its
+  regions. A new one can leave once that battle is over. The proposed 6-hour wait was dropped.
+- **Siege:** a region with no road to its capital through own land produces half (as today), starts no new training or
+  building, and gets no returning wounded. Work already started finishes. Its soldiers still defend and attack, and
+  the region is never lost by itself. The player is notified and the map marks the region.
+- **Still open:** the final numbers, the first 100 soldiers of a season training fast, and the 93-region ring with a
+  first era limited to each kingdom's own area.
+
+## 2026-12-29 — Next season: a border garrison refills from inner regions (owner decision, not built)
+
+Hesham rejected automatic training for the defender: the defender trains by choice, like the attacker. Instead a
+region that lost soldiers draws them from its owner's inner regions ("شايف ان ده اوبشن كويس").
+
+- **Still open, being simulated:** whether soldiers leave after the battle or as soon as an attack is on the way, the
+  size it refills to (100 tried), how many an inner region keeps (50 tried) and whether the player can switch it off.
+
+## 2026-12-29 — Next season: siege rethought and the five war rules approved for building (owner decision, not released)
+
+Hesham pointed out that half production means little with one stockpile per kingdom, and that no training only makes the
+loss certain. He then approved this version and the build on a separate branch, without merging ("اعتمد وابدأ التنفيذ").
+It replaces the siege in the entry of the same day.
+
+- **Siege has two effects:** no soldiers come from the rest of the kingdom, and training there takes twice as long.
+  Building goes on and the wounded return. The half production that already exists stays. Cut-off regions connected
+  to each other still send soldiers among themselves.
+- **Training:** 100 soldiers in 4 hours, no cap on soldiers, one order up to the region's room (150).
+- **Wounded:** half return when the defender wins. **One army** on the road per kingdom and target.
+- **Refill from inside:** when an attack leaves and after a held defence, up to 100, inner regions keep 50, with a switch
+  for each region.
+
+## 2026-12-30 — Next season: the map shape is the bridge river (owner decision, not built)
+
+Hesham chose «نهر الكباري» after seeing it drawn in the real map scene beside the arena and the mountain passes
+("ماشي، نمشي على نهر الكباري وجرب عليه الأبراج المتنقلة"). It settles the shape left open in `MAP-01` and replaces the
+earlier candidates (two islands, the ring, the necklace, the arena, the valley).
+
+- **Shape:** one continent with every kingdom on the outer land, a ring river around a large middle with the castle, and
+  a bridge for each kingdom's side: 11 bridges and 73 regions for 11 players.
+- **Still open:** moving the towers every day is being simulated only, not approved. So are the look of the middle, how a
+  tower is marked, and the layout for other room sizes. The approved count was 71 regions; this drawing has 73.
+
+## 2026-12-30 — Next season: 73 regions, fixed towers with a switch to move them (owner decision, not built)
+
+After the bot seasons on the bridge river ("خليها ثابتة ومعاها اختيار النقل", "عدد الأراضي خليها 73"):
+
+- **Towers** stay where they are by default. Moving them every day is a season option.
+- **Regions:** 73 for 11 players, replacing the 71 approved on 2026-12-28, so every side gets the same number.
+- **Rejected:** the look of the second drawing, with sand and palms in the middle and rings around the towers
+  ("مش عاجبني"). A new look is being prepared for him to choose.
+
+## 2026-12-30 — Next season: the bridge river looks like a royal garden (owner decision, direction only)
+
+Hesham saw three concept pictures and approved the recommendation ("كمل مع اقتراحك"): the royal garden as the base, with a few
+touches of the ancient capital.
+
+- **Middle:** a green garden valley with orchards, cypress and flower meadows, and the castle on an island in a small lake.
+  Six small bridges cross it, one for each road to the castle, so play does not change.
+- **Touches:** rose blossom trees and a few old arches, in few places, so each side has a mark people can name.
+- **Towers:** taller, on a stone terrace, with a lit fire and a long pennant. No rings on the ground.
+- **Still open:** the pictures are a direction, not game art. He reviews the pieces in the real map scene before anything is built.
+
+## 2026-12-30 — Next season: the royal garden pieces are approved (owner decision)
+
+Hesham saw the pieces in the real map scene and said "اعتمد قطع البستان الملكي وركّبها في اللعبة". This closes the point left open in
+"the bridge river looks like a royal garden": the cut trees, rocks, flowers, blossom, old arches, the lit tower, the lake with six
+bridges and the brighter ground go into the game for the bridge river map. Merging is a separate decision.
+
+## 2026-12-30 — Next season: 95 regions with open roads between neighbours (owner decision)
+
+Hesham asked for a bigger map with more room to expand, saw 73 and 95 regions compared over full bot seasons, and said "اعتمد الـ95 المفتوحة".
+
+- **Regions:** 95 for 11 players, replacing the 73 approved earlier the same day. Each kingdom gets two more lands between its two
+  reserved lands and the bridges. Lands keep their size; the world is larger. The castle is 6 roads from every capital, not 5.
+- **Neighbours:** a road joins the new lands of two neighbours. Mountains stay only between their reserved lands.
+- **Known cost, from bots:** less fighting in the middle, and free land still ends on day 4 or 5.
+- Not merged. Guards that grow stronger towards the middle are liked as a direction ("حلو ده") and being simulated; no numbers approved.

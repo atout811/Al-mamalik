@@ -157,6 +157,26 @@ Every screen is built from this list. A new screen that needs something else add
 | **Bottom nav bar & advisor** | WoodTable 5-tab bottom bar + slim paper advisor pill | Fixed 5-tab bar (`الخريطة`, `جيوشي`, `الديوان`, `الأخبار`, `المزيد`, ≥72×64 px; owner decision 2026-12-24) with icons, Arabic labels, and red count badges; slim dismissible/tappable paper advisor pill floating above it showing the single highest-priority next action. |
 | **Map buttons & season chip** | dark wood disc with gold rim, painted icon, paper name tag; small paper chip | Drawn in the map scene at the lower right, 54 px: `ابني` (only while a builder is free and something can be paid for, badge = free builders) above `العالم`/`مملكتي`. Rank and time left in a chip at the top left. No other buttons are added to fill empty map. |
 
+## Royal garden map (approved 2026-12-30, next season's bridge river map only)
+
+- **Ground:** a bright, sunny green; terrain colours melt into each other over a wide band.
+- **Pieces:** groves, orange orchards, cypress, golden rocks, flowers and hedges stand on the ground with a soft shadow. They never cover
+  a road, a site, a building or its name. Land nobody has seen shows none.
+- **Middle:** the castle on an island in a small lake with six pale bridges. Rose blossom and one old place (arches, gate, aqueduct,
+  fountain) on four banks only, so each side has a mark.
+- **Towers:** tall, lit, on a stone terrace; the pennant takes the holder's colour. No rings on the ground.
+
+## Next-season battle preparation (approved 2026-12-28, pending implementation)
+
+Open on the battlefield with the current army, preset and saved plans. A ready plan can proceed directly.
+Tap a squad for «هتعمل إيه؟», «هتتحرك إمتى؟» and «هتستهدف مين؟». Show active orders, movement and
+protection on the board with arrows and markers. Keep enemy plans private.
+
+Defenders select and drag a trap on that board. Show its area, cost, trigger and when it can be wasted.
+Allow repositioning. Attackers see their preparations and ambush when available. Separate the free
+«جرّب» preview from «احفظ الدفاع» and «أرسل الجيش». Show the relevant costs, troops, equipment and
+arrival time before confirmation. See GDD §8 and UX-01 in [الممالك Version 2](al-mamalik-version-2.md).
+
 ## Battle look (Hex combat — rules are in `docs/GDD.md` §8)
 
 All legacy squad/continuous combat visuals (`V1`–`V5` and `V6x`) have been removed. The battle system uses a single

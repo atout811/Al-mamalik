@@ -174,3 +174,8 @@ wind, bow, horn and chime have no recording behind them. No other source. `apps/
 
 `apps/client/public/assets/ui/painted/icons/nav-diwan.png` (96 px, a crown on a cushion) was made by Codex with OpenAI image
 generation in the style of `nav-armies.png` and `nav-news.png`, then trimmed and scaled. No external art pack.
+
+## 2026-12-30 · Royal garden (bridge river map)
+
+`apps/client/src/season/garden.webp` (22 pieces) and `landmark-tower-garden.webp`: made with Codex GPT image, own art, packed by
+`tools/art/build_garden.py`. Raw sheets and prompts: `art-src/premium/raw-garden/` (git-ignored). On `feat/v2-bridge-river`, not merged.

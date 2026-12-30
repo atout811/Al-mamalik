@@ -15,6 +15,7 @@ has to be online at the same time as anyone else.
 | `docs/GDD.md`             | **Game rules, v2** (Egyptian Arabic). Read it before touching any rule.                                   |
 | `docs/visual-language.md` | **Binding look**: style, palette, typography, component list, motion. Read it before touching any screen. |
 | `docs/progress.md`        | Where we are, what's next, environment, working agreement. Read it at the start of every session.         |
+| `docs/al-mamalik-version-2.md` | **الممالك Version 2** ideas, owners, decision status and delivery status for the next season. |
 | `docs/decisions.md`       | Small decisions made while building, newest last.                                                         |
 | `docs/playtest.md`        | How to run the local playtest harness.                                                                    |
 | `docs/m4-assets.md`       | Where each art and sound asset came from, and its licence.                                                |
@@ -92,6 +93,11 @@ Change the schema through SQL migrations in `supabase/migrations/`, step by step
 - Start of every session: read `docs/progress.md`, especially the latest **Current handoff** at the top.
   Run `git status --short` and inspect the existing diffs before editing; assume another agent may have left
   uncommitted work. Do not restart a completed step or blindly follow historical plans.
+- For **الممالك Version 2** or next-season work, every agent must then read `docs/al-mamalik-version-2.md`
+  before reviewing, designing or implementing. Use the item ID to coordinate scope and ownership. Editing
+  agents update only their item and its status. Read-only reviewers report back to the main session.
+  Keep proposals distinct from Hesham's approvals. Keep technical checkpoints in `docs/progress.md`,
+  confirmed decisions in `docs/decisions.md` and approved rules and visuals in their existing guides.
 - Before pausing or handing off to another assistant, update that handoff in `docs/progress.md`: objective,
   actual implementation vs experiments, relevant paths and commands, test results, open blockers/decisions,
   exact next step, and branch/commit state. Keep it concise and current; historical evidence stays below.
@@ -135,6 +141,12 @@ records, not scratchpads. Review agents are read-only; the main session records 
   Include the date, scope, exact behavior changed, relevant files, verification commands/results, and what is still
   open. Append a short durable milestone in the relevant history section and refresh **Current handoff**.
   A partially completed or blocked step belongs in the handoff as such, never as a completed milestone.
+- **Critical self-review (owner decision, 2026-12-23).** Give every result at least two distinct critical reviews
+  before presenting it. First inspect the work itself against the request and references, actively looking for
+  errors and implausible details. Then test how the result works in its intended context and compare with the
+  current version where relevant. Fix defects and recheck the revised result. If a check is blocked, state
+  what remains unverified. For animation inspect individual poses and transitions, then watch the complete loop
+  at playback speed and game scale. A successful render alone establishes only that the output was produced.
 - **Evidence gate:** write durable facts only (implemented code, observed behavior, reproducible simulation,
   explicit user decision). Label proposals, hypotheses and incomplete validation clearly. A passing unit test is
   not proof of mobile usability or fun. If nothing meaningful changed, do not edit docs just to mark a session.
