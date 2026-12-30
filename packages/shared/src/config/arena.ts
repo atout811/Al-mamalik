@@ -1,5 +1,5 @@
 /**
- * Map terrain → Hex battle terrain mapping (4 battle terrains: plain, forest, mountain, river).
+ * Map terrain → battle terrain mapping (4 battle terrains: plain, forest, mountain, river).
  */
 import type { V6xTerrain } from './battleSimHex.ts';
 import type { SimTerrain } from './battleSim.ts';

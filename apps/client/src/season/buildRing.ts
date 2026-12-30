@@ -266,28 +266,6 @@ export function offText(o: RingOption, economy?: KingdomEconomyView, now?: numbe
   return null;
 }
 
-/** Lines of the info chip over the ring (first = title). Own regions only. */
-export function infoLines(r: MapViewRegion, t: Pick<BuildTarget, 'target' | 'position'>): string[] {
-  if (t.target === 'site') {
-    const s = r.sites?.[t.position];
-    if (!s) return [];
-    const def = SITE_BUILDINGS[s.kind];
-    const level = s.level ?? 0;
-    const res = STOCK_RESOURCE_NAMES[def.resource];
-    return [
-      `${def.nameAr}${level > 0 ? `، مستوى ${arDigits(level)}` : ''}`,
-      level > 0 ? `+${num(s.ratePerHour ?? 0)} ${res} في الساعة` : `لسه متبناش: مبيطلعش ${res}`,
-    ];
-  }
-  const s = r.slots?.[t.position];
-  if (!s?.building) return ['خانة فاضية'];
-  const b = s.building as SlotBuilding;
-  return [
-    `${SLOT_BUILDING_DEFS[b].nameAr}، مستوى ${arDigits(s.level)}`,
-    SLOT_EFFECT[b](s.level, s.ratePerHour),
-  ];
-}
-
 /** Short time for a button: "3 د", "1 س", "2 س 30 د". */
 export function shortTime(ms: number): string {
   if (ms > 0 && ms < 3_600_000 && ms % 60_000) return countdown(ms);

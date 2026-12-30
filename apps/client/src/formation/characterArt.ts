@@ -34,17 +34,7 @@ interface Clip {
 
 /** One drawing per walking fighter and view cut into a body and two legs (`scripts/build-rig.py`). Barq is not cut. */
 const RIG = 'v6c:rig';
-export type RigPart = 'body' | 'legL' | 'legR';
 const rigKey = (team: Team): string => (team === 'red' ? `${RIG}:red` : RIG);
-export const rigFrame = (unit: V6Unit, view: View, part: RigPart): string =>
-  `${ART_OF[unit]}_${view}_${part}`;
-
-/** The drawing on which the blow lands, where it is not the third one. */
-const ATTACK_CONTACT: Partial<Record<V6Unit, Record<View, number>>> = {
-  swordsman: { front: 3, back: 3 },
-  cavalry: { front: 2, back: 3 },
-  archer: { front: 3, back: 3 },
-};
 
 export const artKey = (unit: V6Unit, team: Team): string =>
   `v6c:${ART_OF[unit]}${team === 'red' ? ':red' : ''}`;
@@ -128,38 +118,11 @@ function clipOf(scene: Phaser.Scene, unit: V6Unit, view: View, clip: ClipName): 
   return clips?.[`${view}_${clip}`] ?? clips?.[`${view}_idle`];
 }
 
-/** How many drawings a swing or a cast has, and on which one the blow lands. */
-export function clipTiming(
-  scene: Phaser.Scene,
-  unit: V6Unit,
-  view: View,
-  clip: 'attack' | 'skill',
-): { frames: number; contact: number } | undefined {
-  const c = clipOf(scene, unit, view, clip);
-  if (!c) return undefined;
-  const contact =
-    clip === 'attack' ? (ATTACK_CONTACT[unit]?.[view] ?? 2) : Math.round((c.windupMs ?? 200) / 100);
-  return { frames: c.frames.length, contact: Math.min(contact, c.frames.length - 1) };
-}
-
 /** The name of drawing `i` of a clip (held at its last one). */
 export function clipFrame(scene: Phaser.Scene, unit: V6Unit, view: View, clip: ClipName, i: number): string {
   const frames = clipOf(scene, unit, view, clip)?.frames ?? [];
   return frames[Math.min(Math.max(0, i), frames.length - 1)] ?? `${view}_idle_0`;
 }
-
-/** True when this fighter has a body + legs cut (`rigFrame`). */
-export const hasRig = (scene: Phaser.Scene, unit: V6Unit): boolean =>
-  scene.textures.exists(RIG) && scene.textures.get(RIG).has(rigFrame(unit, 'front', 'body'));
-
-/** Middle of each boot in the frame (0..128), left then right. */
-export function rigBoots(scene: Phaser.Scene, unit: V6Unit, view: View): readonly [number, number] {
-  const data = scene.textures.get(RIG).customData as
-    { meta?: { legs?: Record<string, [number, number]> } } | undefined;
-  return data?.meta?.legs?.[`${ART_OF[unit]}_${view}`] ?? [44, 84];
-}
-
-export const rigTexture = rigKey;
 
 /** Shoela carries the bomb on the right in both views. The other back drawings face left. */
 export const mirrored = (view: View, faceLeft: boolean, unit?: V6Unit): boolean =>

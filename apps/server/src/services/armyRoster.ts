@@ -88,8 +88,6 @@ export async function addToReserve(tx: Queryable, regionId: string, units: SimCo
   }
 }
 
-export const addRegionTroops = addToReserve;
-
 async function takeReserve(tx: Queryable, regionId: string): Promise<SimCounts> {
   return counts(
     await tx.query<UnitRow>('delete from garrisons where region_id = $1 returning unit_type, count', [

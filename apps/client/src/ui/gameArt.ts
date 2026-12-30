@@ -15,29 +15,6 @@ import type Phaser from 'phaser';
 export const FACTIONS = ['blue', 'red', 'yellow', 'purple', 'black'] as const;
 export type Faction = (typeof FACTIONS)[number];
 
-/** Colours given to players. Black is kept for the neutral bandits only. */
-export const PLAYER_FACTIONS: readonly Faction[] = ['blue', 'red', 'yellow', 'purple'];
-
-/** Display colour of each faction (for text, borders, map tint). */
-export const FACTION_HEX: Record<Faction, number> = {
-  blue: 0x3f8fb0,
-  red: 0xc9554a,
-  yellow: 0xc9b23a,
-  purple: 0x9b6bb0,
-  black: 0x56677c,
-};
-
-/**
- * Kingdom index (0-based, from the season's kingdom order) to faction colour.
- * `null` / `undefined` / negative = no owner = neutral bandits = black.
- * Only four colours come ready-made, so with more than four kingdoms colours repeat
- * (index % 4); screens must also show the owner's name, never colour alone.
- */
-export function factionForKingdom(index: number | null | undefined): Faction {
-  if (index === null || index === undefined || index < 0) return 'black';
-  return PLAYER_FACTIONS[index % PLAYER_FACTIONS.length] ?? 'blue';
-}
-
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 // ---------------------------------------------------------------- map workers
@@ -317,10 +294,3 @@ export const SFX = [
   'clash',
 ] as const;
 export type SfxName = (typeof SFX)[number];
-export const sfxKey = (n: SfxName): string => `sfx:${n}`;
-
-/** Queue every sound effect on the scene loader (about 160 KB). Call inside `preload()`. */
-export function loadSfx(scene: Phaser.Scene): void {
-  scene.load.setPath('/assets/sfx/');
-  for (const n of SFX) if (!scene.cache.audio.exists(sfxKey(n))) scene.load.audio(sfxKey(n), `${n}.ogg`);
-}

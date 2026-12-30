@@ -124,10 +124,6 @@ export function resultCardV6(b: BattleReplayView, log: AnyCombatV6Log, viewer: V
   };
 }
 
-/** "3 x name, 2 x name" style summary of a loss list (used in the share line). */
-export const lossText = (rows: readonly LossRow[]): string =>
-  rows.length ? rows.map((r) => `${arDigits(r.lost)} ${r.nameAr}`).join('، ') : 'ولا خسارة';
-
 /** The WhatsApp line for a battle replay. */
 export function shareMessageV6(b: BattleReplayView, log: AnyCombatV6Log, link: string): string {
   const n = replayNames(b);

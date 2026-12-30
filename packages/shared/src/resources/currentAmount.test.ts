@@ -1,13 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MIN_STORAGE_CAP, STORAGE_HOURS } from '../config/resources.ts';
-import {
-  capForRate,
-  changeCapacity,
-  currentAmount,
-  MS_PER_HOUR,
-  settle,
-  type ResourceState,
-} from './currentAmount.ts';
+import { currentAmount, MS_PER_HOUR, settle, type ResourceState } from './currentAmount.ts';
 
 const T0 = Date.UTC(2026, 10, 20, 12, 0, 0);
 const hours = (h: number) => T0 + h * MS_PER_HOUR;
@@ -37,27 +29,6 @@ describe('currentAmount', () => {
   it('stops at the cap and stays there', () => {
     expect(currentAmount(base, hours(10.5))).toBe(1200);
     expect(currentAmount(base, hours(48))).toBe(1200);
-  });
-
-  describe('the 12-hour storage rule', () => {
-    it('an empty store fills in exactly STORAGE_HOURS when cap comes from capForRate', () => {
-      const rate = 250;
-      const empty: ResourceState = { amount: 0, ratePerHour: rate, cap: capForRate(rate), updatedAt: T0 };
-      expect(STORAGE_HOURS).toBe(12);
-      expect(currentAmount(empty, hours(11))).toBe(rate * 11);
-      expect(currentAmount(empty, hours(12))).toBe(rate * 12);
-      expect(currentAmount(empty, hours(13))).toBe(rate * 12);
-    });
-
-    it('opening the game twice a day loses nothing compared with opening it constantly', () => {
-      const rate = 250;
-      const start: ResourceState = { amount: 0, ratePerHour: rate, cap: capForRate(rate), updatedAt: T0 };
-      // Player A settles every hour; player B only at 12h.
-      let a = start;
-      for (let h = 1; h <= 12; h++) a = settle(a, hours(h));
-      const b = settle(start, hours(12));
-      expect(a.amount).toBe(b.amount);
-    });
   });
 
   it('treats `now` before `updatedAt` as no time passing', () => {
@@ -114,25 +85,5 @@ describe('settle', () => {
 
   it('does not move updatedAt backwards', () => {
     expect(settle(base, hours(-1))).toEqual(base);
-  });
-});
-
-it('trims stock on a cap shrink and preserves refund overflow while capacity is unchanged', () => {
-  const stored = { ...base, amount: 1786, cap: 2000 };
-  const shrunk = changeCapacity(stored, 1000);
-  expect(shrunk).toMatchObject({ amount: 1000, cap: 1000 });
-  expect(currentAmount(shrunk, hours(1))).toBe(1000);
-  expect(changeCapacity({ ...shrunk, amount: 1100 }, 1000).amount).toBe(1100);
-});
-
-describe('capForRate', () => {
-  it('is STORAGE_HOURS of production', () => {
-    expect(capForRate(500)).toBe(500 * STORAGE_HOURS);
-  });
-
-  it('never goes below the floor', () => {
-    expect(capForRate(10)).toBe(MIN_STORAGE_CAP);
-    expect(capForRate(-20)).toBe(MIN_STORAGE_CAP);
-    expect(capForRate(10, 3000)).toBe(3000);
   });
 });

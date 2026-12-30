@@ -57,7 +57,7 @@ export interface Ctx {
   now: () => number;
   /** Combat V5 season: formations are free-form cells, so the bots leave defence to the server's auto-deployment. */
   combatV5?: boolean;
-  /** Combat V6 season: the military half of a visit is `visitV6` (7 types, 18 barracks, up to 12 fighters). */
+  /** Combat V6 season: the military half of a visit is `visitV6` . */
   combatV6?: boolean;
 }
 

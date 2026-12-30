@@ -31,11 +31,6 @@ export function baseFaction(color: number | null | undefined): Faction {
   return 'blue';
 }
 
-/** Alias for `baseFaction` handling nullable kingdom colours. */
-export function resolveKingdomFaction(color: number | null | undefined): Faction {
-  return baseFaction(color);
-}
-
 /** Display hex colour for a kingdom (`WORLD.neutral` when neutral/bandits). */
 export function resolveKingdomHex(color: number | null | undefined): number {
   if (color === null || color === undefined || color < 0) return WORLD.neutral;

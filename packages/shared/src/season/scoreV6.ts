@@ -103,13 +103,6 @@ export function nextScoreReadAt(
   return { at: read(day), day };
 }
 
-/**
- * Key mid-map sites for the 22:00 hold: the Great Citadel, and any other region with a 3-star resource site
- * (the "prize" nodes) that is not someone's protected core.
- */
-export const isKeySite = (r: { terrain: string; maxStars: number; isCore: boolean }): boolean =>
-  r.terrain === 'great_citadel' || (r.maxStars >= 3 && !r.isCore);
-
 export interface ScoreRowV6Input {
   readonly kingdomId: string;
   readonly name: string;

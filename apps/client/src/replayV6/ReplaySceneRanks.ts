@@ -1,5 +1,5 @@
 /**
- * Tactical Ranks replay scene (Phaser 4, `sim_version: 13`): plays a server-recorded `CombatRanksLog`
+ * Tactical Ranks replay scene (Phaser 4, `sim_version` 13 to 15): plays a server-recorded `CombatRanksLog`
  * purely from keyframes (zero simulation on the client). Every soldier is one sprite, sorted far to near over the
  * whole field; a second camera follows the main clash; arrows, oil, healing, fallen bodies and tactical callouts
  * are all read from the log. Ends with the breakdown card (`whyBattleRanks`).

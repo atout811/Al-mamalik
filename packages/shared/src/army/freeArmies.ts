@@ -1,7 +1,7 @@
 import { ALL_STORED_UNITS } from '../config/v6Units.ts';
 import type { StoredCounts } from '../training/training.ts';
 import { ARMY_RULES } from '../config/army.ts';
-import { afterFight, armyMarchSpeed, armyTotal } from '../march/march.ts';
+import { armyMarchSpeed, armyTotal } from '../march/march.ts';
 import { realHoursMs, type SeasonClock } from '../time/clock.ts';
 
 export const ROYAL_ARMY_NAME = 'الجيش الملكي';
@@ -79,43 +79,4 @@ export function ownLandMoveMs(roads: number, units: StoredCounts, clock: SeasonC
   return speed && roads > 0
     ? Math.round(realHoursMs(clock, (roads * ARMY_RULES.ownLandHoursPerRoad) / speed))
     : null;
-}
-
-/** Allocate survivors by unit type with largest remainders, ties in input order. */
-export function distributeSurvivors(
-  groups: readonly StoredCounts[],
-  survivors: StoredCounts,
-): StoredCounts[] {
-  const total = addArmyCounts(...groups);
-  const result: StoredCounts[] = groups.map(() => ({}));
-  for (const unit of ALL_STORED_UNITS) {
-    const n = total[unit] ?? 0;
-    if (!n) continue;
-    const remaining = Math.min(n, survivors[unit] ?? 0);
-    const quotas = groups.map((group, index) => {
-      const numerator = (group[unit] ?? 0) * remaining;
-      return { index, share: Math.floor(numerator / n), remainder: numerator % n };
-    });
-    const extra = remaining - quotas.reduce((sum, quota) => sum + quota.share, 0);
-    quotas.sort((a, b) => b.remainder - a.remainder || a.index - b.index);
-    for (const [i, { index, share }] of quotas.entries()) {
-      const count = share + Number(i < extra);
-      const group = result[index];
-      if (count && group) group[unit] = count;
-    }
-  }
-  return result;
-}
-
-/** Remove free guard from the battle tally before charging paid troops for losses. */
-export function paidDefenceSurvivors(
-  all: StoredCounts,
-  fought: StoredCounts,
-  survivors: StoredCounts,
-  guard: number,
-): StoredCounts {
-  if (!guard) return afterFight(all, fought, survivors);
-  const paid = Math.max(0, (fought.levy ?? 0) - guard);
-  const [, paidLeft] = distributeSurvivors([{ levy: guard }, { levy: paid }], survivors);
-  return afterFight(all, { ...fought, levy: paid }, { ...survivors, levy: paidLeft?.levy ?? 0 });
 }

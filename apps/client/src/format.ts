@@ -1,64 +1,16 @@
 import {
   BEAST,
-  BUILDINGS,
   FORMATION,
   FORMATION_V6,
-  ARMY_ABROAD_UPKEEP_MULTIPLIER,
   GAME_TIME_ZONE,
   MS_PER_HOUR,
   RESOURCES,
   TERRAINS,
-  UNITS,
   type ApiErrorCode,
   type RefusalDetails,
   type RefusalValue,
 } from '@mamalik/shared';
 import { arDigits } from './digits.ts';
-
-/** Arabic twins of the plain-language rules in `shared/rules.ts`, for the army and march screens. */
-export const ABROAD_REASON_AR = `أكل الجنود برّه أراضيك بيزيد لـ ${ARMY_ABROAD_UPKEEP_MULTIPLIER} ضعف بسبب نقل المؤن. المرتب بيفضل زي ما هو.`;
-export const EXPOSED_AR =
-  'مكشوف: إقليم ليك على حدود مملكة تانية ومفيهوش ولا جندي. أي حد يقدر يدخله، وانت بتاخد إنذار ساعات قليلة بس. سيب فيه حامية.';
-export const ODDS_AR: Record<string, string> = {
-  favorable: 'كل المحاكاة كسبت: فرص الفوز كويسة',
-  uncertain: 'المحاكاة فيها كسب وخسارة: المعركة مش مضمونة وهتكلف',
-  unfavorable: 'كل المحاكاة خسرت: زوّد الجنود أو الرماة قبل ما تروح',
-  unknown: 'مفيش رصد حديث يكفي لتقدير فرص الفوز',
-};
-export const STANCE_AR = {
-  hold: 'صمود: الحامية بتحارب لآخر جندي مكانها',
-  delay: 'أخّر وانسحب: الحامية بتحارب وبعدين ترجع للعاصمة لما خسائرها توصل للنسبة',
-  ambush: 'كمين: الحامية مستخبية وبتضرب الأول (في الغابات بس)',
-} as const;
-export const RESERVE_AR =
-  'الاحتياطي: الجنود اللي في العاصمة وما اتوزعوش على السور أو البوابة. بيتحسبوا من حامية العاصمة. قاعدة "الاحتياطي للفتحة" بتبعتهم لمكان السور المكسور.';
-
-/** "10 أكل ، 2.5 دهب" for an hourly bill; zero entries are left out. */
-export function formatBill(amounts: Readonly<Record<string, number>>): string {
-  return (
-    Object.entries(amounts)
-      .filter(([, n]) => n > 1e-9)
-      .map(([id, n]) => `${Math.round(n * 10) / 10} ${RESOURCES.find((r) => r.id === id)?.nameAr ?? 'مورد'}`)
-      .join(' ، ') || 'مفيش'
-  );
-}
-
-/** Whole units, Latin digits, thousands separators. Stock is fractional internally; players see floors. */
-export function formatAmount(n: number): string {
-  return Math.floor(n).toLocaleString('en-US');
-}
-
-/** "+30/ساعة" style rate; negative rates keep their sign. */
-export function formatRate(perHour: number): string {
-  const rounded = Math.round(perHour * 10) / 10;
-  return `${rounded > 0 ? '+' : ''}${rounded.toLocaleString('en-US')}/ساعة`;
-}
-
-/** Just the signed number of a per-hour rate: "+30", "-2.5", "0". */
-export function formatPerHour(perHour: number): string {
-  const rounded = Math.round(perHour * 10) / 10;
-  return `${rounded > 0 ? '+' : ''}${rounded.toLocaleString('en-US')}`;
-}
 
 const gameDate = new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   timeZone: GAME_TIME_ZONE,
@@ -335,8 +287,6 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
 const valueLabels: Record<string, string> = {
   ...Object.fromEntries(RESOURCES.map((v) => [v.id, v.nameAr])),
   ...Object.fromEntries(Object.values(TERRAINS).map((v) => [v.id, v.nameAr])),
-  ...Object.fromEntries(Object.values(UNITS).map((v) => [v.id, v.nameAr])),
-  ...Object.fromEntries(Object.values(BUILDINGS).map((v) => [v.id, v.nameAr])),
   capital: 'العاصمة',
   region: 'إقليم',
   any: 'أي مكان',
@@ -388,23 +338,3 @@ export function errorMessage(err: unknown): string {
   if (have) text.push(`المتاح ${have}`);
   return text.join(' · ');
 }
-
-/** Short number for the HUD chips: 950, 1.2k, 12k, 1.4M. */
-export function formatCompact(n: number): string {
-  const v = Math.floor(n);
-  if (v < 1000) return String(v);
-  if (v < 10_000) return `${Math.floor(v / 100) / 10}k`;
-  if (v < 1_000_000) return `${Math.floor(v / 1000)}k`;
-  return `${Math.floor(v / 100_000) / 10}M`;
-}
-
-export const ODDS_LABELS_AR = {
-  friendly: 'أرضك',
-  unknown: 'الدفاع مجهول',
-  unfavorable: 'فرص الفوز ضعيفة',
-  uncertain: 'النتيجة مش مضمونة',
-  favorable: 'فرص الفوز كويسة',
-} as const;
-
-/** The one numeral system in the game: Western digits with thousands separators (design review D6). */
-export const formatNum = (n: number): string => Math.round(n).toLocaleString('en-US');

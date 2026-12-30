@@ -73,6 +73,3 @@ export const isCombatRanksLog = (l: unknown): l is CombatRanksLog =>
     (l as { sim_version?: unknown }).sim_version === 15) &&
   Array.isArray((l as { frames?: unknown }).frames) &&
   Array.isArray((l as { squads?: unknown }).squads);
-
-/** True for any active or historical replay log (`sim_version` 11 to 15). */
-export const isAnyCombatV6Log = (l: unknown): l is AnyCombatV6Log => isCombatRanksLog(l) || isCombatHexLog(l);

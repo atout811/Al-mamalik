@@ -148,7 +148,4 @@ export const GOLD_WARNING_HOURS = 3;
 /** GDD §8: a free militia of levy stands in every owned region whose garrison is smaller. It costs no upkeep and never marches. */
 export const HOME_GUARD = { base: 40, perFortLevel: 12 } as const;
 
-/** Moving troops between two own regions joined by a road (GDD §7). Troops are in neither garrison meanwhile. */
-export const GARRISON_MOVE_MINUTES = 30;
-
 export type UpkeepPerHour = Pick<StockAmounts, 'food' | 'gold'>;

@@ -78,7 +78,7 @@ export function seasonSettingsFrom(config: unknown): SeasonSettings {
   };
 }
 
-/** Every season uses Combat Hex (`simVersion: 11/12`). */
+/** Always true: kept because many callers still ask. Every season uses the current battle system. */
 export const seasonCombatV6 = (_config?: unknown): boolean => true;
 
 /** Checks settings sent by the room owner. Returns an error code or null. */

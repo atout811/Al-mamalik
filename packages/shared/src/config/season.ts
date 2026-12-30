@@ -35,7 +35,6 @@ export const NIGHT_TRUCE = { startHour: 2, endHour: 9 } as const;
 export const SEASON_LENGTH_DAYS = SEASON_LENGTH_BY_PLAYERS[1].days;
 export const seasonLengthForPlayers = (players: number): number =>
   SEASON_LENGTH_BY_PLAYERS.find((rule) => players <= rule.maxPlayers)?.days ?? SEASON_LENGTH_DAYS;
-export const LATE_JOIN = { hours: 48, reserve: { perPlayers: 5, min: 1, max: 2 }, catchUpHours: 72 } as const;
 export const SEASON_START = { minPlayers: 3, postponeHours: 24, maxPostpones: 3 } as const;
 export const JOURNAL_TOP_ITEMS = 5;
 /** The season ends on its last day at this local hour. */
@@ -48,14 +47,7 @@ export const TRUCE_END_LOCAL_HOUR = 9;
 /** The daily journal is published when the truce ends. */
 export const JOURNAL_LOCAL_HOUR = 9;
 
-/** Every incoming army shows up at least this long before it arrives. */
-export const GUARANTEED_WARNING_HOURS = 3;
 /** Daily clash schedule in game-local time (GDD §7). Morning return uses the existing 09:00 convention. */
 export const DAILY_CLASH = { cutoffHour: 18, clashHour: 21, returnHour: 9 } as const;
 /** No march is shorter than this, so the warning above always holds. */
 export const MIN_MARCH_HOURS = 3;
-
-export const ABSENCE_SHIELD_DAYS_PER_SEASON = 2;
-
-export const REGIONS_PER_PLAYER = 8;
-export const STARTING_REGIONS_BESIDES_CAPITAL = 2;

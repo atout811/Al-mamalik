@@ -24,8 +24,6 @@ export const HOME_BTN_H = 70;
 const GAP = 8;
 const EDGE = 8;
 const CHIP_H = 28;
-/** Room the season chip takes under the resource bar. */
-export const SEASON_CHIP_ROOM = CHIP_H + 8;
 
 type Box = { x: number; y: number; w: number; h: number };
 const inside = (b: Box, x: number, y: number) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;

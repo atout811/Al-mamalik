@@ -1,5 +1,5 @@
 /**
- * Tactical Ranks formations (`sim_version: 13`, owner decision 2026-12-21):
+ * Tactical Ranks formations (owner decision 2026-12-21):
  * Persistence for squad-based formations in `@mamalik/shared` `formation/formationRanks.ts`.
  *
  * Reserve rule: a region's barracks hold at most `FORMATION_V6.garrisonMax` (150) soldiers.
@@ -8,7 +8,6 @@
  */
 import {
   V6_BATTLE_TERRAIN,
-  FORMATION,
   FORMATION_V6,
   autoFormationRanks,
   cleanCountsV6,
@@ -514,5 +513,3 @@ export async function marchFormationV6(
   if (problem) throw new ApiError(409, problem);
   return [...squads];
 }
-
-export const TEMPLATES_MAX = FORMATION.templatesMax;

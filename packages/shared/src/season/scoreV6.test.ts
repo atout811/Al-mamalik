@@ -3,7 +3,6 @@ import { SCORE_V6 } from '../config/points.ts';
 import { rankJournalScores, type JournalScoreRow } from '../journal/journal.ts';
 import {
   holdReadAt,
-  isKeySite,
   landPointsV6,
   leaderOfV6,
   nextScoreReadAt,
@@ -113,11 +112,5 @@ describe('V6 game days and readings', () => {
     const d = scoreDay(8, T, T + 4 * 3_600_000);
     expect(d.key).toBe('g1');
     expect(d.endMs - d.startMs).toBe(3 * 3_600_000);
-  });
-  it('key sites: the citadel, and 3-star sites outside a core', () => {
-    expect(isKeySite({ terrain: 'great_citadel', maxStars: 0, isCore: false })).toBe(true);
-    expect(isKeySite({ terrain: 'plains', maxStars: 3, isCore: false })).toBe(true);
-    expect(isKeySite({ terrain: 'plains', maxStars: 3, isCore: true })).toBe(false);
-    expect(isKeySite({ terrain: 'plains', maxStars: 2, isCore: false })).toBe(false);
   });
 });

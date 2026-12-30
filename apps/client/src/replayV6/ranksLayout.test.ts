@@ -14,7 +14,6 @@ import {
   nth,
   AUTO_ZOOM_MAX,
   buildCasualtyTimeline,
-  byDepth,
   chooseVictims,
   declutterLabels,
   epochAt,
@@ -44,15 +43,6 @@ describe('slots and painter order', () => {
     expect(rankOfSlot(0, 23, 4)).toBe(0);
     expect(rankOfSlot(22, 23, 4)).toBe(3);
     expect(nth(slots, 0).y).toBeLessThan(nth(slots, 22).y);
-  });
-
-  it('sorts far to near, then by x', () => {
-    const men = [
-      { x: 5, y: 30 },
-      { x: 9, y: 10 },
-      { x: 1, y: 30 },
-    ];
-    expect(men.sort(byDepth).map((m) => m.x)).toEqual([9, 1, 5]);
   });
 });
 

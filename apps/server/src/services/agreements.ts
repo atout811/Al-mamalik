@@ -11,7 +11,6 @@ import {
   addStock,
   type AgreementView,
   type AgreementShipment,
-  type PassagePurpose,
   type ProposeAgreementCommand,
   type RespondAgreementCommand,
   type StockCost,
@@ -287,23 +286,6 @@ export async function respondToAgreement(
     await notify(tx, row, 'accepted', 'الاتفاق اتقبل', at);
     return asView({ ...row, status: 'active', ends_at: new Date(end), escrow });
   });
-}
-
-export async function hasPassage(
-  tx: Queryable,
-  seasonId: string,
-  travelerId: string,
-  ownerId: string,
-  purpose: PassagePurpose,
-  at: number,
-): Promise<boolean> {
-  const [row] = await tx.query(
-    `select 1 from diplomatic_agreements where season_id=$1 and proposer_id=$2 and recipient_id=$3
-       and status='active' and terms->>'kind'='passage' and terms->>'purpose' in ($4,'all')
-       and ends_at > $5 limit 1`,
-    [seasonId, travelerId, ownerId, purpose, iso(at)],
-  );
-  return Boolean(row);
 }
 
 export async function settleProtectionAtClash(tx: Queryable, seasonId: string, at: number) {

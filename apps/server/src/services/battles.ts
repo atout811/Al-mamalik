@@ -1,5 +1,5 @@
 /**
- * Battles: store a fought Hex battle (secret seed + log) and serve its replay to the two sides or via a share link.
+ * Battles: store a fought battle (secret seed + log) and serve its replay to the two sides or via a share link.
  */
 import { randomBytes } from 'node:crypto';
 import {

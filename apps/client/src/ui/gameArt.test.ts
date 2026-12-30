@@ -9,10 +9,8 @@ import {
   ART_BASE,
   FACTIONS,
   FX_SHEETS,
-  PLAYER_FACTIONS,
   TERRAIN_SHEETS,
   WORKER_ANIMS,
-  factionForKingdom,
   fxKey,
   loadGameArt,
   workerTexture,
@@ -33,16 +31,6 @@ function fakeScene() {
   };
   return { scene, files };
 }
-
-it('maps kingdom index to faction colour, neutral = black', () => {
-  expect(factionForKingdom(null)).toBe('black');
-  expect(factionForKingdom(undefined)).toBe('black');
-  expect(factionForKingdom(-1)).toBe('black');
-  expect([0, 1, 2, 3].map(factionForKingdom)).toEqual(['blue', 'red', 'yellow', 'purple']);
-  expect(factionForKingdom(4)).toBe('blue');
-  expect(PLAYER_FACTIONS).not.toContain('black');
-  expect(FACTIONS).toHaveLength(5);
-});
 
 it('every file the loader asks for is there and keys are unique', () => {
   const { scene, files } = fakeScene();

@@ -7,7 +7,6 @@ import {
   BATTLE_BRAIN,
   BATTLE_KIT,
   BATTLE_PLANS,
-  BATTLE_SIM_RANKS,
   FORMATION_V6,
   RANKS_QUICK_PLANS,
   V6_UNITS,
@@ -27,7 +26,6 @@ import {
   squadsOverlapRanks,
   terrainBoundsRanks,
   totalV6,
-  validateFormationRanks,
   type BattlePlanId,
   type CountsV6,
   type FormationKind,
@@ -57,13 +55,6 @@ export type DraftActionResult =
 
 export { RANKS_QUICK_PLANS, squadHandlesRanks, squadWidthRanks, squadDepthRanks };
 export type { RanksFormationSquad, RanksOrder, RanksQuickPlanId, RanksReshapeMode };
-
-export const FIELD_RANKS = {
-  w: BATTLE_SIM_RANKS.width,
-  h: BATTLE_SIM_RANKS.height,
-  deployYMin: BATTLE_SIM_RANKS.deploy.yMin,
-  deployYMax: BATTLE_SIM_RANKS.deploy.yMax,
-} as const;
 
 /** Reserve soldiers not yet deployed in `draft`. */
 export function reserveOf(draft: DraftV6, available: CountsV6): CountsV6 {
@@ -139,10 +130,6 @@ export function sameDraftV6(a: DraftV6, b: DraftV6): boolean {
   }
   return true;
 }
-
-/** Server-matching validation check. */
-export const draftProblem = (draft: DraftV6, kind: FormationKind, terrain: V6xTerrain, available: CountsV6) =>
-  validateFormationRanks({ squads: draft.squads, kind, terrain, available });
 
 /** Hit-test the squad rectangle (rotated) or nearest center within pad. */
 export function squadAtPoint(squads: readonly RanksFormationSquad[], x: number, y: number): number {

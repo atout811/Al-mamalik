@@ -1,18 +1,16 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   autoFormationRanks,
-  autoFormationV6,
   effectLinesV6,
   inboxText,
   isCombatHexLog,
   isCombatRanksLog,
   objectiveLinesV6,
   publicEffect,
-  simulateCombatHex,
   simulateCombatRanks,
   toCombatRanksSide,
   todayObjectivesV6,
-  toCombatV6Side,
   type BattleReplayView,
   type CombatHexLog,
   type InboxItemView,
@@ -20,24 +18,12 @@ import {
 } from '@mamalik/shared';
 import { seasonInfoSheet } from '../season/seasonInfo.ts';
 import { resultCardV6, shareMessageV6 } from './resultV6.ts';
-import { breakdownLine, objectiveRows, scoreSummary, type ObjectiveRow } from './scoreViewV6.ts';
+import { breakdownLine, objectiveRows, type ObjectiveRow } from './scoreViewV6.ts';
 
-const f = autoFormationV6({
-  shieldbearer: 2,
-  swordsman: 2,
-  halberdier: 2,
-  cavalry: 2,
-  archer: 2,
-  sapper: 1,
-  hakim: 1,
-});
-const fought = simulateCombatHex({
-  attacker: toCombatV6Side(f, {}, 'attacker'),
-  defender: toCombatV6Side(f, {}, 'defender'),
-  terrain: 'forest',
-  seed: 'replay-test',
-});
-const log: CombatHexLog = fought.log;
+/** A real battle of the old Hex system, kept so its stored replays stay readable. */
+const log = JSON.parse(
+  readFileSync(new URL('../../../../packages/shared/src/battle/hex/oldBattle.json', import.meta.url), 'utf8'),
+) as CombatHexLog;
 const view = (
   effect: BattleReplayView['effect'],
   over: Partial<BattleReplayView> = {},
@@ -208,11 +194,6 @@ describe('V6 score display', () => {
     expect((rows[2] as ObjectiveRow).points).toBe('١٠');
     expect((rows[3] as ObjectiveRow).points).toBe('٥ أو ١٠');
     expect(breakdownLine(score)).toBe('أرض ٣٠ + العاصمة ١٠٠ + أهداف ٢٥');
-    expect(scoreSummary(score)).toEqual({
-      total: '١٥٥ نقطة',
-      breakdown: 'أرض ٣٠ + العاصمة ١٠٠ + أهداف ٢٥',
-      done: '١ من ٤ أهداف النهارده',
-    });
   });
   it('the season sheet shows the V6 blocks in V6 and the plain rank row otherwise', () => {
     const base = {

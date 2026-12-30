@@ -3,7 +3,7 @@
  * Built by `tools/art/build_soldiers.py` into `/assets/v6/soldiers/<name>.webp`; `soldierCell` finds a drawing in it.
  */
 import type Phaser from 'phaser';
-import { BATTLE_SIM_RANKS, type CombatRanksFrame } from '@mamalik/shared';
+import { BATTLE_SIM_RANKS } from '@mamalik/shared';
 import { recolorTealToRed } from '../formation/characterArt.ts';
 import { loadSoldierSheet, soldierSheet } from './soldierSheets.ts';
 
@@ -263,61 +263,6 @@ export class SoldierLayer {
         tex.add(r * COLS + c, 0, c * sheet.cell, r * sheet.cell, sheet.cell, sheet.cell);
     return key;
   }
-}
-
-/** How long a fallen soldier stays on the field: the fall itself, then a fade. */
-export const FALL_MS = 1500;
-const FALL_PER_FRAME = 4;
-const FALL_MAX = 48;
-
-export interface FallenSoldier {
-  readonly squad: number;
-  readonly x: number;
-  readonly y: number;
-  readonly angle: number;
-  /** 0 = just hit, 1 = gone. */
-  readonly age: number;
-}
-
-/**
- * The soldiers lost in the last `FALL_MS`, read from the log alone, so jumping back and forth in a replay always
- * shows the same picture. `at` is the index of the current frame.
- */
-export function fallenSoldiers(
-  frames: readonly CombatRanksFrame[],
-  at: number,
-  tick: number,
-  tickMs: number,
-): FallenSoldier[] {
-  const out: FallenSoldier[] = [];
-  for (let k = at; k > 0 && out.length < FALL_MAX; k--) {
-    const now = frames[k] as CombatRanksFrame;
-    const age = ((tick - now.tick) * tickMs) / FALL_MS;
-    if (age >= 1) break;
-    const before = frames[k - 1] as CombatRanksFrame;
-    for (let i = 0; i < now.squads.length; i++) {
-      const a = before.squads[i];
-      const b = now.squads[i];
-      if (!a || !b) continue;
-      const lost = Math.min(FALL_PER_FRAME, a[2] - b[2]);
-      for (let m = 0; m < lost; m++) {
-        // A fixed scatter over the front of the squad: no two of one volley land on the same spot.
-        const u = ((k * 7 + i * 13 + m * 5) % 11) / 10 - 0.5;
-        const v = ((k * 3 + i * 5 + m * 7) % 7) / 6;
-        const rad = (a[4] * Math.PI) / 180;
-        const side = u * Math.max(12, (a[2] / Math.max(1, a[3])) * 8);
-        const ahead = v * Math.max(4, a[3] * 5);
-        out.push({
-          squad: i,
-          x: a[0] + side * Math.cos(rad) + ahead * Math.sin(rad),
-          y: a[1] + side * Math.sin(rad) - ahead * Math.cos(rad),
-          angle: a[4],
-          age,
-        });
-      }
-    }
-  }
-  return out;
 }
 
 /* ------------------------------------------------------------------ replay copies */

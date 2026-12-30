@@ -1,4 +1,4 @@
-import type { V6xPriority, V6xStance, V6xTerrain, V6xType } from '../../config/battleSimHex.ts';
+import type { V6xTerrain, V6xType } from '../../config/battleSimHex.ts';
 import type { RelicId, TrapId } from '../../config/loadoutV12.ts';
 
 export type V6xSideId = 'attacker' | 'defender';
@@ -11,25 +11,6 @@ export type V6xPassiveId =
   | 'watar_eye'
   | 'shoela_oil'
   | 'balsam_bandage';
-
-export const COMBAT_V6_MAX_PER_SIDE = 12;
-
-export interface CombatV6Fighter {
-  readonly type: V6xType;
-  /** 1..4 */
-  readonly level: number;
-  readonly x: number;
-  readonly y: number;
-  readonly stance?: V6xStance;
-  readonly priority?: V6xPriority;
-}
-
-export interface CombatV6Input {
-  readonly attacker: readonly CombatV6Fighter[];
-  readonly defender: readonly CombatV6Fighter[];
-  readonly terrain: V6xTerrain;
-  readonly seed: string;
-}
 
 export interface CombatV6TypeCount {
   readonly start: number;

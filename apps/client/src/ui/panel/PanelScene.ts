@@ -11,7 +11,6 @@ import { loadBuffIcons } from '../buffIcons.ts';
 import { SITE_TEXTURES } from '../../season/siteArt.ts';
 import {
   COLORS,
-  FONTS,
   KitButton,
   Patch,
   TYPE,
@@ -1612,8 +1611,6 @@ export class PanelScene extends Phaser.Scene {
     }
   }
 }
-
-export const PANEL_FONT = FONTS.body;
 
 function canPatchModel(prev: PanelModel, next: PanelModel, mode: PanelMode): boolean {
   if (!!prev.onClose !== !!next.onClose) return false;

@@ -356,26 +356,6 @@ export function sizeBucket(total: number): ArmySizeBucket {
   return 'large';
 }
 
-/** What survives of a side after the sim: standing at the end plus routed (alive, off the field). */
-export function survivorsOf(s: { remaining: SimCounts; fled: SimCounts }): SimCounts {
-  const out: Partial<Record<SimUnit, number>> = {};
-  for (const u of ALL_SIM_UNITS) {
-    const n = (s.remaining[u] ?? 0) + (s.fled[u] ?? 0);
-    if (n > 0) out[u] = n;
-  }
-  return out;
-}
-
-/** Counts after a fight: soldiers that did not fight stay, the ones that did become the survivors. */
-export function afterFight(garrison: SimCounts, fought: SimCounts, survivors: SimCounts): SimCounts {
-  const out: Partial<Record<SimUnit, number>> = {};
-  for (const u of ALL_SIM_UNITS) {
-    const n = Math.max(0, (garrison[u] ?? 0) - (fought[u] ?? 0)) + (survivors[u] ?? 0);
-    if (n > 0) out[u] = n;
-  }
-  return out;
-}
-
 // ----------------------------------------------------------------------------------------------
 // The warning (GDD §3)
 // ----------------------------------------------------------------------------------------------

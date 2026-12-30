@@ -41,13 +41,3 @@ export function objectiveRows(score: ScoreV6View, landmarks = false): ObjectiveR
 export function breakdownLine(score: ScoreV6View): string {
   return `أرض ${arDigits(score.land)} + العاصمة ${arDigits(score.capital)} + أهداف ${arDigits(score.ledger)}`;
 }
-
-/** The season-card summary: total, breakdown, and how many of the 4 objectives are done. */
-export function scoreSummary(score: ScoreV6View): { total: string; breakdown: string; done: string } {
-  const done = score.today.filter((o) => o.done).length;
-  return {
-    total: `${arDigits(score.points)} نقطة`,
-    breakdown: breakdownLine(score),
-    done: `${arDigits(done)} من ${arDigits(score.today.length)} أهداف النهارده`,
-  };
-}

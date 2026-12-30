@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ERA1_STARTER_UNITS, ERA2_UNLOCK_UNITS } from '../config/eras.ts';
-import { isV6UnitUnlockedInEra, resolveSeasonEra, unitsAtSeasonTime, unlockedV6UnitsForEra } from './eras.ts';
+import { ERA1_STARTER_UNITS } from '../config/eras.ts';
+import { resolveSeasonEra, unitsAtSeasonTime } from './eras.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -27,20 +27,6 @@ describe('3-Era season pacing (2026-12-20)', () => {
     expect(resolveSeasonEra(5.9 * DAY_MS, 21 * DAY_MS).era.id).toBe(1);
     expect(resolveSeasonEra(6 * DAY_MS, 21 * DAY_MS).era.id).toBe(2);
     expect(resolveSeasonEra(15 * DAY_MS, 21 * DAY_MS).era.id).toBe(3);
-  });
-
-  it('unlocks the approved 5 Era-1 starters and the remaining 2 in Era 2', () => {
-    expect(unlockedV6UnitsForEra(1)).toEqual(ERA1_STARTER_UNITS);
-    expect(isV6UnitUnlockedInEra('halberdier', 1)).toBe(true);
-    expect(isV6UnitUnlockedInEra('cavalry', 1)).toBe(true);
-    expect(isV6UnitUnlockedInEra('swordsman', 1)).toBe(false);
-    expect(isV6UnitUnlockedInEra('sapper', 1)).toBe(true);
-    expect(isV6UnitUnlockedInEra('hakim', 1)).toBe(false);
-
-    for (const u of ERA2_UNLOCK_UNITS) {
-      expect(isV6UnitUnlockedInEra(u, 2)).toBe(true);
-      expect(isV6UnitUnlockedInEra(u, 3)).toBe(true);
-    }
   });
 
   it('opens traps and relics in Era 2 and keeps them in Era 3', () => {

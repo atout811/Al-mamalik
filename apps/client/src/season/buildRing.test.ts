@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BuildQueueEntryView, KingdomEconomyView, MapViewRegion } from '@mamalik/shared';
 import {
-  infoLines,
   nextLevelLine,
   levelLook,
   offText,
@@ -199,10 +198,6 @@ describe('nextLevelLine', () => {
 });
 
 describe('infoLines and looks', () => {
-  it('describes a built site and an empty slot', () => {
-    expect(infoLines(region, { target: 'site', position: 1 })[0]).toBe('حطّاب، مستوى ٥');
-    expect(infoLines(region, { target: 'slot', position: 1 })).toEqual(['خانة فاضية']);
-  });
   it('level look grows per level and flies a flag from level 3', () => {
     const k = [1, 2, 3, 4].map((l) => levelLook(l).scale);
     expect(k[0]).toBeLessThan(k[1] as number);

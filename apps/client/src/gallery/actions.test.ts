@@ -1,13 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { drawAction, clipsFor, actionFor } from './actions.ts';
 import { frames, roles } from './atlas.ts';
-import { markerRole, clipBounds } from './unitArt.ts';
+import { clipBounds } from './unitArt.ts';
 
 describe('shared season sprites', () => {
-  it('hides enemy composition', () => {
-    expect(markerRole({ mine: false, units: { archer: 10 } })).toBe('swordsman');
-    expect(markerRole({ mine: true, units: { archer: 10, levy: 3 } })).toBe('archer');
-  });
   it('selects role actions', () => {
     expect(actionFor('archer', 'strike')).toBe('shoot');
     expect(actionFor('healer', 'strike')).toBe('heal');

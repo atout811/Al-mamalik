@@ -32,7 +32,6 @@ const cargo = z
   // JSON has no undefined, so every key present carries an amount.
   .transform((load) => load as StockCost);
 const purpose = z.enum(['trade', 'defensive', 'offensive', 'all']);
-export type PassagePurpose = Exclude<z.infer<typeof purpose>, 'all'>;
 
 /** Trades saved or sent before mixed cargo carried one resource per side; read them as today's shape. */
 function upgradeTrade(value: unknown): unknown {

@@ -1,6 +1,6 @@
 /**
- * Combat Hex primary simulator config (`sim_version: 11`, loadout `12`).
- * 7x10 hex board, 12v12 single fighters, all 7 V6 roles, levels 1-4, defender edge, and symmetric terrain modifiers.
+ * The old Hex battle (`sim_version` 11 and 12): numbers its stored replays still read. No new battle uses it;
+ * the current rules are in `battleSimRanks.ts`. The 7 unit ids and 4 terrain ids defined here are still current.
  * All balance numbers live here (architecture rule 7).
  */
 
@@ -206,5 +206,3 @@ export const BATTLE_SIM_HEX = {
     shieldMs: 3500,
   },
 };
-
-export type BattleSimHexConfig = typeof BATTLE_SIM_HEX;

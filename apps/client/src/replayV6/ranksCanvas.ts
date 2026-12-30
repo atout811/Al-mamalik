@@ -10,7 +10,6 @@ import {
   inTreesRanks,
   inWaterRanks,
   squadDepthRanks,
-  squadWidthRanks,
   type CombatRanksTrapPlacement,
   type RanksCue,
   type RanksOrder,
@@ -20,13 +19,7 @@ import {
 } from '@mamalik/shared';
 import { cueLabel, targetLabel } from '../formation/planText.ts';
 import { arDigits } from '../digits.ts';
-import {
-  preloadSoldiers,
-  SOLDIER_FRAMES,
-  soldierFrame,
-  type FallenSoldier,
-  type SoldierLayer,
-} from './soldierArt.ts';
+import { preloadSoldiers, SOLDIER_FRAMES, soldierFrame, type SoldierLayer } from './soldierArt.ts';
 
 export const RANKS_ATLAS_NAME: Readonly<Record<V6xType, string>> = {
   shieldbearer: 'sanad',
@@ -328,26 +321,6 @@ const soldierSize = (unit: V6xType): number =>
 
 const tint = (css: string): number => Number.parseInt(css.slice(1), 16);
 
-/** One lost soldier: falls where they stood, lies for a moment and fades. */
-export function addFallenSoldier(layer: SoldierLayer, unit: V6xType, mine: boolean, f: FallenSoldier): void {
-  layer.add({
-    name: RANKS_ATLAS_NAME[unit],
-    mine,
-    x: f.x,
-    y: f.y,
-    size: soldierSize(unit),
-    angle: f.angle,
-    clip: 'fall',
-    frame: soldierFrame('fall', SOLDIER_FRAMES.fall, {
-      timeMs: 0,
-      phase: f.age / 0.45,
-      offset: 0,
-      gallop: false,
-    }),
-    alpha: Math.min(1, (1 - f.age) * 2.2),
-  });
-}
-
 export function drawRanksSquad(o: DrawSquadOpts): void {
   const { c, unit, count, rows: rawRows, x, y, angle: deg, mine, focus, planning, showOrders } = o;
   if (count <= 0) return;
@@ -507,15 +480,4 @@ export function drawRanksSquad(o: DrawSquadOpts): void {
   }
 
   c.restore();
-}
-
-export function drawDustPuff(c: CanvasRenderingContext2D, x: number, y: number, p: number): void {
-  c.fillStyle = `rgba(241,204,138,${(1 - p) * 0.42})`;
-  c.beginPath();
-  c.ellipse(x, y, 2 + p * 6, 1.5 + p * 4, 0, 0, Math.PI * 2);
-  c.fill();
-}
-
-export function squadGeomWidth(count: number, rows: number, angle = 0): number {
-  return squadWidthRanks({ count, rows, angle });
 }

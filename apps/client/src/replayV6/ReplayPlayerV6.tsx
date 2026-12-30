@@ -1,5 +1,5 @@
 /**
- * Mounts the active combat replay scene full screen: Tactical Ranks (`sim_version: 13`) via `ReplaySceneRanks`
+ * Mounts the active combat replay scene full screen: Tactical Ranks (`sim_version` 13 to 15) via `ReplaySceneRanks`
  * and read-only historical Hex (`sim_version: 11/12`) via `ReplaySceneHex`. React only hosts the Phaser canvas
  * and owns the browser Web Share / clipboard copy action.
  */

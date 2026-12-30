@@ -1,5 +1,3 @@
-import { SCOUTING } from '../config/map.ts';
-
 interface SupplyMap {
   regions: readonly { id: string; ownerKingdomId: string | null }[];
   edges: readonly { a: string; b: string }[];
@@ -23,11 +21,4 @@ export function suppliedRegions(map: SupplyMap, capitalId: string | null): Set<s
     }
   }
   return seen;
-}
-
-/** Round neutral strength into a range for display. */
-export function banditEstimate(troops: number): string {
-  const step = SCOUTING.banditRangeStep;
-  const low = Math.max(0, Math.floor(troops / step) * step);
-  return `${low}–${low + step}`;
 }

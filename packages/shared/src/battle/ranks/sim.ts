@@ -1,5 +1,5 @@
 /**
- * Tactical Ranks battle simulator (`sim_version: 14`, owner decision 2026-12-23).
+ * Tactical Ranks battle simulator (new battles: `sim_version: 15`).
  * Pure, deterministic, seeded via `createRng(input.seed)` — zero `Math.random()`, zero I/O.
  *
  * World frame: 400×540 vertical arena.

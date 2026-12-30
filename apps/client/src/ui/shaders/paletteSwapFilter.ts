@@ -139,25 +139,6 @@ export function registerPaletteSwapFilter(scene: Phaser.Scene): boolean {
   return true;
 }
 
-export type FilterableTarget = Phaser.GameObjects.GameObject & {
-  enableFilters?: () => unknown;
-  filters?: { internal: { add: (c: Phaser.Filters.Controller) => unknown } } | null;
-};
-
-/** Applies a live `PaletteSwapController` onto a bounded GameObject (WebGL only; returns `null` otherwise). */
-export function applyPaletteSwapFilter(
-  scene: Phaser.Scene,
-  target: FilterableTarget,
-  colorHex: number,
-): PaletteSwapController | null {
-  if (!registerPaletteSwapFilter(scene)) return null;
-  target.enableFilters?.();
-  if (!target.filters?.internal) return null;
-  const controller = new PaletteSwapController(scene.cameras.main, colorHex);
-  target.filters.internal.add(controller);
-  return controller;
-}
-
 /**
  * One-time GPU palette-swap bake from `baseKey` into a new `DynamicTexture` `outKey`.
  * Self-registers `FilterPaletteSwap`, preserves exact dimensions (`forceEven = false`) and all named frames,

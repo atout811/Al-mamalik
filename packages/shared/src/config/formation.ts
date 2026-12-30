@@ -1,6 +1,6 @@
 /**
- * Formations config for Tactical Ranks (`sim_version: 13`: 1–8 squads, up to 100 fighting + 50 reserve = 150 cap)
- * and legacy Hex (`FORMATION_HEX`: 12 fighters on 7×4 deploy zone, read-only replays/tests).
+ * Formations config for Tactical Ranks (1–8 squads, up to 100 fighting + 50 reserve = 150 cap)
+ * and legacy Hex (`FORMATION_HEX`: 12 fighters on 7×4 deploy zone, stored replays only).
  */
 export const FORMATION = {
   templatesMax: 5,

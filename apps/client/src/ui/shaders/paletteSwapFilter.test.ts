@@ -35,9 +35,8 @@ vi.mock('phaser', () => {
 });
 
 import type Phaser from 'phaser';
-import { colorTexture, resolveKingdomFaction, resolveKingdomHex, rgbToHsl } from '../../season/factionArt.ts';
+import { colorTexture, resolveKingdomHex, rgbToHsl } from '../../season/factionArt.ts';
 import {
-  applyPaletteSwapFilter,
   bakePaletteTextureGPU,
   BASE_BLUE_HEX,
   colorToHsl01,
@@ -211,18 +210,9 @@ describe('paletteSwapFilter', () => {
     expect(imgDestroy).toHaveBeenCalledTimes(1);
     expect((addedFilters[0] as PaletteSwapController).destroy).toHaveBeenCalled();
 
-    // Also test applyPaletteSwapFilter & colorTexture integration for 12 colors + null
-    const target = {
-      enableFilters: vi.fn(),
-      filters: { internal: { add: vi.fn() } },
-    } as unknown as Parameters<typeof applyPaletteSwapFilter>[1];
-    expect(applyPaletteSwapFilter(scene, target, 0xd9823b)).toBeInstanceOf(PaletteSwapController);
-
     expect(colorTexture(scene, null, (f) => `ts:unit:${f}:warrior:idle`)).toBe('ts:unit:black:warrior:idle');
     expect(colorTexture(scene, -1, (f) => `ts:unit:${f}:warrior:idle`)).toBe('ts:unit:black:warrior:idle');
     expect(colorTexture(scene, 4, (f) => `ts:unit:${f}:warrior:idle`)).toBe('ts:unit:blue:warrior:idle@c4');
-    expect(resolveKingdomFaction(null)).toBe('black');
-    expect(resolveKingdomFaction(5)).toBe('blue');
     expect(resolveKingdomHex(null)).toBe(0x56657e);
   });
 });

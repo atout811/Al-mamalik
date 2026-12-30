@@ -1,5 +1,5 @@
 /**
- * Combat Hex primary replay scene (Phaser, `sim_version` 11/12): plays a `CombatHexLog` on the 7x10 hex battlefield
+ * Replay scene of the old Hex battles (Phaser, `sim_version` 11/12): plays a `CombatHexLog` on the 7x10 hex battlefield
  * using the V6 character atlases (`characterArt.ts`) and shared UI kit (`docs/visual-language.md`).
  */
 import Phaser from 'phaser';

@@ -1,10 +1,4 @@
-import {
-  ERA_RULES,
-  SEASON_ERAS,
-  SEASON_ERAS_V2,
-  type SeasonEraDef,
-  type SeasonEraId,
-} from '../config/eras.ts';
+import { ERA_RULES, SEASON_ERAS, SEASON_ERAS_V2, type SeasonEraDef } from '../config/eras.ts';
 import { GAME_TIME_ZONE } from '../config/season.ts';
 import { daySpeed, type SeasonSettings } from '../time/clock.ts';
 import { addLocalDays, fromLocal, toLocal } from '../time/zoned.ts';
@@ -38,18 +32,6 @@ export function resolveSeasonEra(elapsedMs: number, totalSeasonMs: number): Seas
     ? Math.max(0, Math.ceil(next.startFraction * safeTotal - Math.max(0, elapsedMs)))
     : 0;
   return { era: current, nextEra: next, nextEraInMs, progress };
-}
-
-export function eraById(id: SeasonEraId): SeasonEraDef {
-  return SEASON_ERAS[id - 1] ?? SEASON_ERAS[0];
-}
-
-export function unlockedV6UnitsForEra(id: SeasonEraId): readonly V6xType[] {
-  return eraById(id).unlockedUnits;
-}
-
-export function isV6UnitUnlockedInEra(unit: V6xType, id: SeasonEraId): boolean {
-  return eraById(id).unlockedUnits.includes(unit);
 }
 
 /** When each part of a season opens, fixed at its start and stored in `seasons.config.eraPlan`. */

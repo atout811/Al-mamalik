@@ -1,23 +1,9 @@
 export type RelicId = 'mirage_veil' | 'iron_tether' | 'ember_banner';
 export type TrapId = 'quicksand_sigil' | 'oil_rune' | 'mirror_ward';
 
-export interface RelicDef {
-  readonly id: RelicId;
-  readonly nameAr: string;
-  readonly summaryAr: string;
-  readonly tradeoffAr: string;
-}
-
-export interface TrapDef {
-  readonly id: TrapId;
-  readonly nameAr: string;
-  readonly summaryAr: string;
-  readonly counterplayAr: string;
-}
-
 /**
- * Pre-battle loadout config for Tactical Ranks (`sim_version: 14`)
- * and legacy Hex (`sim_version: 12`, read-only replays & tests).
+ * Pre-battle loadout config for Tactical Ranks
+ * and legacy Hex (`sim_version: 12`, stored replays only).
  * Strict rules: max 1 Relic per army + max 1 single-use Defender Trap per region.
  * Conditional trade-offs only — zero raw stat sticks, zero RNG procs, <= 18% swing over varied armies.
  */

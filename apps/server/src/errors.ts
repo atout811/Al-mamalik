@@ -1,12 +1,4 @@
-import {
-  BEAST,
-  FORMATION_V6,
-  shortfall,
-  type ApiErrorCode,
-  type RefusalDetails,
-  type ResourceAmounts,
-  type ResourceCost,
-} from '@mamalik/shared';
+import { BEAST, FORMATION_V6, type ApiErrorCode, type RefusalDetails } from '@mamalik/shared';
 
 const hints: Record<RefusalDetails['code'], string> = {
   unauthorized: 'Sign in again.',
@@ -226,15 +218,6 @@ export function refusal(
   fields: Partial<Omit<RefusalDetails, 'code'>> = {},
 ): RefusalDetails {
   return { code, hint: hints[code], ...fields };
-}
-
-export function resourceRefusal(have: ResourceAmounts, cost: ResourceCost): ApiError | undefined {
-  const missing = shortfall(have, cost);
-  if (!missing.length) return;
-  return new ApiError(409, 'not_enough_resources', {
-    need: Object.fromEntries(missing.map((r) => [r, cost[r] ?? 0])),
-    have: Object.fromEntries(missing.map((r) => [r, have[r]])),
-  });
 }
 
 /** An expected failure with an HTTP status and a stable code the client can translate. */

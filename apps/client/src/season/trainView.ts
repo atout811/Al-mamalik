@@ -12,7 +12,6 @@ import {
   trainMs,
   realMs,
   RANKS_COUNTERS,
-  unitUnlocked,
   type KingdomEconomyView,
   type MapViewRegion,
   type SimCounts,
@@ -165,8 +164,6 @@ export function trainBlocker(
       return 'مش متاح دلوقتي';
   }
 }
-
-export const unlocked = (level: number, unit: SimUnit): boolean => unitUnlocked(unit, level);
 
 export const countTotal = (c: SimCounts): number => allUnitsNow().reduce((n, u) => n + (c[u] ?? 0), 0);
 

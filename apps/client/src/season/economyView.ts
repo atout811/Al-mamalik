@@ -11,9 +11,7 @@ import {
   STOCK_RESOURCE_NAMES,
   currentAmount,
   planRegionBuild,
-  realRate,
   realMs,
-  siteOutputPerHour,
   type BuildCommandKind,
   type BuildQueueEntryView,
   type KingdomEconomyView,
@@ -178,12 +176,6 @@ export function entryName(q: Pick<BuildQueueEntryView, 'target' | 'building'>): 
   if (q.target === 'slot') return SLOT_BUILDING_DEFS[q.building as SlotBuilding]?.nameAr ?? 'مبنى';
   return SITE_BUILDINGS[q.building as keyof typeof SITE_BUILDINGS]?.nameAr ?? 'مبنى';
 }
-
-/** Output per hour the site would make at `level` (before supply). */
-export const siteRateAt = (r: MapViewRegion, position: number, level: number): number => {
-  const s = r.sites?.[position];
-  return s ? realRate(seasonClock(), siteOutputPerHour(s.kind, s.stars, level)) : 0;
-};
 
 /** "3 دقايق", "ساعة و20 دقيقة", "5 ساعات" — build times on a card. */
 export function durationText(ms: number): string {

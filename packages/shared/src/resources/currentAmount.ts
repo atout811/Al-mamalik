@@ -1,4 +1,4 @@
-import { MIN_STORAGE_CAP, STORAGE_HOURS, type ResourceId } from '../config/resources.ts';
+import { type ResourceId } from '../config/resources.ts';
 
 export type KingdomResources = Record<ResourceId, ResourceState>;
 
@@ -62,14 +62,4 @@ export function settle(state: ResourceState, now: UtcMillis): ResourceState {
     amount: currentAmount(state, now),
     updatedAt: Math.max(state.updatedAt, now),
   };
-}
-
-/** Apply a new capacity after settling at the old rate and capacity. */
-export function changeCapacity(state: ResourceState, cap: number): ResourceState {
-  return { ...state, cap, amount: cap < state.cap ? Math.min(state.amount, cap) : state.amount };
-}
-
-/** Storage cap for a production rate: STORAGE_HOURS of production, never below `floor`. */
-export function capForRate(ratePerHour: number, floor: number = MIN_STORAGE_CAP): number {
-  return Math.max(floor, ratePerHour * STORAGE_HOURS);
 }

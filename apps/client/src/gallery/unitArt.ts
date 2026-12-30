@@ -1,7 +1,6 @@
-import type { MapArmyView } from '@mamalik/shared';
 import type Phaser from 'phaser';
 import { resolveKingdomHex } from '../season/factionArt.ts';
-import { frames, roles, type Role } from './atlas.ts';
+import { frames, type Role } from './atlas.ts';
 import { actionFor, clipsFor, drawAction, type Action } from './actions.ts';
 
 // Keep padding symmetric for flipX. Trim only empty pixels, preserving the logical pivot.
@@ -15,10 +14,6 @@ export function clipBounds(action: Action) {
           ? 64
           : 48;
   return { w: half * 2, h: action === 'fall' ? 72 : 64, left: 64 - half, top: 16 };
-}
-// Foot pivot is (64,78) for every pose. Keep a common transparent margin for swings and falls.
-export function unitScale(role: Role, figure: number) {
-  return figure / (role === 'swordsman' ? 50 : role === 'cavalry' ? 46 : role === 'catapult' ? 48 : 40);
 }
 export function unitArt(
   scene: Phaser.Scene,
@@ -59,19 +54,4 @@ export function unitArt(
     });
   }
   return key;
-}
-
-// Enemy map markers never infer composition under fog.
-export function markerRole(army: Pick<MapArmyView, 'mine' | 'units'>): Role {
-  let result: Role = 'swordsman',
-    max = 0;
-  if (army.mine)
-    for (const role of roles) {
-      const n = (army.units as Partial<Record<Role, number>> | undefined)?.[role] ?? 0;
-      if (n > max) {
-        max = n;
-        result = role;
-      }
-    }
-  return result;
 }

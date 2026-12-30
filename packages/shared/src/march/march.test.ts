@@ -3,7 +3,6 @@ import { pathHours } from '../army/march.ts';
 import { MARCH_RULES } from '../config/march.ts';
 import { isTruce } from '../time/truce.ts';
 import {
-  afterFight,
   armyMarchHours,
   armyMarchSpeed,
   armyPosition,
@@ -21,7 +20,6 @@ import {
   roundArmySize,
   sizeBucket,
   stabilizingFactor,
-  survivorsOf,
   warningMessage,
 } from './march.ts';
 
@@ -221,21 +219,6 @@ describe('loot, burn, occupation', () => {
     expect(stabilizingFactor(100, 50)).toBe(0.5);
     expect(stabilizingFactor(100, 100)).toBe(1);
     expect(stabilizingFactor(null, 0)).toBe(1);
-  });
-});
-
-describe('after a fight', () => {
-  it('survivors are those standing plus those who fled', () => {
-    expect(survivorsOf({ remaining: { levy: 3 }, fled: { levy: 2, archer: 1 } })).toEqual({
-      levy: 5,
-      archer: 1,
-    });
-  });
-  it('soldiers who did not fight stay in the garrison', () => {
-    expect(afterFight({ levy: 100, archer: 10 }, { levy: 80 }, { levy: 30 })).toEqual({
-      levy: 50,
-      archer: 10,
-    });
   });
 });
 

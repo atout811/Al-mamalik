@@ -1,12 +1,7 @@
 import { MARCH_BASE_HOURS_PER_HOP } from '../config/army.ts';
-import { CAPITAL_SIEGE } from '../config/siege.ts';
-import { MIN_MARCH_HOURS } from '../config/season.ts';
 import { RIVER_CROSSING_SPEED_MULTIPLIER, TERRAINS, type TerrainId } from '../config/terrain.ts';
-import { UNITS, type UnitId } from '../config/units.ts';
-import { MS_PER_HOUR, type UtcMillis } from '../resources/currentAmount.ts';
-import { addAwakeTime, awakeTimeBetween, truceHoursBetween } from '../time/truce.ts';
-
-export type UnitCounts = Readonly<Partial<Record<UnitId, number>>>;
+import { type UtcMillis } from '../resources/currentAmount.ts';
+import { awakeTimeBetween } from '../time/truce.ts';
 
 export interface MarchRegion {
   readonly id: string;
@@ -16,67 +11,6 @@ export interface MarchEdge {
   readonly a: string;
   readonly b: string;
   readonly crossesRiver: boolean;
-}
-
-export interface FortifiedRegion extends MarchRegion {
-  readonly ownerKingdomId: string | null;
-  readonly fortLevel?: number;
-  readonly isCapital: boolean;
-}
-
-export const hostileFort = (region: FortifiedRegion, kingdomId: string): boolean =>
-  !!region.ownerKingdomId &&
-  region.ownerKingdomId !== kingdomId &&
-  !region.isCapital &&
-  (region.fortLevel ?? 0) > 0;
-
-/** Only intermediate forts divert the march. A fort at the destination is already the target. */
-export function firstEnemyFort(
-  path: readonly string[],
-  regions: readonly FortifiedRegion[],
-  kingdomId: string,
-): string | undefined {
-  const forts = new Set(regions.filter((r) => hostileFort(r, kingdomId)).map((r) => r.id));
-  return path.slice(1, -1).find((id) => forts.has(id));
-}
-
-export function routeToFirstFight(
-  regions: readonly FortifiedRegion[],
-  edges: readonly MarchEdge[],
-  from: string,
-  to: string,
-  kingdomId: string,
-) {
-  const route = findRoute(regions, edges, from, to);
-  if (!route) return null;
-  const blockedAt = firstEnemyFort(route.path, regions, kingdomId);
-  if (!blockedAt) return { ...route, blockedAt: null };
-  const path = route.path.slice(0, route.path.indexOf(blockedAt) + 1);
-  const prefix = new Set(path);
-  const hours =
-    findRoute(
-      regions.filter((r) => prefix.has(r.id)),
-      edges,
-      from,
-      blockedAt,
-    )?.hours ?? route.hours;
-  return { path, hours, blockedAt };
-}
-
-/** Total head count. */
-export function unitTotal(units: UnitCounts): number {
-  return Object.values(units).reduce<number>((sum, n) => sum + (n ?? 0), 0);
-}
-
-/** An army moves at its slowest unit's pace (GDD). Null for an empty army. */
-export function armySpeed(units: UnitCounts): number | null {
-  let slowest: number | null = null;
-  for (const [id, n] of Object.entries(units)) {
-    if (!n || n <= 0) continue;
-    const speed = UNITS[id as UnitId].speed;
-    if (slowest === null || speed < slowest) slowest = speed;
-  }
-  return slowest;
 }
 
 /**
@@ -159,80 +93,6 @@ export function marchProgress(
   const between = (a: UtcMillis, b: UtcMillis): number => (clock.truce ? awakeTimeBetween(a, b) : b - a);
   const duration = between(departsAt, arrivesAt);
   return duration ? Math.min(1, between(departsAt, Math.min(arrivesAt, now)) / duration) : 0;
-}
-
-/** Turn around on the current leg, then retrace each traversed edge in reverse order. */
-export function recallRoute(
-  path: readonly string[],
-  outboundHours: readonly number[],
-  inboundHours: readonly number[],
-  units: UnitCounts,
-  departsAt: UtcMillis,
-  arrivesAt: UtcMillis,
-  now: UtcMillis,
-) {
-  let travelled = marchProgress(departsAt, arrivesAt, now) * outboundHours.reduce((sum, n) => sum + n, 0);
-  let hours = 0;
-  for (const [i, leg] of outboundHours.entries()) {
-    const reverse = inboundHours[i] ?? leg;
-    if (travelled <= leg) {
-      const fraction = travelled / leg;
-      const active = fraction > 0;
-      hours += reverse * fraction;
-      const duration = Math.round((hours / (armySpeed(units) ?? 1)) * MS_PER_HOUR);
-      return {
-        path: path.slice(0, i + (active ? 2 : 1)).reverse(),
-        startFraction: active ? 1 - fraction : 0,
-        arrivesAt: duration > 0 ? addAwakeTime(now, duration) : now,
-      };
-    }
-    travelled -= leg;
-    hours += reverse;
-  }
-  return { path: path.slice(0, 1), startFraction: 0, arrivesAt: now };
-}
-
-/** Travel time in hours for an army of `units` over a route of `routeHours` (at speed 1); never under the minimum. */
-export function marchHours(routeHours: number, units: UnitCounts): number {
-  const speed = armySpeed(units);
-  if (speed === null) throw new RangeError('marchHours: empty army');
-  return Math.max(MIN_MARCH_HOURS, routeHours / speed);
-}
-
-/** When an army leaving at `departAt` arrives, with the night truce stopping the clock. */
-export function marchArrival(departAt: UtcMillis, routeHours: number, units: UnitCounts): UtcMillis {
-  return addAwakeTime(departAt, Math.round(marchHours(routeHours, units) * 3_600_000));
-}
-
-/** The warning is elapsed time, so the defender can react even if the army's road crosses truce. */
-export function capitalWarningAt(warnedAt: UtcMillis): UtcMillis {
-  return addAwakeTime(warnedAt + CAPITAL_SIEGE.warningHours * MS_PER_HOUR, 0);
-}
-
-export interface MarchTimeline {
-  /** Hours on the road: slowest unit, terrain, and the 3 h minimum. */
-  readonly travelHours: number;
-  /** Hours the night truce (01:00 to 09:00 Cairo) adds because the army stands still. */
-  readonly truceDelayHours: number;
-  readonly capitalWarningDelayHours: number;
-  readonly arrivesAt: UtcMillis;
-}
-
-/** The arrival split into travel and truce, so a changed ETA ("8.8 h, later 15.6 h") can be explained. */
-export function marchTimeline(
-  departAt: UtcMillis,
-  routeHours: number,
-  units: UnitCounts,
-  hostileCapital = false,
-): MarchTimeline {
-  const roadEnd = addAwakeTime(marchArrival(departAt, routeHours, units), 0);
-  const arrivesAt = hostileCapital ? Math.max(roadEnd, capitalWarningAt(departAt)) : roadEnd;
-  return {
-    travelHours: marchHours(routeHours, units),
-    truceDelayHours: truceHoursBetween(departAt, roadEnd),
-    capitalWarningDelayHours: (arrivesAt - roadEnd) / MS_PER_HOUR,
-    arrivesAt,
-  };
 }
 
 /** Pairs of region ids and the hours (speed 1) it takes to reach each from the start along `path`. */

@@ -34,22 +34,11 @@ vi.mock('phaser', () => {
 });
 
 import type Phaser from 'phaser';
-import {
-  baseFaction,
-  colorTexture,
-  factionsFor,
-  resolveKingdomFaction,
-  resolveKingdomHex,
-} from '../../season/factionArt.ts';
+import { baseFaction, colorTexture, factionsFor, resolveKingdomHex } from '../../season/factionArt.ts';
 import { MapAtmosphere, resolveMapMood } from '../../season/mapAtmosphere.ts';
 import { emblemForColor, emblemIconKey, FLAG_SYMBOLS } from '../emblemArt.ts';
 import { PLAYER_COLORS, playerColor, WORLD } from '../kit/theme.ts';
-import {
-  applyPaletteSwapFilter,
-  bakePaletteTextureGPU,
-  PALETTE_SWAP_FRAG,
-  registerPaletteSwapFilter,
-} from './paletteSwapFilter.ts';
+import { bakePaletteTextureGPU, PALETTE_SWAP_FRAG, registerPaletteSwapFilter } from './paletteSwapFilter.ts';
 import {
   registerWaveFilters,
   WATER_RIPPLE_FRAG,
@@ -172,7 +161,6 @@ describe('Gate 2 Visual Upgrade Boundary & Fallback Regressions', () => {
       expect(emblemForColor(c)).toBe(FLAG_SYMBOLS[c % 12]);
       expect(emblemIconKey(scene, c)).toBe(`mm:emblem:${c}`);
       expect(resolveKingdomHex(c)).toBe(playerColor(c));
-      expect(resolveKingdomFaction(c)).toBe('blue');
     }
 
     // Neutral variants
@@ -180,7 +168,6 @@ describe('Gate 2 Visual Upgrade Boundary & Fallback Regressions', () => {
       expect(emblemForColor(neutral)).toBeNull();
       expect(emblemIconKey(scene, neutral)).toBe('mm:emblem:neutral');
       expect(baseFaction(neutral)).toBe('black');
-      expect(resolveKingdomFaction(neutral)).toBe('black');
       expect(resolveKingdomHex(neutral)).toBe(WORLD.neutral);
       expect(colorTexture(scene, neutral, (f) => `unit:${f}`)).toBe('unit:black');
     }
@@ -210,13 +197,6 @@ describe('Gate 2 Visual Upgrade Boundary & Fallback Regressions', () => {
     const noGlScene = { renderer: { type: 2, gl: null } } as unknown as Phaser.Scene;
     expect(registerPaletteSwapFilter(noGlScene)).toBe(false);
     expect(registerWaveFilters(noGlScene)).toBe(false);
-    expect(
-      applyPaletteSwapFilter(
-        noGlScene,
-        { enableFilters: vi.fn() } as unknown as Parameters<typeof applyPaletteSwapFilter>[1],
-        0x5a9a4a,
-      ),
-    ).toBeNull();
     expect(bakePaletteTextureGPU(noGlScene, 'missing', 0x5a9a4a, 'out')).toBe(false);
 
     // GPU bake error recovery: cleans up outKey, img, and controller on draw failure

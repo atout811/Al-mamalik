@@ -61,11 +61,6 @@ export function toWorld(x: number, y: number, deg: number, local: Point): Point 
   return { x: x + local.x * cos - local.y * sin, y: y + local.x * sin + local.y * cos };
 }
 
-/** Painter's order: farther (smaller y) first, then stable by x. */
-export function byDepth<T extends Point>(a: T, b: T): number {
-  return a.y - b.y || a.x - b.x;
-}
-
 export type CasualtyCause = 'front' | 'scatter' | 'cluster';
 
 /**

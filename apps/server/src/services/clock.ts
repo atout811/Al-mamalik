@@ -54,7 +54,7 @@ export async function kingdomClock(q: Queryable, kingdomId: string): Promise<Sea
   return clockOf(seasonSettingsFrom(row?.config));
 }
 
-/** Every season uses Combat Hex (`sim_version` 11/12). */
+/** Always true, see `seasonCombatV6`. */
 export async function seasonIsCombatV6(_q: Queryable, _seasonId: string): Promise<boolean> {
   return seasonCombatV6();
 }

@@ -1,5 +1,5 @@
 /**
- * Combat unit vocabulary, training and per-type upgrade numbers (`combatV6` / Tactical Ranks `sim_version: 13`).
+ * Combat unit vocabulary, training and per-type upgrade numbers of the current battle system (Tactical Ranks).
  *
  * Economy scaling (owner decision 2026-12-21): distributes the previous 12-fighter total cost, training time,
  * and hourly upkeep across 100 soldiers (`÷ ~8.3` per soldier) so weaker kingdoms can refill a 100-man army
@@ -19,8 +19,6 @@ export const V6_ONLY_UNITS = ['shieldbearer', 'halberdier', 'sapper', 'hakim'] a
  */
 export const ALL_STORED_UNITS = [...ALL_SIM_UNITS, ...V6_ONLY_UNITS] as const;
 export type StoredUnitId = (typeof ALL_STORED_UNITS)[number];
-export const isStoredUnitId = (s: unknown): s is StoredUnitId =>
-  (ALL_STORED_UNITS as readonly unknown[]).includes(s);
 
 export const isV6Unit = (s: unknown): s is V6Unit => (V6_UNITS as readonly unknown[]).includes(s);
 

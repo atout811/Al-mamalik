@@ -1,14 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  errorMessage,
-  formatAmount,
-  formatCompact,
-  formatDeadline,
-  formatDuration,
-  formatGameTime,
-  formatPerHour,
-  formatRate,
-} from './format.ts';
+import { errorMessage, formatDeadline, formatDuration, formatGameTime } from './format.ts';
 
 describe('formatDuration', () => {
   it('shows the two largest units', () => {
@@ -28,17 +19,6 @@ describe('formatDuration', () => {
 });
 
 describe('format', () => {
-  it('floors amounts and adds separators', () => {
-    expect(formatAmount(1234.99)).toBe('1,234');
-    expect(formatAmount(0.4)).toBe('0');
-  });
-
-  it('formats rates with a sign', () => {
-    expect(formatRate(30)).toBe('+30/ساعة');
-    expect(formatRate(-12.34)).toBe('-12.3/ساعة');
-    expect(formatRate(0)).toBe('0/ساعة');
-  });
-
   it('shows game time in Cairo with Latin digits', () => {
     // 20:00 UTC = 22:00 Cairo in November
     const text = formatGameTime(Date.UTC(2026, 10, 29, 20, 0));
@@ -62,26 +42,5 @@ describe('format', () => {
     );
     expect(errorMessage({ code: 'order_finished', details: { have: 'completed' } })).toContain('المتاح خلص');
     expect(errorMessage({ code: 'beast_wait' })).toBe('لسه بدري. بتقدر تهاجمها مرة كل ساعة.');
-  });
-});
-
-describe('formatPerHour', () => {
-  it('shows a sign for gains and keeps one decimal', () => {
-    expect(formatPerHour(30)).toBe('+30');
-    expect(formatPerHour(-2.54)).toBe('-2.5');
-    expect(formatPerHour(0)).toBe('0');
-  });
-});
-
-describe('formatCompact', () => {
-  it('shortens big numbers for the HUD', () => {
-    expect([0, 950, 1200, 9999, 12_345, 1_450_000].map(formatCompact)).toEqual([
-      '0',
-      '950',
-      '1.2k',
-      '9.9k',
-      '12k',
-      '1.4M',
-    ]);
   });
 });

@@ -30,7 +30,6 @@ export type SimCounts = Partial<Record<SimUnit, number>>;
 export type StoredCounts = Partial<Record<StoredUnitId, number>>;
 
 export const isSimUnit = (s: unknown): s is SimUnit => ALL_SIM_UNITS.includes(s as SimUnit);
-export const simTotal = (u: SimCounts): number => ALL_SIM_UNITS.reduce((n, k) => n + (u[k] ?? 0), 0);
 
 /** Level 1..3 of the barracks; undefined below 1. */
 export const barracksDef = (level: number, combatV6 = false) => {

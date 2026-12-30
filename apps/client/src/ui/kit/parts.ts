@@ -370,29 +370,6 @@ export function kitRow(scene: Phaser.Scene, o: RowOpts): Phaser.GameObjects.Cont
 
 /* ---------------------------------------------------------- resource chip */
 
-export type ChipHandle = Phaser.GameObjects.Container & { setValue(v: string): void };
-
-/** Small parchment pill: icon + number. `x`,`y` = top-left, height 49. */
-export function kitChip(
-  scene: Phaser.Scene,
-  x: number,
-  y: number,
-  icon: string,
-  value: string,
-  w = 120,
-): ChipHandle {
-  const bg = new Patch(scene, 'paper', 0, 0, w, 49, 0.5);
-  const pic = scene.add.image(26, bg.outH / 2, icon).setScale(0.5);
-  const txt = kitText(scene, 46, bg.outH / 2, value, { size: 17, bold: true });
-  txt.setOrigin(0, 0.5).setAlign('left');
-  const c = scene.add.container(x, y, [bg, pic, txt]) as ChipHandle;
-  c.setSize(w, bg.outH);
-  c.setValue = (v: string) => {
-    txt.setText(v);
-  };
-  return c;
-}
-
 /* --------------------------------------------------------------- progress */
 
 const barRefs = new WeakMap<Phaser.GameObjects.Container, { bar: Phaser.GameObjects.Image; inner: number }>();

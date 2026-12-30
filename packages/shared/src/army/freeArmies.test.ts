@@ -1,13 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  armyName,
-  canRaiseArmy,
-  distributeSurvivors,
-  ownLandMoveMs,
-  ownLandPath,
-  paidDefenceSurvivors,
-  splitArmyCounts,
-} from './freeArmies.ts';
+import { armyName, canRaiseArmy, ownLandMoveMs, ownLandPath, splitArmyCounts } from './freeArmies.ts';
 
 describe('free armies', () => {
   it('uses the shortest owned road path and rejects foreign shortcuts and disconnected land', () => {
@@ -45,21 +37,5 @@ describe('free armies', () => {
     expect(armyName('  الحرس   الأول!  ')).toBe('الحرس الأول');
     expect(armyName('!!!')).toBeNull();
     expect(armyName('x'.repeat(33))).toBeNull();
-  });
-
-  it('keeps unassigned defenders and excludes surviving home guard from paid troops', () => {
-    expect(
-      paidDefenceSurvivors({ levy: 10, archer: 3 }, { levy: 22, archer: 3 }, { levy: 11, archer: 2 }, 20),
-    ).toEqual({ levy: 9, archer: 2 });
-  });
-
-  it('preserves exact survivor totals, with deterministic ties and separate unit weights', () => {
-    expect(
-      distributeSurvivors([{ levy: 1 }, { levy: 1, archer: 2 }, { levy: 1, archer: 4 }], {
-        levy: 2,
-        archer: 4,
-      }),
-    ).toEqual([{ levy: 1 }, { levy: 1, archer: 1 }, { archer: 3 }]);
-    expect(distributeSurvivors([{ levy: 2 }, { levy: 8 }], { levy: 4 })).toEqual([{ levy: 1 }, { levy: 3 }]);
   });
 });

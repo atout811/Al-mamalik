@@ -17,9 +17,6 @@ export type MarketRefusal =
   | 'gold_full'
   | 'price_changed';
 
-export const isMarketResource = (x: string): x is MarketResource =>
-  (MARKET_RESOURCES as readonly string[]).includes(x);
-
 export const emptyCounters = (): MarketCounters =>
   Object.fromEntries(MARKET_RESOURCES.map((r) => [r, { bought: 0, sold: 0 }])) as MarketCounters;
 

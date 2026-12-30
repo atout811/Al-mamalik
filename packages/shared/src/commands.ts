@@ -4,10 +4,8 @@
  */
 import { CASTLE_POWERS } from './config/landmarks.ts';
 import { z } from 'zod';
-import { DIPLOMACY } from './config/politics.ts';
-import { ATTACK_GOALS } from './config/raids.ts';
 import { PUSH_LEVELS } from './config/push.ts';
-import { RESOURCE_IDS, type ResourceId } from './config/resources.ts';
+import { type ResourceId } from './config/resources.ts';
 import { ROOM } from './config/rooms.ts';
 import { SLOT_BUILDINGS } from './config/economy.ts';
 import { MARKET, MARKET_RESOURCES } from './config/market.ts';
@@ -17,16 +15,12 @@ import { FORMATION_V6 } from './config/formation.ts';
 import { MarchKitSchema } from './season/battleKit.ts';
 import { isInviteCode, normalizeInviteCode } from './rooms/invite.ts';
 
-const FIELD_STANCES = ['hold', 'delay', 'ambush'] as const;
-
 const name = (min: number, max: number) =>
   z
     .string()
     .transform((s) => s.normalize('NFC').replace(/\s+/g, ' ').trim())
     .pipe(z.string().min(min).max(max));
 
-export const KINGDOM_NAME_MIN = 2;
-export const KINGDOM_NAME_MAX = 24;
 export const DISPLAY_NAME_MAX = 40;
 
 export const UpdateProfileCommand = z.object({ displayName: name(1, DISPLAY_NAME_MAX) });
@@ -61,9 +55,6 @@ export const JoinRoomCommand = z.strictObject({
 });
 export type JoinRoomCommand = z.infer<typeof JoinRoomCommand>;
 
-export const JoinSeasonCommand = z.object({ kingdomName: name(KINGDOM_NAME_MIN, KINGDOM_NAME_MAX) });
-export type JoinSeasonCommand = z.infer<typeof JoinSeasonCommand>;
-
 /** v2 build commands (step 4). A site or slot is addressed by its region and its position in the card. */
 export const BuildSiteCommand = z.strictObject({
   regionId: z.string().uuid(),
@@ -88,12 +79,6 @@ export const UpgradeCommand = z.strictObject({
 });
 export type UpgradeCommand = z.infer<typeof UpgradeCommand>;
 
-export const TrainCommand = z.object({
-  unit: z.string().min(1).max(40),
-  count: z.number().int().min(1).max(10_000),
-});
-export type TrainCommand = z.infer<typeof TrainCommand>;
-
 /** Gold market: buy or sell `quantity` bundles of one resource (rules in `market/market.ts`). */
 export const MarketTradeCommand = z.strictObject({
   resource: z.enum(MARKET_RESOURCES),
@@ -103,122 +88,6 @@ export const MarketTradeCommand = z.strictObject({
   maxGold: z.number().int().min(0).optional(),
 });
 export type MarketTradeCommand = z.infer<typeof MarketTradeCommand>;
-
-/** The drawn attack. The server cleans it with `sanitizeAttackPlan` before use. */
-export const AttackPlanSchema = z.object({
-  side: z.enum(['N', 'E', 'S', 'W']).optional(),
-  waves: z
-    .array(z.array(z.string().max(40)).max(12))
-    .max(6)
-    .optional(),
-  targetPriority: z.enum(['gate', 'weakest_wall', 'towers']).optional(),
-  retreatLossShare: z.number().min(0).max(1).optional(),
-  lanes: z.record(z.string().max(40), z.enum(['left', 'centre', 'right'])).optional(),
-  siegeTarget: z
-    .object({ col: z.number().int().min(0).max(19), row: z.number().int().min(0).max(19) })
-    .optional(),
-});
-
-export const MarchCommand = z.object({
-  fromRegionId: z.string().uuid(),
-  targetRegionId: z.string().uuid(),
-  units: z.record(z.string().max(40), z.number().int().min(0).max(100_000)),
-  /** `siege` surrounds a foreign region and starves it out; default is a direct assault. */
-  mode: z.enum(['assault', 'siege']).optional(),
-  breakPactId: z.string().uuid().optional(),
-  /** Raid one site of a foreign region (key from the map) instead of conquering it. */
-  raidSite: z.string().min(1).max(30).optional(),
-  /** What a won fight does: take the region (default), plunder stores, burn one target, or siege. */
-  goal: z.enum(ATTACK_GOALS).optional(),
-  /** Burn: a capital building type outside the walls, or a site key of the region. */
-  burnTarget: z.string().min(1).max(30).optional(),
-  /** Attack plan for a fight at the target (side, waves, priority, retreat). Optional. */
-  plan: AttackPlanSchema.optional(),
-  /**
-   * Troops taken out of `units` to stay as garrisons in your own regions the road passes. What is left of
-   * `units` marches on. Troops you hold back at the start region are simply the ones you leave out of `units`.
-   */
-  drops: z
-    .array(
-      z.object({
-        regionId: z.string().uuid(),
-        units: z.record(z.string().max(40), z.number().int().min(0).max(100_000)),
-      }),
-    )
-    .max(6)
-    .optional(),
-});
-export type MarchCommand = z.infer<typeof MarchCommand>;
-
-export const RepairCommand = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('building'), type: z.string().min(1).max(30) }),
-  z.strictObject({
-    kind: z.literal('site'),
-    regionId: z.string().uuid(),
-    siteKey: z.string().min(1).max(30),
-  }),
-  z.strictObject({
-    kind: z.literal('fort'),
-    col: z.number().int().min(0).max(19),
-    row: z.number().int().min(0).max(19),
-  }),
-]);
-export type RepairCommand = z.infer<typeof RepairCommand>;
-
-/** Send troops home for good: they leave the army, free their population, and nothing is refunded. */
-export const DismissCommand = z.object({
-  regionId: z.string().uuid(),
-  units: z.record(z.string().max(40), z.number().int().min(0).max(100_000)),
-});
-export type DismissCommand = z.infer<typeof DismissCommand>;
-
-const FortCellSchema = z.object({
-  col: z.number().int().min(0).max(19),
-  row: z.number().int().min(0).max(19),
-});
-export const FortCommand = z.object({
-  remove: z.array(FortCellSchema).max(200).default([]),
-  place: z
-    .array(FortCellSchema.extend({ kind: z.string().min(1).max(20) }))
-    .max(200)
-    .default([]),
-});
-export type FortCommand = z.infer<typeof FortCommand>;
-
-const UnitMapSchema = z.record(z.string().max(40), z.number().int().min(0).max(100_000));
-export const RebellionCommand = z.strictObject({ armyId: z.string().uuid(), units: UnitMapSchema });
-export type RebellionCommand = z.infer<typeof RebellionCommand>;
-export const StandingDefenceCommand = z.strictObject({ enabled: z.boolean() });
-export const GarrisonCommand = z.object({
-  wall: UnitMapSchema.default({}),
-  gate: UnitMapSchema.default({}),
-  rule: z.string().min(1).max(40),
-  posts: z
-    .array(z.object({ col: z.number().int().min(0).max(19), row: z.number().int().min(0).max(19) }))
-    .max(12)
-    .optional(),
-  reserveAt: z
-    .object({ col: z.number().int().min(0).max(19), row: z.number().int().min(0).max(19) })
-    .nullable()
-    .optional(),
-});
-export type GarrisonCommand = z.infer<typeof GarrisonCommand>;
-
-// Older clients can still send the former orders object. Only the stance is read.
-export const RegionFieldCommand = z.object({
-  stance: z.enum(FIELD_STANCES),
-});
-export type RegionFieldCommand = z.infer<typeof RegionFieldCommand>;
-
-/** Staff, unstaff or equip one world site. `workers` is the crew you want (0 sends everyone home). */
-export const SiteCommand = z.strictObject({
-  regionId: z.string().uuid(),
-  siteKey: z.string().min(1).max(30),
-  workers: z.number().int().min(0).max(20),
-  /** Buy the tools (one time; the price is in the site config). */
-  tools: z.boolean().optional(),
-});
-export type SiteCommand = z.infer<typeof SiteCommand>;
 
 /** Error codes the API returns in `{ error }`. The client maps them to Arabic messages. */
 export const API_ERRORS = [
@@ -434,20 +303,6 @@ export interface RefusalDetails {
   have?: RefusalValue;
   hint: string;
 }
-
-export const TreatyProposalCommand = z.strictObject({
-  recipientId: z.string().uuid(),
-  durationHours: z.number().int().min(DIPLOMACY.pactHours.min).max(DIPLOMACY.pactHours.max),
-});
-export const TreatyActionCommand = z.strictObject({ action: z.enum(['accept', 'reject', 'break', 'renew']) });
-const CargoCommand = z.strictObject({
-  resource: z.enum(RESOURCE_IDS),
-  amount: z.number().int().positive().max(DIPLOMACY.maxQuantity),
-});
-export const GiftCommand = z.strictObject({ recipientId: z.string().uuid(), cargo: CargoCommand });
-export const TradeOfferCommand = z
-  .strictObject({ give: CargoCommand, want: CargoCommand })
-  .refine(({ give, want }) => give.resource !== want.resource, { path: ['want', 'resource'] });
 
 /** v2 training and garrison commands (step 7). */
 export const TrainBatchCommand = z.strictObject({

@@ -11,16 +11,6 @@ export interface Db extends Queryable {
   close(): Promise<void>;
 }
 
-/** Postgres error with SQLSTATE `code` (e.g. 23505 unique_violation) and the violated `constraint`. */
-export function pgErrorInfo(err: unknown): { code?: string; constraint?: string } {
-  if (typeof err !== 'object' || err === null) return {};
-  const e = err as { code?: unknown; constraint?: unknown };
-  return {
-    ...(typeof e.code === 'string' ? { code: e.code } : {}),
-    ...(typeof e.constraint === 'string' ? { constraint: e.constraint } : {}),
-  };
-}
-
 export function createPgDb(connectionString: string): Db {
   const pool = new pg.Pool({ connectionString, max: 10 });
   const run =
