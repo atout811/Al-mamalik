@@ -18,7 +18,7 @@ Everything up to 2026-12-30 is in [archive/2026-12-30/progress.md](archive/2026-
 | War rules study | `../Al-Mamalik-v2sim`, `study/v2-war-rules` | Simulation code, not committed, not for merging |
 | `WAR-01` war rules | on `main`, live for new seasons | Watch the first season that starts with them |
 
-On `main`, not live yet: the 150 cap on returning soldiers, full 100 from a saved 8-squad formation, and the (+) button of the soldier
+On `main`, not live yet: the resource arrows in the top bar, the 150 cap on returning soldiers, full 100 from a saved 8-squad formation, and the (+) button of the soldier
 picker (approved 2026-12-27). Regions already above 150 in a running season are not emptied by it.
 
 ## When you bring `main` into an older branch

@@ -67,6 +67,8 @@ Next season's decisions live in [al-mamalik-version-2.md](al-mamalik-version-2.m
 - 2026-12-23 · Notifications are calm: attacks at once, the rest grouped. Players called the old ones spam.
 - 2026-12-23 · The game downloads its files once and keeps them on the device.
 - 2026-12-24 · Five tabs at the bottom, and only «ابني» and «العالم» on the map. No «درّب» or market button, no boxes over the map.
+- 2026-12-31 · The top bar shows a green arrow while a resource grows, and a red one with the net loss per hour while it shrinks.
+  Nothing when it is still or full. Players asked for it.
 - 2026-12-24 · The new-player guide gives no gifts and changes no rule. One tip a visit at most.
 - 2026-12-23 · Player text says «إقليم» and «الأطلال», never «طلل».
 
