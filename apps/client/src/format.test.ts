@@ -35,7 +35,7 @@ describe('format', () => {
   });
 
   it('maps API error codes to Arabic, with a fallback', () => {
-    expect(errorMessage({ code: 'season_full' })).toBe('الموسم ده اتملى.');
+    expect(errorMessage({ code: 'season_closed' })).toBe('الموسم ده خلص.');
     expect(errorMessage(new Error('boom'))).toContain('مشكلة');
     expect(errorMessage({ code: 'bad_request', details: { need: ['units.spearman'] } })).toBe(
       errorMessage({ code: 'bad_request' }),
