@@ -2,7 +2,7 @@
 
 Run from the repo root with ComfyUI's embedded Python after `node tools/art/gen.mjs tools/art/jobs/arena.json`:
     python tools/art/build_arena.py
-Output: apps/client/public/assets/arena/<terrain>.webp (portrait, about 9:19.5; specs in docs/characters/terrain.md).
+Output: apps/client/public/assets/arena/<terrain>.webp (portrait, about 9:19.5; specs in docs/characters/README.md).
 The middle is calmed a little more (lower contrast) so the 24 fighters always read on top of it.
 """
 from __future__ import annotations

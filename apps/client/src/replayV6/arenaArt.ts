@@ -1,5 +1,5 @@
 /**
- * Painted battle arenas, one per terrain (docs/decisions.md 2026-12-20; specs in docs/characters/terrain.md):
+ * Painted battle arenas, one per terrain (docs/decisions.md 2026-12-20; specs in docs/characters/README.md):
  * a portrait painting with a calm open middle and props only along the long edges and in the corners. Shared by
  * the replay and the formation board. Made by tools/art (arena.json + build_arena.py).
  */
