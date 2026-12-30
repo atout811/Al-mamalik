@@ -41,6 +41,8 @@ Next season's decisions live in [al-mamalik-version-2.md](al-mamalik-version-2.m
 - 2026-12-23 · Buffs are free and open to all from day one. Only traps and preparations cost gold. Each has a written drawback.
 - 2026-12-23 · Nobody can scout a formation, buff or trap. The scout tells the army mix in words. A spy that shows the plan was rejected.
 - 2026-12-23 · No list of past battles against an opponent. Hesham found it useless.
+- 2026-12-27 · Only the capital may hold more than 150. Soldiers who come back to a full region go to own regions with room, then to
+  the capital, so nobody is lost. With the war rules the overflow never goes into a besieged region.
 - 2026-12-29 · Slow training, half the defender's fallen return, one army per target, siege, and refill from inner regions. Cheap
   armies made repeated attacks on absent players too easy. A soldier cap and automatic training were rejected.
 - 2026-12-26 · The scorpion event ran in the trial season with one attack an hour. It is not a rule of every season.

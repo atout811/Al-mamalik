@@ -170,4 +170,85 @@ describe('Tactical Ranks formations (1–8 squads, <= 100 fighting, 150 cap, min
     expect(totalV6(tiny)).toBe(12);
     expect(Object.values(tiny).every((n) => n >= 5)).toBe(true);
   });
+
+  it('fills full 100 soldiers when saved formation already has 8 squads and garrison adds another unit type', () => {
+    // Reproduces live-season Bar Al-Aqiq (188 garrison, 8 saved squads without sapper -> previously deployed only 87).
+    const saved8: RanksFormationSquad[] = [
+      { unit: 'shieldbearer', count: 14, rows: 4, x: 85, y: 302 },
+      { unit: 'shieldbearer', count: 14, rows: 4, x: 376, y: 302 },
+      { unit: 'swordsman', count: 20, rows: 4, x: 145, y: 302 },
+      { unit: 'halberdier', count: 7, rows: 3, x: 210, y: 297 },
+      { unit: 'halberdier', count: 7, rows: 3, x: 322, y: 297 },
+      { unit: 'cavalry', count: 4, rows: 3, x: 52, y: 297 },
+      { unit: 'archer', count: 11, rows: 3, x: 175, y: 360 },
+      { unit: 'archer', count: 10, rows: 3, x: 265, y: 353 },
+    ];
+    const garrison188 = {
+      shieldbearer: 53,
+      swordsman: 38,
+      halberdier: 26,
+      cavalry: 8,
+      archer: 39,
+      sapper: 24,
+    };
+    const fitted188 = fitToGarrisonRanks(saved8, garrison188, 'plain');
+    expect(fitted188.squads.length).toBeLessThanOrEqual(FORMATION_V6.maxSquads);
+    expect(totalV6(countsOfRanks(fitted188.squads))).toBe(100);
+    expect(totalV6(fitted188.reserve)).toBe(88);
+    expect(
+      validateFormationRanks({
+        squads: fitted188.squads,
+        kind: 'defence',
+        terrain: 'plain',
+        available: garrison188,
+      }),
+    ).toBeNull();
+
+    // Reproduces live-season Marj Al-Gommez (saved 8 squads totaling 81, later reinforced to 124 with halberdier).
+    const saved81: RanksFormationSquad[] = [
+      { unit: 'shieldbearer', count: 8, rows: 4, x: 110, y: 332 },
+      { unit: 'shieldbearer', count: 8, rows: 4, x: 170, y: 332 },
+      { unit: 'swordsman', count: 7, rows: 4, x: 230, y: 332 },
+      { unit: 'swordsman', count: 7, rows: 4, x: 290, y: 332 },
+      { unit: 'cavalry', count: 1, rows: 1, x: 45, y: 374 },
+      { unit: 'archer', count: 13, rows: 3, x: 110, y: 456 },
+      { unit: 'archer', count: 12, rows: 3, x: 200, y: 456 },
+      { unit: 'sapper', count: 25, rows: 3, x: 290, y: 456 },
+    ];
+    const garrison124 = {
+      shieldbearer: 15,
+      swordsman: 13,
+      halberdier: 5,
+      cavalry: 3,
+      archer: 41,
+      sapper: 47,
+    };
+    const fitted124 = fitToGarrisonRanks(saved81, garrison124, 'plain');
+    expect(totalV6(countsOfRanks(fitted124.squads))).toBe(100);
+    expect(totalV6(fitted124.reserve)).toBe(24);
+    expect(
+      validateFormationRanks({
+        squads: fitted124.squads,
+        kind: 'defence',
+        terrain: 'plain',
+        available: garrison124,
+      }),
+    ).toBeNull();
+
+    // If all saved unit types are gone, falls back cleanly to autoFormationRanks for the new garrison.
+    const wiped = fitToGarrisonRanks(
+      [{ unit: 'archer', count: 20, rows: 3, x: 200, y: 456 }],
+      { shieldbearer: 60, swordsman: 60 },
+      'plain',
+    );
+    expect(totalV6(countsOfRanks(wiped.squads))).toBe(100);
+    expect(
+      validateFormationRanks({
+        squads: wiped.squads,
+        kind: 'defence',
+        terrain: 'plain',
+        available: { shieldbearer: 60, swordsman: 60 },
+      }),
+    ).toBeNull();
+  });
 });

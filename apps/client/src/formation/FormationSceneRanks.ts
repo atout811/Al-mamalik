@@ -1136,8 +1136,9 @@ export class FormationSceneRanks extends Phaser.Scene {
     const spare = roster ? totalReserveCount(this.draft, roster) : 0;
     if (s) {
       const free = this.opts.kind !== 'attack';
+      const unitSpare = roster ? (reserveOf(this.draft, roster)[s.unit] ?? 0) : 0;
       return [
-        ...(spare > 0 && deployedTotal(this.draft) < FORMATION_V6.maxFighters
+        ...(unitSpare > 0 && deployedTotal(this.draft) < FORMATION_V6.maxFighters
           ? [{ label: `زوّد ${arDigits(5)}`, onTap: () => this.nudgeCount(5) }]
           : []),
         ...(free && s.count > FORMATION_V6.minSquadSize

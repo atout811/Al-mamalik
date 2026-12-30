@@ -91,6 +91,7 @@ import {
   afterSimV6,
   connectedOwnRegions,
   placeUnderCap,
+  placeWithCapitalOverflow,
   protectRegion,
   isCoreRegion,
   protectedUntil,
@@ -1264,8 +1265,8 @@ export async function loseLands(
     const troops = await regionTroops(tx, id);
     await settleDefenders(tx, id, {}, at);
     const near = await connectedOwnRegions(tx, seasonId, kingdomId, id);
-    const { left } = await placeUnderCap(tx, near, troops, at);
-    if (capitalId) await addToReserve(tx, capitalId, left, at);
+    const { left } = await placeWithCapitalOverflow(tx, seasonId, kingdomId, near, troops, at);
+    if (capitalId && armyTotal(left) > 0) await addToReserve(tx, capitalId, left, at);
     await recallAidAfterOccupation(tx, id, at);
   }
   await rerouteOrphanedReturns(tx, kingdomId, at);
@@ -1701,7 +1702,14 @@ async function settleArmyV6(
   at: UtcMillis,
 ): Promise<void> {
   const around = await connectedOwnRegions(tx, a.season_id, a.kingdom_id, home);
-  const { left } = await placeUnderCap(tx, [home, ...around], units, at);
+  const { left } = await placeWithCapitalOverflow(
+    tx,
+    a.season_id,
+    a.kingdom_id,
+    [home, ...around],
+    units,
+    at,
+  );
   await setArmyUnits(tx, a.id, left);
   if (armyTotal(left) > 0) {
     await tx.query(

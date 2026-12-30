@@ -799,10 +799,37 @@ export function fitToGarrisonRanks(
     return { squads, reserve };
   }
 
-  const battlePool = pickFightersRanks(have, FORMATION_V6.maxFighters);
   const working: (RanksFormationSquad | null)[] = saved
     .slice(0, FORMATION_V6.maxSquads)
-    .map((s) => ({ ...s }));
+    .map((s) => ((have[s.unit] ?? 0) > 0 ? { ...s } : null));
+
+  const activeCount = working.filter((s): s is RanksFormationSquad => s !== null).length;
+  if (activeCount === 0) {
+    const squads = autoFormationRanks(have, terrain);
+    const used = countsOfRanks(squads);
+    const reserve: CountsV6 = {};
+    for (const u of V6_UNITS) {
+      const r = (have[u] ?? 0) - (used[u] ?? 0);
+      if (r > 0) reserve[u] = r;
+    }
+    return { squads, reserve };
+  }
+
+  // Only allocate the 100-fighter battle pool across unit types that will actually stand on the board
+  // (saved types + any unrepresented types that fit in remaining squad slots up to `maxSquads`), so a full
+  // 8-squad formation never loses battle slots to unrepresented reserve types.
+  const savedUnits = new Set(working.filter((s): s is RanksFormationSquad => s !== null).map((s) => s.unit));
+  const freeSlots = Math.max(0, FORMATION_V6.maxSquads - activeCount);
+  const extraUnits = V6_UNITS.filter((u) => (have[u] ?? 0) > 0 && !savedUnits.has(u))
+    .sort((a, b) => (have[b] ?? 0) - (have[a] ?? 0) || V6_UNITS.indexOf(a) - V6_UNITS.indexOf(b))
+    .slice(0, freeSlots);
+  const activeHave: CountsV6 = {};
+  for (const u of V6_UNITS) {
+    const n = have[u] ?? 0;
+    if (n > 0 && (savedUnits.has(u) || extraUnits.includes(u))) activeHave[u] = n;
+  }
+
+  const battlePool = pickFightersRanks(activeHave, FORMATION_V6.maxFighters);
 
   // Allocate each unit's battle pool across its saved squads.
   for (const u of V6_UNITS) {
@@ -883,23 +910,43 @@ export function fitToGarrisonRanks(
     return { ...s, order: { protect: mapped } };
   });
 
-  // Add squads for any unit type present in `battlePool` that had no saved squad (up to maxSquads = 8).
+  // Add squads for any unit type present in `battlePool` that had no saved squad (up to maxSquads = 8),
+  // and if merging freed a squad slot while below `maxFighters`, top up from remaining reserve types.
   const usedSoFar = countsOfRanks(remapped);
-  for (const u of V6_UNITS) {
-    if (remapped.length >= FORMATION_V6.maxSquads) break;
-    const left = (battlePool[u] ?? 0) - (usedSoFar[u] ?? 0);
-    if (left <= 0) continue;
+  const pushNewSquad = (u: V6Unit, count: number) => {
     const isBack = BACK_UNITS.includes(u);
     const isCav = u === 'cavalry';
     const x = isCav ? (remapped.length % 2 === 0 ? 50 : 350) : 140 + ((remapped.length * 45) % 140);
     const y = isBack ? 455 : isCav ? 375 : 335;
     remapped.push({
       unit: u,
-      count: left,
-      rows: defaultRowsFor(u, left, 'balanced'),
+      count,
+      rows: defaultRowsFor(u, count, 'balanced'),
       x,
       y,
     });
+  };
+  for (const u of extraUnits) {
+    if (remapped.length >= FORMATION_V6.maxSquads) break;
+    const left = (battlePool[u] ?? 0) - (usedSoFar[u] ?? 0);
+    if (left <= 0) continue;
+    pushNewSquad(u, left);
+  }
+  let spareRoom = FORMATION_V6.maxFighters - totalV6(countsOfRanks(remapped));
+  if (remapped.length < FORMATION_V6.maxSquads && spareRoom > 0) {
+    const represented = new Set(remapped.map((s) => s.unit));
+    const remaining = V6_UNITS.filter((u) => (have[u] ?? 0) > 0 && !represented.has(u)).sort(
+      (a, b) => (have[b] ?? 0) - (have[a] ?? 0) || V6_UNITS.indexOf(a) - V6_UNITS.indexOf(b),
+    );
+    for (const u of remaining) {
+      if (remapped.length >= FORMATION_V6.maxSquads || spareRoom <= 0) break;
+      const avail = have[u] ?? 0;
+      const minNeed = avail >= FORMATION_V6.minSquadSize ? FORMATION_V6.minSquadSize : 1;
+      const add = Math.min(avail, spareRoom);
+      if (add < minNeed) continue;
+      pushNewSquad(u, add);
+      spareRoom -= add;
+    }
   }
 
   const squads = fitTeamToTerrainRanks(remapped, terrain);

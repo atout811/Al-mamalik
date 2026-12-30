@@ -1571,8 +1571,8 @@ export class PanelScene extends Phaser.Scene {
           h.labelText.setX(this.startX(b.label, h.x, h.w));
           setKitText(h.labelText, b.label);
         }
-        if (b.value !== prev.value) {
-          setKitText(h.valueText, arDigits(b.value));
+        if (b.value !== prev.value) setKitText(h.valueText, arDigits(b.value));
+        if (b.value !== prev.value || b.min !== prev.min || b.max !== prev.max) {
           for (const btn of h.buttons) {
             const off = btn.delta < 0 ? b.value <= b.min : b.value >= b.max;
             btn.c.setAlpha(off ? 0.4 : 1);
@@ -1709,7 +1709,11 @@ function canPatchOne(h: PatchHandle, next: Block): boolean {
     }
     case 'stepper': {
       const b = next as Extract<Block, { k: 'stepper' }>;
-      return h.block.min === b.min && h.block.max === b.max && (h.block.step ?? 1) === (b.step ?? 1);
+      const step = h.block.step ?? 1;
+      const nextStep = b.step ?? 1;
+      const hadTen = step === 1 && h.block.max - h.block.min >= 20;
+      const hasTen = nextStep === 1 && b.max - b.min >= 20;
+      return step === nextStep && hadTen === hasTen;
     }
     case 'input': {
       const b = next as Extract<Block, { k: 'input' }>;

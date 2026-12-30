@@ -14,6 +14,7 @@ import {
 import type { Queryable } from '../db.ts';
 import { addToReserve } from './armyRoster.ts';
 import { regionLoadV6 } from './formationsV6.ts';
+import { kingdomHasWarRules } from './warRules.ts';
 
 /** One real hour after any battle on a region (GDD §8 Combat V6, decision 2026-12-18): nothing new fights there. */
 export const PROTECTION_MS = 3_600_000;
@@ -134,6 +135,73 @@ export async function placeUnderCap(
     }
   }
   for (const k of Object.keys(left) as (keyof SimCounts)[]) if (!left[k]) Reflect.deleteProperty(left, k);
+  return { placed, left };
+}
+
+function mergeCounts(a: SimCounts | undefined, b: SimCounts): SimCounts {
+  const out: SimCounts = { ...(a ?? {}) };
+  for (const [u, n] of Object.entries(b)) {
+    if (!n) continue;
+    out[u as keyof SimCounts] = (out[u as keyof SimCounts] ?? 0) + n;
+  }
+  return out;
+}
+
+/**
+ * Places fighters into `preferred`, then any other owned regions of `kingdomId`, each up to
+ * `FORMATION_V6.garrisonMax` (150). If every owned region is full, only the kingdom's capital may
+ * hold overflow above 150 (owner decision 2026-12-27), so normal regions never exceed 150 and no
+ * troops are lost. With the war rules nobody walks into a besieged region, so those are skipped.
+ */
+export async function placeWithCapitalOverflow(
+  tx: Queryable,
+  seasonId: string,
+  kingdomId: string,
+  preferred: readonly string[],
+  units: SimCounts,
+  at: UtcMillis,
+): Promise<{ placed: Record<string, SimCounts>; left: SimCounts }> {
+  const first = await placeUnderCap(tx, preferred, units, at);
+  const placed: Record<string, SimCounts> = { ...first.placed };
+  let left: SimCounts = first.left;
+  if (!sum(left)) return { placed, left };
+
+  const [capRow] = await tx.query<{ capital_region_id: string | null }>(
+    'select capital_region_id from kingdoms where id = $1',
+    [kingdomId],
+  );
+  const capitalId = capRow?.capital_region_id ?? null;
+  const tried = new Set(preferred);
+  const owned = (
+    await tx.query<{ id: string }>(
+      'select id from regions where season_id = $1 and owner_kingdom_id = $2 order by id',
+      [seasonId, kingdomId],
+    )
+  ).map((r) => r.id);
+  const reachable =
+    capitalId && (await kingdomHasWarRules(tx, kingdomId))
+      ? new Set(await connectedOwnRegions(tx, seasonId, kingdomId, capitalId))
+      : null;
+  const other = owned.filter((id) => !tried.has(id) && id !== capitalId && (reachable?.has(id) ?? true));
+  const tail = [
+    ...other,
+    ...(capitalId && owned.includes(capitalId) && !tried.has(capitalId) ? [capitalId] : []),
+  ];
+
+  if (tail.length) {
+    const second = await placeUnderCap(tx, tail, left, at);
+    for (const [r, c] of Object.entries(second.placed)) {
+      placed[r] = mergeCounts(placed[r], c);
+    }
+    left = second.left;
+  }
+
+  if (sum(left) && capitalId && owned.includes(capitalId)) {
+    await addToReserve(tx, capitalId, left, at);
+    placed[capitalId] = mergeCounts(placed[capitalId], left);
+    left = {};
+  }
+
   return { placed, left };
 }
 

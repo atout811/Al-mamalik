@@ -318,6 +318,47 @@ it('gives the land to the attacker, with allied soldiers on both sides', async (
   expect((await aidOf(C)).every((x) => x.status === 'returning')).toBe(true);
 });
 
+it('returning allied soldiers respect the 150 cap on non-capital regions and overflow only to the capital', async () => {
+  await pact(B, D);
+  const [capRow] = await db.query<{ capital_region_id: string }>(
+    'select capital_region_id from kingdoms where id=$1',
+    [k[D]],
+  );
+  const capitalD = (capRow as { capital_region_id: string }).capital_region_id;
+  const [outpost] = await db.query<{ id: string }>(
+    'select id from regions where owner_kingdom_id is null and id <> $1 order by id limit 1',
+    [target],
+  );
+  const outpostId = (outpost as { id: string }).id;
+  await db.query('update regions set owner_kingdom_id=$1 where id=$2', [k[D], outpostId]);
+  await garrison(outpostId, { swordsman: 30 });
+  const req = await post(
+    'aid/request',
+    { targetRegionId: target, unit: 'swordsman', count: 30, allyId: k[D] },
+    B,
+  );
+  expect(req.statusCode).toBe(200);
+  const send = await post(
+    'aid/dispatch',
+    { targetRegionId: target, fromRegionId: outpostId, unit: 'swordsman', count: 30 },
+    D,
+  );
+  expect(send.statusCode).toBe(200);
+  const [aid] = await aidOf(D);
+
+  // Fill every region of D to 150 before the allied soldiers return to outpostId.
+  const ownD = await db.query<{ id: string }>('select id from regions where owner_kingdom_id=$1', [k[D]]);
+  for (const r of ownD) await garrison(r.id, { shieldbearer: 150 });
+
+  clock = T0 + 10 * MIN;
+  expect((await post(`aid/${aid?.id}/withdraw`, {}, D)).statusCode).toBe(200);
+  await run(T0 + 20 * MIN);
+
+  const sumOf = (c: Record<string, number>) => Object.values(c).reduce((a, b) => a + b, 0);
+  expect(sumOf(await troops(outpostId))).toBe(150);
+  expect(sumOf(await troops(capitalD))).toBe(180);
+});
+
 it('refuses an attack on a pact partner, a late join, and leaves when the army is recalled', async () => {
   await pact(A, C);
   await pact(B, C, 'nonAggression');

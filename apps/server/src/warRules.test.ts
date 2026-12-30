@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { trainMs, type InboxView, type SeasonMapView } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import { regionTroops } from './services/armyRoster.ts';
+import { placeWithCapitalOverflow } from './services/arrivalV6.ts';
 import { setBattleSeedSource } from './services/battles.ts';
 import { processDueEvents } from './services/events.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
@@ -274,6 +275,25 @@ it('besieges the regions that lost their road: a card, no soldiers from outside,
   const normal = await order(cap);
   expect(normal).toBe(trainMs('shieldbearer', 40, 1, true) * 196);
   expect(await order(far)).toBe(normal * 2);
+});
+
+it('sends soldiers a full region cannot hold to the capital, never into a besieged region', async () => {
+  await db.query('update regions set owner_kingdom_id = $2 where id = $1', [front, kA]);
+  for (const r of [cap, inner]) await garrison(r, { swordsman: 150 });
+  const [season] = await db.query<{ id: string }>("select id from seasons where status = 'active'");
+  const place = () =>
+    db.transaction((tx) =>
+      placeWithCapitalOverflow(tx, season?.id ?? '', kB, [inner], { swordsman: 30 }, clock),
+    );
+  expect((await place()).left).toEqual({});
+  expect([await count(inner), await count(cap), await count(far), await count(farther)]).toEqual([
+    150, 180, 0, 0,
+  ]);
+  // An older season has no siege: any own region with room takes them first.
+  await db.query("update seasons set config = config - 'warRules' where id = $1", [season?.id]);
+  await place();
+  expect(await count(cap)).toBe(180);
+  expect((await count(far)) + (await count(farther))).toBe(30);
 });
 
 it('takes a whole region of soldiers in one order, and leaves an older season exactly as it was', async () => {

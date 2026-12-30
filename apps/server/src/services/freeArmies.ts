@@ -23,7 +23,7 @@ import {
   standingArmy,
   takeRegionTroops,
 } from './armyRoster.ts';
-import { connectedOwnRegions, placeUnderCap } from './arrivalV6.ts';
+import { connectedOwnRegions, placeWithCapitalOverflow } from './arrivalV6.ts';
 import { recomputeEconomy } from './build.ts';
 import { seasonClock, seasonIsCombatV6 } from './clock.ts';
 import { assertGarrisonRoomV6, assertUnitIdsForSeason } from './formationsV6.ts';
@@ -170,7 +170,14 @@ export async function completeArmyMove(tx: Queryable, payload: Record<string, un
       // Clear this moving army's units first so regionLoadV6(home) does not double-count it against itself.
       await setArmyUnits(tx, army.id, {});
       const around = await connectedOwnRegions(tx, army.season_id, army.kingdom_id, home);
-      const { left } = await placeUnderCap(tx, [home, ...around], units, at);
+      const { left } = await placeWithCapitalOverflow(
+        tx,
+        army.season_id,
+        army.kingdom_id,
+        [home, ...around],
+        units,
+        at,
+      );
       await setArmyUnits(tx, army.id, left);
       if (armyTotal(left) > 0) {
         await tx.query(

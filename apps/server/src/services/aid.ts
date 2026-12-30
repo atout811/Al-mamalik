@@ -25,8 +25,9 @@ import {
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { addToReserve, takeRegionTroops } from './armyRoster.ts';
+import { connectedOwnRegions, placeWithCapitalOverflow } from './arrivalV6.ts';
 import { lockStock, recomputeEconomy, writeStock } from './build.ts';
-import { seasonClock } from './clock.ts';
+import { seasonClock, seasonIsCombatV6 } from './clock.ts';
 import { addInbox } from './inbox.ts';
 import { enqueuePush } from './push.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
@@ -506,7 +507,21 @@ export async function completeAidReturn(tx: Queryable, payload: Record<string, u
      order by (id=$3) desc, id limit 1 for update`,
     [row.season_id, row.sender_id, row.path?.[0] ?? null],
   );
-  if (home) await addToReserve(tx, home.id, { [row.unit]: row.count }, at);
+  if (home) {
+    if (await seasonIsCombatV6(tx, row.season_id)) {
+      const around = await connectedOwnRegions(tx, row.season_id, row.sender_id, home.id);
+      await placeWithCapitalOverflow(
+        tx,
+        row.season_id,
+        row.sender_id,
+        [home.id, ...around],
+        { [row.unit]: row.count },
+        at,
+      );
+    } else {
+      await addToReserve(tx, home.id, { [row.unit]: row.count }, at);
+    }
+  }
   const gain = Object.fromEntries(
     STOCK_RESOURCES.filter((r) => (row.cargo[r] ?? 0) > 0).map((r) => [r, row.cargo[r]]),
   );

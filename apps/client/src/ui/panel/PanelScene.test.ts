@@ -802,3 +802,46 @@ it('waits for art an earlier host asked for that is still loading', async () => 
   expect(rebuild).toHaveBeenCalledTimes(1);
   expect(load.start).not.toHaveBeenCalled();
 });
+
+it('re-enables stepper buttons in place when max changes without value changing', async () => {
+  vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) });
+  const { PanelScene } = await import('./PanelScene.ts');
+  const host = { onMeasure: vi.fn(), onInputs: vi.fn(), mapToolSeals: false };
+  const scene = new PanelScene(1, 'modal', host);
+  const onChange = vi.fn();
+
+  // Starts capped at max === value (like marchSheet pre-filled to 100): '+' button starts disabled.
+  scene.setModel({
+    title: 'هجوم',
+    onClose: vi.fn(),
+    blocks: [
+      { k: 'stepper', liveKey: 'step-a', label: 'سند', value: 25, min: 0, max: 25, step: 5, onChange },
+    ],
+  });
+  scene.create();
+
+  type StepHandle = {
+    k: string;
+    buttons: { delta: number; c: { alpha: number; input: { enabled: boolean } } }[];
+  };
+  const handles = () => (scene as unknown as { bodyHandles: StepHandle[] }).bodyHandles;
+  const plusBtn = () => handles()[0]?.buttons.find((b) => b.delta > 0);
+  expect(plusBtn()?.c.alpha).toBe(0.4);
+  expect(plusBtn()?.c.input.enabled).toBe(false);
+
+  const rebuildsBefore = sceneMocks.recycleCalls;
+
+  // Another unit decreases, raising this stepper's max from 25 -> 44 while its value stays 25.
+  scene.setModel({
+    title: 'هجوم',
+    onClose: vi.fn(),
+    blocks: [
+      { k: 'stepper', liveKey: 'step-a', label: 'سند', value: 25, min: 0, max: 44, step: 5, onChange },
+    ],
+  });
+
+  // Patched in place (no full rebuild) AND '+' button immediately re-enabled!
+  expect(sceneMocks.recycleCalls).toBe(rebuildsBefore);
+  expect(plusBtn()?.c.alpha).toBe(1);
+  expect(plusBtn()?.c.input.enabled).toBe(true);
+});

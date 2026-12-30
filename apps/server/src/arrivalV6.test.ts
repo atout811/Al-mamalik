@@ -438,7 +438,7 @@ describe('Tactical Ranks arrival resolution', () => {
     expect(await owner()).toBe(kA);
   });
 
-  it('return cap: a returning army fills a full barracks only to 150, the rest goes to a neighbour or stays free', async () => {
+  it('return cap: a returning army fills a full non-capital barracks only to 150, overflowing to neighbours or the capital', async () => {
     await setup();
     await ownTargetForB(false);
     await setGarrison(home, { archer: 20 });
@@ -455,20 +455,23 @@ describe('Tactical Ranks arrival resolution', () => {
       clock = (ret?.arrives_at.getTime() ?? clock) + 1;
       await run();
     }
-    const homeTroops = await regionTroops(db, home);
-    const [free] = await db.query<{ n: number }>(
-      `select coalesce(sum(u.count), 0)::int as n from armies a join army_units u on u.army_id = a.id
-       where a.kingdom_id = $1 and a.status = 'standing' and a.region_id = $2`,
-      [kA, home],
+    const [capRow] = await db.query<{ capital_region_id: string }>(
+      'select capital_region_id from kingdoms where id = $1',
+      [kA],
     );
-    const inGarrison = (
-      await db.query<{ n: number }>(
-        'select coalesce(sum(count), 0)::int as n from garrisons where region_id = $1',
-        [home],
-      )
-    )[0]?.n;
-    expect(inGarrison).toBeLessThanOrEqual(150);
-    expect(total(homeTroops)).toBe((inGarrison ?? 0) + (free?.n ?? 0));
+    const nonCap = await db.query<{ id: string }>(
+      'select id from regions where owner_kingdom_id = $1 and id <> $2',
+      [kA, capRow?.capital_region_id],
+    );
+    for (const r of nonCap) {
+      expect(total(await regionTroops(db, r.id))).toBeLessThanOrEqual(150);
+    }
+    const [standing] = await db.query<{ n: number }>(
+      `select coalesce(sum(u.count), 0)::int as n from armies a join army_units u on u.army_id = a.id
+       where a.kingdom_id = $1 and a.status = 'standing'`,
+      [kA],
+    );
+    expect(standing?.n).toBe(0);
   });
 });
 

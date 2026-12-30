@@ -148,7 +148,7 @@ describe('TLA+ game-logic invariants', () => {
     const lootedTotal = Object.values(ret?.cargo ?? {}).reduce((a, b) => a + b, 0);
     expect(lootedTotal).toBeGreaterThan(0);
 
-    // Army returns home, overflows into 'standing', and deposits cargo.
+    // Army returns home; all regions are full, so overflow settles in the capital and cargo is cleared.
     clock =
       (ret as { status: string; arrives_at: Date; cargo: Record<string, number> }).arrives_at.getTime() +
       1000;
@@ -157,11 +157,16 @@ describe('TLA+ game-logic invariants', () => {
       'select status, cargo from armies where id = $1',
       [armyId],
     );
-    expect(afterReturn?.status).toBe('standing');
+    expect(afterReturn?.status).toBe('done');
     expect(afterReturn?.cargo).toEqual({});
+    const [capRow] = await db.query<{ capital_region_id: string }>(
+      'select capital_region_id from kingdoms where id = $1',
+      [kA],
+    );
+    expect(await garrisonOnlyTotal((capRow as { capital_region_id: string }).capital_region_id)).toBe(156);
   });
 
-  it('2. InvGarrisonCap: second marching army arriving on already-occupied own region respects 150 cap', async () => {
+  it('2. InvGarrisonCap: second marching army arriving on already-occupied own region keeps non-capital <= 150 and overflows to capital', async () => {
     await setup();
     await setGarrison(target, {});
     await setGarrison(home, { swordsman: 150 });
@@ -201,23 +206,35 @@ describe('TLA+ game-logic invariants', () => {
     clock = m1.arrivesAt + 15_000;
     await run();
 
-    // Garrison in target must NEVER exceed 150, and m2's 60 troops must be conserved as a standing army!
+    // Non-capital target must NEVER exceed 150 (garrison OR regionTroops); m2's 60 troops overflow into capital!
+    const [capRow] = await db.query<{ capital_region_id: string }>(
+      'select capital_region_id from kingdoms where id = $1',
+      [kA],
+    );
+    const capitalId = (capRow as { capital_region_id: string }).capital_region_id;
     expect(await garrisonOnlyTotal(target)).toBeLessThanOrEqual(150);
-    expect(total(await armyUnits(db, m2.armyId))).toBe(60);
+    expect(total(await regionTroops(db, target))).toBeLessThanOrEqual(150);
+    expect(await garrisonOnlyTotal(capitalId)).toBe(210);
+    expect(total(await armyUnits(db, m2.armyId))).toBe(0);
   });
 
-  it('3. InvGarrisonCap: moveArmy checks 150 cap and completeArmyMove fallback respects 150 cap', async () => {
+  it('3. InvGarrisonCap: moveArmy checks 150 cap and completeArmyMove fallback overflows only to capital', async () => {
     await setup();
+    const [capRow] = await db.query<{ capital_region_id: string }>(
+      'select capital_region_id from kingdoms where id = $1',
+      [kA],
+    );
+    const capitalId = (capRow as { capital_region_id: string }).capital_region_id;
     const ownRegions = await db.query<{ id: string }>('select id from regions where owner_kingdom_id = $1', [
       kA,
     ]);
-    // Find two adjacent own regions
+    // Find two adjacent own regions where destination `b` is not the capital
     const [adj] = await db.query<{ a: string; b: string }>(
       `select r1.id as a, r2.id as b from regions r1
        join region_adjacency e on r1.id in (e.region_a, e.region_b)
        join regions r2 on r2.id = case when e.region_a = r1.id then e.region_b else e.region_a end
-       where r1.owner_kingdom_id = $1 and r2.owner_kingdom_id = $1 limit 1`,
-      [kA],
+       where r1.owner_kingdom_id = $1 and r2.owner_kingdom_id = $1 and r2.id <> $2 limit 1`,
+      [kA, capitalId],
     );
     expect(adj).toBeDefined();
     await setGarrison((adj as { a: string; b: string }).a, { swordsman: 100 });
@@ -243,19 +260,15 @@ describe('TLA+ game-logic invariants', () => {
     clock = arrivesAt + 1000;
     await run();
 
-    // Fallback to adj.a must NOT push garrisons above 150; overflow must stay standing!
-    expect(await garrisonOnlyTotal((adj as { a: string; b: string }).a)).toBeLessThanOrEqual(150);
-    expect(total(await armyUnits(db, armyId))).toBe(40);
-
-    // And trying to move that standing army into another full own region must be refused with garrison_full!
-    const otherOwn = ownRegions.find(
-      (r) => r.id !== (adj as { a: string; b: string }).b && r.id !== (adj as { a: string; b: string }).a,
-    );
-    if (otherOwn) {
-      const badMove = await post(`armies/${armyId}/move`, { targetRegionId: otherOwn.id });
-      expect(badMove.statusCode).toBe(409);
-      expect(badMove.json().error).toBe('garrison_full');
+    // Every non-capital region stays <= 150; overflow 40 troops are conserved in capital!
+    for (const r of ownRegions) {
+      if (r.id !== (adj as { a: string; b: string }).b && r.id !== capitalId) {
+        expect(await garrisonOnlyTotal(r.id)).toBeLessThanOrEqual(150);
+        expect(total(await regionTroops(db, r.id))).toBeLessThanOrEqual(150);
+      }
     }
+    expect(await garrisonOnlyTotal(capitalId)).toBe(190);
+    expect(total(await armyUnits(db, armyId))).toBe(0);
   });
 
   it('4. InvTroopConservation: enemy moving troops do not inflate regionLoadV6 or drop occupying attackers', async () => {
