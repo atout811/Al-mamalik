@@ -30,7 +30,7 @@ export function setAudioPreference(key: AudioSettingKey, value: boolean): void {
 let tapped = false;
 let context: AudioContext | undefined;
 let gain: GainNode | undefined;
-type SoundName = SfxName | 'waterStep';
+type SoundName = SfxName | 'waterStep' | 'beastRoar' | 'beastHurt' | 'beastDie';
 const samples = new Map<SoundName, Promise<AudioBuffer | undefined>>();
 const VOLUME: Partial<Record<SoundName, number>> = {
   tap: 0.22,
@@ -59,6 +59,9 @@ const VOLUME: Partial<Record<SoundName, number>> = {
   stakes: 0.174,
   fireTrap: 0.155,
   burst: 0.18,
+  beastRoar: 0.32,
+  beastHurt: 0.22,
+  beastDie: 0.34,
 };
 
 /** A short splash with a second, quieter spray. Generated once for this audio context. */
@@ -136,14 +139,21 @@ const TRACKS = {
 let track: keyof typeof TRACKS = 'ambient';
 let loadedTrack: keyof typeof TRACKS | undefined;
 let music: HTMLAudioElement | undefined;
+let pace = 1;
 
 export function setBattleMusic(active: boolean): void {
   track = active ? 'battle' : 'ambient';
   updateMusic();
 }
 
+/** How fast the music runs: a little over 1 presses on, 0 is silence until it is set again. */
+export function setMusicPace(rate: number): void {
+  pace = rate;
+  updateMusic();
+}
+
 function updateMusic(): void {
-  if (!tapped || !preferences.music || document.hidden) {
+  if (!pace || !tapped || !preferences.music || document.hidden) {
     music?.pause();
     return;
   }
@@ -156,6 +166,8 @@ function updateMusic(): void {
     loadedTrack = track;
     music.src = `/assets/music/${TRACKS[track]}`;
   }
+  // A new file starts at the default rate.
+  music.defaultPlaybackRate = music.playbackRate = pace;
   if (music.paused) void music.play().catch(() => undefined);
 }
 
