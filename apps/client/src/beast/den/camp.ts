@@ -235,12 +235,14 @@ export class Camp {
     if (i < on && !broken) return { x: v.x + (i - (Math.min(on, n) - 1) / 2) * 20, y: v.y - 2, z: up };
     const k = broken ? i : i - on;
     const left = broken ? n : Math.max(0, n - on);
-    const cols = left > 8 ? 5 : 4;
+    const cols = left > 18 ? 7 : left > 8 ? 5 : 4;
+    // However many there are, they do not reach the player's own men.
+    const deep = Math.min(12, 66 / Math.ceil(left / cols));
     const row = Math.floor(k / cols);
     const inRow = Math.min(cols, left - row * cols);
     return {
-      x: v.x + ((k % cols) - (inRow - 1) / 2) * (cols > 4 ? 22 : 25) + (row % 2) * 6,
-      y: v.y + 7 + row * 12,
+      x: v.x + ((k % cols) - (inRow - 1) / 2) * (cols > 5 ? 17 : cols > 4 ? 22 : 25) + (row % 2) * 6,
+      y: v.y + 7 + row * deep,
       z: 0,
     };
   }

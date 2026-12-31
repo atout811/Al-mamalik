@@ -197,7 +197,8 @@ export abstract class Theatre extends Phaser.Scene {
         color: COLORS.ink,
         align: 'center',
         width: w - (typeof l === 'string' ? 64 : 140),
-      }),
+        // Room for the dots under the last letters.
+      }).setPadding(0, 0, 0, 5),
     );
     const tall = (i: number) =>
       Math.max((texts[i] as { height: number }).height, typeof lines[i] === 'string' ? 0 : 58);
