@@ -62,6 +62,7 @@ describe('schema v2', () => {
       'allied_aid',
       'armies',
       'army_units',
+      'assaults',
       'battle_shares',
       'battles',
       'beast_fights',

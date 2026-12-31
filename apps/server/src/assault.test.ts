@@ -334,13 +334,22 @@ it('another army waits for that battle, then for the protected hour after it', a
   ]);
   const first = await atBorder();
   await db.query("update armies set warned_kingdom_id = $1 where status = 'marching'", [kB]);
-  const second = await attack({ swordsman: 20 }, spare, undefined, C);
-  await run(Math.max(second.arrivesAt, first.at));
+  await attack({ swordsman: 20 }, spare, undefined, C);
+  // It is there five minutes after the first.
+  await db.query(
+    "update scheduled_events set fires_at = $1 where type = 'army_arrives' and status = 'pending'",
+    [new Date(first.at + 5 * MIN).toISOString()],
+  );
+  await run(first.at + 6 * MIN);
+  expect(await waiting(A)).toHaveLength(1);
   expect(await waiting(C)).toEqual([]);
   await run(first.at + HOUR);
   expect(await battles()).toHaveLength(1);
-  await run(first.at + HOUR + 2 * MIN);
+  // Its turn comes with the end of the protected hour, not before.
+  await run(first.at + 2 * HOUR - MIN);
   expect(await waiting(C)).toEqual([]);
+  await run(first.at + 2 * HOUR);
+  expect(await waiting(C)).toMatchObject([{ role: 'attacker', dueAt: first.at + 3 * HOUR }]);
 });
 
 it('at night the army waits for the morning, and nobody opens the battle', async () => {
