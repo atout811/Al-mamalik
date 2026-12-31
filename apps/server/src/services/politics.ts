@@ -29,6 +29,7 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { denAt } from './den.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 import { aidInBattle, endAidAgainst, endTreatyAid } from './aid.ts';
 import { recallPactArmies } from './march.ts';
@@ -158,6 +159,9 @@ export async function sendScout(
   return db.transaction(async (tx) => {
     const seasonId = await lockCommandSeason(tx, kingdomId, now);
     const region = await targetRegion(tx, seasonId, regionId);
+    // What a den holds is written on the land itself: nobody pays to be told.
+    if (!region.owner_kingdom_id && (await denAt(tx, kingdomId, regionId, now)))
+      throw new ApiError(409, 'bad_request');
     const [border] = await tx.query(
       `select 1 from region_adjacency e join regions r on r.id = case when e.region_a = $2 then e.region_b else e.region_a end
        where e.season_id = $3 and (e.region_a = $2 or e.region_b = $2) and r.owner_kingdom_id = $1 limit 1`,

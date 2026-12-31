@@ -347,6 +347,7 @@ export async function startSeason(
   battlePlan = false,
   warRules = false,
   assault = false,
+  dens = false,
   ruins = true,
 ): Promise<RoomLobbyView> {
   await db.transaction(async (tx) => {
@@ -442,6 +443,7 @@ export async function startSeason(
           ...(battleKit && battlePlan ? { battlePlan: true } : {}),
           ...(warRules ? { warRules: true } : {}),
           ...(assault ? { assault: true } : {}),
+          ...(assault && dens ? { den: true } : {}),
           ...(ruins ? {} : { ruins: false }),
         }),
       ],

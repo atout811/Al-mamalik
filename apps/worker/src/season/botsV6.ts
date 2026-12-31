@@ -7,6 +7,7 @@ import {
   ATTACK_BUFF_IDS,
   ATTACK_PREP_IDS,
   assault,
+  den,
   ambushClosedOn,
   ambushFits,
   lineWithout,
@@ -25,6 +26,7 @@ import {
   v6BattleTerrain,
   type AssaultOpening,
   type BattlePlanId,
+  type DenOpening,
   type MapViewRegion,
   type SeasonMapView,
   type V6Unit,
@@ -115,12 +117,22 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
       power: CASTLE_POWERS[Math.floor(bot.rng() * CASTLE_POWERS.length)],
     });
 
+  const anyOf = <T>(list: readonly T[]): T => list[Math.floor(bot.rng() * list.length)] as T;
   // --- armies at a border (assault seasons): the bot leads them by a habit of its own ----------------------
   for (const a of map.assaults ?? []) {
     if (a.role !== 'attacker' || !a.armyId) continue;
     const opened = await call('POST', 'assaults/start', { assaultId: a.id });
     if (!opened.ok) continue;
-    const { setup, seed } = opened.body as unknown as AssaultOpening;
+    const it = opened.body as unknown as AssaultOpening | DenOpening;
+    if ('den' in it) {
+      // Most hands are neither good nor bad; some players look where the men went, others only hit.
+      const { good, average, weak } = den.HANDS;
+      const hand = anyOf([good, average, average, weak]);
+      const { orders } = den.lead(it.setup, it.seed, hand, anyOf([den.reads, den.reads, den.greedy]));
+      await call('POST', 'assaults/finish', { assaultId: a.id, orders });
+      continue;
+    }
+    const { setup, seed } = it;
     const habits = Object.values(assault.HABITS);
     const habit = habits[Math.floor(bot.rng() * habits.length)];
     if (!habit) continue;
@@ -199,7 +211,6 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
 
   // --- battle kit: a paid trap on the border land with most soldiers, when gold is not tight -----------
   const kit = map.season.battleKit === true && !map.season.assault;
-  const anyOf = <T>(list: readonly T[]): T => list[Math.floor(bot.rng() * list.length)] as T;
   const spare = p === 'turtle' ? 1.5 : 2.5;
   if (kit && cur('gold') > BATTLE_KIT.traps.fire_trench.gold * spare) {
     const border = mine

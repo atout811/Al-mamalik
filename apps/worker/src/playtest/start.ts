@@ -51,6 +51,8 @@ const { values } = parseArgs({
     war: { type: 'boolean' },
     /** Battles over land led by hand: an army waits an hour at the border. */
     assault: { type: 'boolean' },
+    /** With --assault: free land is held by dens stormed in turns. */
+    den: { type: 'boolean' },
     /** Scorpion event, with --landmarks: the storm rises this many minutes after the season starts. */
     beast: { type: 'string' },
     'starts-at': { type: 'string' },
@@ -168,6 +170,7 @@ try {
       values.plan ?? false,
       values.war ?? false,
       values.assault ?? false,
+      values.den ?? false,
     );
     seasonId = started.season?.id;
     if (!seasonId) throw new Error('season did not start');

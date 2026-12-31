@@ -1,30 +1,40 @@
 /**
- * The assault through the server: opening the battle, keeping what the player did, fighting it again from his orders
- * alone, and the attack an army makes by itself. The client never says who won.
+ * The battles that wait for a hand, through the server: opening one, keeping what the player did, fighting it again from
+ * his orders alone, and what an army does by itself. The client never says who won. An assault is on land a kingdom
+ * prepared (or a landmark's guards), a den is bandits on free land; they differ only in `rulesOf`.
  */
 import {
   ASSAULT_SEASON,
   ASSAULT_VERSION,
+  DEN_SEASON,
   DefencePlanSchema,
   assault,
+  den,
   isNightTruce,
   type AssaultEnd,
   type AssaultOpening,
-  type AssaultOrdersCommand,
   type AssaultView,
   type DefencePlanCommand,
   type DefencePlansView,
+  type DenOpening,
+  type DenView,
   type UtcMillis,
+  type WaitingOrdersCommand,
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
-import { FIRST_PLAN, assaultSeed, kingdomHasAssault, readSetup } from './assaultHold.ts';
+import { FIRST_PLAN, assaultSeed, kingdomHasAssault, readSetup, type Fought } from './assaultHold.ts';
 import { newSeed } from './battles.ts';
 import { seasonClock } from './clock.ts';
+import { foughtDen, readDenSetup } from './den.ts';
 import { completeArrival } from './march.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
+
+/** Of an assault or of a den: only `rulesOf` its row looks inside. */
+type Setup = assault.Setup | den.Setup;
+type Orders = readonly assault.Order[] | readonly den.Order[];
 
 interface AssaultRow {
   id: string;
@@ -33,13 +43,14 @@ interface AssaultRow {
   army_id: string;
   attacker_kingdom_id: string;
   defender_kingdom_id: string | null;
-  arrival: Record<string, unknown>;
+  /** With `den` when bandits hold the land from one. */
+  arrival: Record<string, unknown> & { den?: DenView };
   status: 'waiting' | 'open' | 'done';
   due_at: Date;
   opened_at: Date | null;
   seed: string | null;
-  setup: assault.Setup | null;
-  orders: assault.Order[];
+  setup: Setup | null;
+  orders: Orders;
   battle_id: string | null;
 }
 
@@ -52,21 +63,42 @@ async function mine(tx: Queryable, kingdomId: string, id: string): Promise<Assau
   return row;
 }
 
-/** What the battle came to, given to the arrival that was waiting for it. */
-async function settle(
-  tx: Queryable,
-  row: AssaultRow,
-  seed: string,
-  setup: assault.Setup,
-  b: assault.Battle,
-  orders: readonly assault.Order[],
-  at: UtcMillis,
-): Promise<string | null> {
+/** How one kind of battle is set up, played by its orders and played by the army alone. */
+interface Rules {
+  readonly openMs: number;
+  setup(tx: Queryable, at: UtcMillis): Promise<Setup>;
+  /** What a phone sent, or a bad request. */
+  read(orders: readonly unknown[]): Orders;
+  goesOn(before: Orders, now: Orders): boolean;
+  fight(setup: Setup, seed: string, orders: Orders): Fought;
+  alone(setup: Setup, seed: string): Orders;
+}
+function rulesOf(row: AssaultRow): Rules {
+  const view = row.arrival.den;
+  if (view)
+    return {
+      openMs: DEN_SEASON.openMs,
+      setup: (tx, at) => readDenSetup(tx, row.army_id, view, at),
+      read: (orders) => den.OrdersSchema.parse(orders),
+      goesOn: (before, now) => den.goesOn(before as den.Order[], now as den.Order[]),
+      fight: (setup, seed, orders) =>
+        foughtDen(setup as den.Setup, seed, assaultSeed(seed), orders as den.Order[]),
+      alone: (setup, seed) => den.alone(setup as den.Setup, assaultSeed(seed)).orders,
+    };
+  return {
+    openMs: ASSAULT_SEASON.openMs,
+    setup: (tx, at) => readSetup(tx, row.army_id, row.region_id, at),
+    read: (orders) => assault.OrdersSchema.parse(orders),
+    goesOn: (before, now) => assault.goesOn(before as assault.Order[], now as assault.Order[]),
+    fight: (setup, seed, orders) =>
+      foughtAssault(setup as assault.Setup, seed, orders as readonly assault.Order[]),
+    alone: (setup, seed) => assault.lead(setup as assault.Setup, assaultSeed(seed), assault.ALONE).orders,
+  };
+}
+
+function foughtAssault(setup: assault.Setup, seed: string, orders: readonly assault.Order[]): Fought {
+  const b = assault.replay(setup, assaultSeed(seed), orders);
   const outcome = assault.outcome(b);
-  await tx.query(
-    "update assaults set status = 'done', finished_at = $2, orders = $3::jsonb, seed = $4, setup = $5::jsonb where id = $1",
-    [row.id, iso(at), JSON.stringify(orders), seed, JSON.stringify(setup)],
-  );
   const log: assault.AssaultLog = {
     sim_version: ASSAULT_VERSION,
     assault: true,
@@ -80,7 +112,24 @@ async function settle(
       ms: b.t,
     },
   };
-  const battleId = await completeArrival(tx, row.arrival, at, undefined, { seed, setup, outcome, log });
+  return { seed, setup, outcome, log };
+}
+
+/** What the battle came to, given to the arrival that was waiting for it. */
+async function settle(
+  tx: Queryable,
+  row: AssaultRow,
+  setup: Setup,
+  seed: string,
+  orders: Orders,
+  at: UtcMillis,
+): Promise<AssaultEnd> {
+  const fought = rulesOf(row).fight(setup, seed, orders);
+  await tx.query(
+    "update assaults set status = 'done', finished_at = $2, orders = $3::jsonb, seed = $4, setup = $5::jsonb where id = $1",
+    [row.id, iso(at), JSON.stringify(orders), seed, JSON.stringify(setup)],
+  );
+  const battleId = await completeArrival(tx, row.arrival, at, undefined, fought);
   await tx.query('update assaults set battle_id = $2 where id = $1', [row.id, battleId]);
   // Not when its own event is what runs now: that one is marked done by the worker.
   await tx.query(
@@ -88,7 +137,7 @@ async function settle(
      where status = 'pending' and type = 'assault_due' and payload->>'assaultId' = $1 and fires_at > $2`,
     [row.id, iso(at)],
   );
-  return battleId;
+  return { battleId, won: fought.outcome.won };
 }
 
 /** Worker handler: the wait is over, or the player left his battle. Safe to run twice. */
@@ -103,15 +152,14 @@ export async function completeAssault(
   if (!row || row.status === 'done' || row.due_at.getTime() > firesAt) return;
   if (row.status === 'open' && row.setup && row.seed) {
     // What he did before he left counts, and nobody goes on for him.
-    const b = assault.replay(row.setup, assaultSeed(row.seed), row.orders);
-    await settle(tx, row, row.seed, row.setup, b, row.orders, firesAt);
+    await settle(tx, row, row.setup, row.seed, row.orders, firesAt);
     return;
   }
+  const rules = rulesOf(row);
   const seed = newSeed();
-  const setup = await readSetup(tx, row.army_id, row.region_id, firesAt);
-  // Written down as if its owner had led it, so it is watched like any other battle.
-  const { b, orders } = assault.lead(setup, assaultSeed(seed), assault.ALONE);
-  await settle(tx, row, seed, setup, b, orders, firesAt);
+  const setup = await rules.setup(tx, firesAt);
+  // Written down as if its owner had led it, so it is told like any other battle.
+  await settle(tx, row, setup, seed, rules.alone(setup, seed), firesAt);
 }
 
 /** Opens the battle, once. Asked again, it gives the same battle and what was already done in it. */
@@ -120,7 +168,7 @@ export async function startAssault(
   kingdomId: string,
   assaultId: string,
   at: UtcMillis,
-): Promise<AssaultOpening> {
+): Promise<AssaultOpening | DenOpening> {
   return db.transaction(async (tx) => {
     const seasonId = await lockCommandSeason(tx, kingdomId, at);
     const row = await mine(tx, kingdomId, assaultId);
@@ -136,8 +184,9 @@ export async function startAssault(
       if (clock.truce && row.defender_kingdom_id && isNightTruce(at))
         throw new ApiError(409, 'assault_truce');
       row.seed = newSeed();
-      row.setup = await readSetup(tx, row.army_id, row.region_id, at);
-      const due = (closesAt = at + ASSAULT_SEASON.openMs);
+      const rules = rulesOf(row);
+      row.setup = await rules.setup(tx, at);
+      const due = (closesAt = at + rules.openMs);
       await tx.query(
         `update assaults set status = 'open', opened_at = $2, due_at = $3, seed = $4, setup = $5::jsonb where id = $1`,
         [row.id, iso(at), iso(due), row.seed, JSON.stringify(row.setup)],
@@ -158,33 +207,33 @@ export async function startAssault(
       seed: assaultSeed(row.seed),
       closesAt,
       orders: row.orders,
-    };
+      ...(row.arrival.den ? { den: true } : {}),
+    } as AssaultOpening | DenOpening;
   });
 }
 
-function assertGoesOn(row: AssaultRow, orders: readonly assault.Order[]): void {
-  if (!assault.goesOn(row.orders, orders)) throw new ApiError(409, 'assault_changed');
+function assertGoesOn(row: AssaultRow, orders: Orders): void {
+  if (!rulesOf(row).goesOn(row.orders, orders)) throw new ApiError(409, 'assault_changed');
 }
 
 /** Keeps what the player did so far, so a closed game or a dead phone does not give him the battle back. */
 export async function saveAssault(
   db: Db,
   kingdomId: string,
-  cmd: AssaultOrdersCommand,
+  cmd: WaitingOrdersCommand,
   at: UtcMillis,
 ): Promise<{ saved: number }> {
   return db.transaction(async (tx) => {
     await lockCommandSeason(tx, kingdomId, at);
     const row = await mine(tx, kingdomId, cmd.assaultId);
     if (row.status !== 'open' || row.due_at.getTime() <= at) throw new ApiError(409, 'assault_over');
+    const rules = rulesOf(row);
+    const orders = rules.read(cmd.orders);
     // An older message that came late: what is kept already goes further.
-    if (assault.goesOn(cmd.orders, row.orders)) return { saved: row.orders.length };
-    assertGoesOn(row, cmd.orders);
-    await tx.query('update assaults set orders = $2::jsonb where id = $1', [
-      row.id,
-      JSON.stringify(cmd.orders),
-    ]);
-    return { saved: cmd.orders.length };
+    if (rules.goesOn(orders, row.orders)) return { saved: row.orders.length };
+    assertGoesOn(row, orders);
+    await tx.query('update assaults set orders = $2::jsonb where id = $1', [row.id, JSON.stringify(orders)]);
+    return { saved: orders.length };
   });
 }
 
@@ -192,7 +241,7 @@ export async function saveAssault(
 export async function finishAssault(
   db: Db,
   kingdomId: string,
-  cmd: AssaultOrdersCommand,
+  cmd: WaitingOrdersCommand,
   at: UtcMillis,
 ): Promise<AssaultEnd> {
   return db.transaction(async (tx) => {
@@ -201,10 +250,9 @@ export async function finishAssault(
     // Sent twice (a weak connection), or the time ran out first: the answer that counted.
     if (row.status === 'done') return endOf(tx, row.battle_id);
     if (row.status !== 'open' || !row.setup || !row.seed) throw new ApiError(409, 'assault_over');
-    assertGoesOn(row, cmd.orders);
-    const b = assault.replay(row.setup, assaultSeed(row.seed), cmd.orders);
-    const battleId = await settle(tx, row, row.seed, row.setup, b, cmd.orders, at);
-    return { battleId, won: b.won === true };
+    const orders = rulesOf(row).read(cmd.orders);
+    assertGoesOn(row, orders);
+    return settle(tx, row, row.setup, row.seed, orders, at);
   });
 }
 
@@ -229,6 +277,7 @@ export async function readAssaults(q: Queryable, kingdomId: string): Promise<Ass
       otherKingdomId: attacker ? r.defender_kingdom_id : r.attacker_kingdom_id,
       dueAt: r.due_at.getTime(),
       ...(attacker && r.status === 'open' ? { open: true as const } : {}),
+      ...(r.arrival.den ? { den: r.arrival.den } : {}),
     };
   });
 }
