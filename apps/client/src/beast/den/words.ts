@@ -1,6 +1,6 @@
 /** What is said in the den. No drawing here. */
 import type { Squad } from '../turns/duel.ts';
-import type { End, Kind, Onset, Place, Shape } from './den.ts';
+import { DEN, type End, type Kind, type Onset, type Place, type Riches, type Shape } from './den.ts';
 
 export const PLACE_NAMES: Record<Place, string> = { road: 'الطريق', entry: 'الدخول', yard: 'الساحة' };
 /** The den before the choice: one picture for each place. */
@@ -9,6 +9,12 @@ export const AHEAD: { readonly [P in Place]: Record<Shape[P], { art: Kind; note:
   entry: { gate: { art: 'gate', note: 'باب وزيت' }, fence: { art: 'fence', note: 'خشب' } },
   yard: { ring: { art: 'tent', note: 'خيم' }, horses: { art: 'pen', note: 'خيل' } },
 };
+export const lookOf = (shape: Shape, place: Place): { art: Kind; note: string } =>
+  place === 'road'
+    ? AHEAD.road[shape.road]
+    : place === 'entry'
+      ? AHEAD.entry[shape.entry]
+      : AHEAD.yard[shape.yard];
 /** Shouted by the bandits as they run to a post. */
 export const HELP: Record<Kind, string> = {
   tower: 'الحقوا البرج!',
@@ -59,3 +65,13 @@ export const ENDS: Record<End, string> = {
   night: 'الشمس غابت',
   lost: 'الجيش اتكسر',
 };
+export const LANDS: Record<Riches, string> = { poor: 'إقليم فقير', normal: 'إقليم عادي', rich: 'إقليم غني' };
+/** What a den of one, two and three places looks like from outside. */
+export const HOLDS: readonly string[] = ['ساحة بس', 'مدخل وساحة', 'طريق ومدخل وساحة'];
+/** Why there are so many of them, on the land before the army marches. */
+export const reasonFor = (lands: number): string =>
+  lands < DEN.held.free
+    ? 'مملكتك لسه صغيرة، فأوكارهم صغيرة.'
+    : lands < DEN.held.whole
+      ? 'مملكتك كبرت، فقطاع الطرق اتجمعوا أكتر.'
+      : 'مملكتك بقت كبيرة، فاتجمعوا عليك كلهم.';

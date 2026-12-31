@@ -5,7 +5,7 @@
 import Phaser from 'phaser';
 import { arDigits } from '../../digits.ts';
 import { loadGameArt } from '../../ui/gameArt.ts';
-import { COLORS, kitText, prepareKit } from '../../ui/kit/index.ts';
+import { COLORS, kitText, prepareKit, setKitText } from '../../ui/kit/index.ts';
 import { play, prepare, setBattleMusic, setMusicPace } from '../../ui/sound.ts';
 import { beastArt } from '../beastLayer.ts';
 import { inCubic, linear } from '../turns/clock.ts';
@@ -26,6 +26,7 @@ import {
   burnTick,
   calls,
   canAct,
+  banditsFor,
   DEN,
   denOf,
   endAttack,
@@ -38,8 +39,8 @@ import {
   outcome,
   pelt,
   placeOf,
-  PLACES,
   post,
+  redraw,
   share,
   standing,
   stands,
@@ -60,8 +61,9 @@ import {
   type Spot,
   type Struck,
 } from './den.ts';
+import { chooseLand, type March } from './lands.ts';
 import { chooseArmy } from './muster.ts';
-import { AHEAD, DOES, ENDS, FALLS, HANDS, HELP, PLACE_NAMES, SIGNS, SPENT } from './words.ts';
+import { DOES, ENDS, FALLS, HANDS, HELP, lookOf, PLACE_NAMES, SIGNS, SPENT } from './words.ts';
 
 /** The painted picture of what a squad does. */
 const ICONS: Record<Squad, string> = {
@@ -135,7 +137,8 @@ export class DenScene extends Theatre implements Field {
   aim: Aim | null = null;
   private stepped: Squad | null = null;
   private slipped = false;
-  private army: Muster = share(['sanad', 'haddam', 'watar']);
+  private going: March = { lands: 0, riches: 'normal' };
+  private army: Muster = share(['sanad', 'haddam', 'watar'], banditsFor(0));
   /** Life of each post as its bar shows it. */
   private shown: [number, number, number] = [1, 1, 1];
   private evening = 0;
@@ -197,9 +200,17 @@ export class DenScene extends Theatre implements Field {
     this.curtain = this.add.rectangle(0, 0, WIDTH, this.h, 0x140a06).setOrigin(0).setAlpha(0);
     this.cam.y = this.h / 2;
     this.listen(zoom);
-    this.raid = newRaid(this.army, this.shape(), this.rng);
+    this.raid = this.meet();
     this.place();
     this.title();
+  }
+
+  /** Bandits on the land the army marches to. */
+  private get size(): number {
+    return banditsFor(this.going.lands, this.going.riches);
+  }
+  private meet(): Raid {
+    return newRaid(this.army, this.shape(), this.rng, this.size);
   }
 
   private shape(): Shape {
@@ -223,6 +234,11 @@ export class DenScene extends Theatre implements Field {
     const where = placeOf(raid);
     const key = where === 'road' ? ROAD[raid.shape.road] : where;
     for (const im of this.backdrop) im.setTexture(`den-${key}`).setDisplaySize(PAINT.w, PAINT.h);
+    this.names.forEach((name, i) => {
+      const p = raid.places[i];
+      name.setVisible(!!p).setX(this.tabAt(i));
+      if (p) setKitText(name, PLACE_NAMES[p]);
+    });
     this.camp.build(raid);
     this.shown = [1, 1, 1];
   }
@@ -231,8 +247,8 @@ export class DenScene extends Theatre implements Field {
     this.hud = this.add.container(0, 0);
     this.bar = this.add.graphics();
     this.marks = this.add.graphics();
-    this.names = PLACES.map((p, i) =>
-      kitText(this, WIDTH / 2 + (1 - i) * 112, 24, PLACE_NAMES[p], {
+    this.names = [0, 1, 2].map(() =>
+      kitText(this, 0, 24, ' ', {
         size: 17,
         font: 'display',
         color: COLORS.cream,
@@ -261,7 +277,7 @@ export class DenScene extends Theatre implements Field {
     return this.raid.open !== null;
   }
   get calls(): number {
-    return calls(troop(this.raid, this.acting).men);
+    return calls(this.raid, troop(this.raid, this.acting).men);
   }
   get wounded(): number {
     return this.raid.wounded;
@@ -422,7 +438,7 @@ export class DenScene extends Theatre implements Field {
     const dt = this.clock.step(delta);
     const { raid, camp } = this;
     this.men.step(dt);
-    const late = this.over_ ? 1 : (0.75 * raid.turn) / DEN.sunset;
+    const late = this.over_ ? 1 : (0.75 * raid.turn) / raid.sunset;
     this.evening += (late ** 1.6 - this.evening) * Math.min(1, dt / 900);
     const part = (to: number) => Math.round(255 + (to - 255) * this.evening);
     const tint = Phaser.Display.Color.GetColor(part(0x72), part(0x68), part(0xa8));
@@ -445,12 +461,16 @@ export class DenScene extends Theatre implements Field {
   /** The sun is down. */
   private over_ = false;
 
-  /** The three places, and the day under them. */
+  private tabAt(i: number): number {
+    return WIDTH / 2 + ((this.raid.places.length - 1) / 2 - i) * 112;
+  }
+
+  /** The places of this den, and the day under them. */
   private drawBar(delta: number): void {
     const { raid } = this;
     const g = this.bar.clear();
-    PLACES.forEach((_, i) => {
-      const x = WIDTH / 2 + (1 - i) * 112;
+    raid.places.forEach((_, i) => {
+      const x = this.tabAt(i);
       const now = i === raid.stage;
       const done = i < raid.stage;
       g.fillStyle(0x1b0f08, 0.85).fillRoundedRect(x - 50, 8, 100, 32, 10);
@@ -461,14 +481,14 @@ export class DenScene extends Theatre implements Field {
     // One mark for each turn left, and the sun on its way down.
     const { turn } = raid;
     const from = WIDTH - 46;
-    const step = (from - 46) / DEN.sunset;
+    const step = (from - 46) / raid.sunset;
     const y = 58;
-    const last = DEN.sunset - turn <= 3;
+    const last = raid.sunset - turn <= 3;
     for (const [r, color, a] of [
       [3.6, 0x2a1206, 0.75],
       [2.2, last ? 0xff8a5a : 0xffe9c0, 1],
     ] as const)
-      for (let i = turn + 1; i <= DEN.sunset; i++) g.fillStyle(color, a).fillCircle(from - i * step, y, r);
+      for (let i = turn + 1; i <= raid.sunset; i++) g.fillStyle(color, a).fillCircle(from - i * step, y, r);
     const glow = last ? 1.5 * Math.sin(performance.now() / 160) : 0;
     g.fillStyle(0x2a1206, 0.8).fillCircle(from - turn * step, y, 10 + glow);
     g.fillStyle(last ? 0xff7a3a : 0xffc93a, 1).fillCircle(from - turn * step, y, 8 + glow);
@@ -556,22 +576,24 @@ export class DenScene extends Theatre implements Field {
   }
 
   protected async prepare(): Promise<void> {
-    const shape = this.shape();
-    this.raid = newRaid(this.army, shape, this.rng);
     this.over_ = false;
+    this.going = await chooseLand(this, this.h, this.going);
+    const shape = this.shape();
+    this.army = redraw(this.army, banditsFor(this.going.lands));
+    this.raid = this.meet();
     this.place();
     this.men.enlist(this.army);
     this.men.form(520);
-    const ahead = [AHEAD.road[shape.road], AHEAD.entry[shape.entry], AHEAD.yard[shape.yard]].map((a, i) => ({
-      art: kindArt(a.art),
-      name: PLACE_NAMES[PLACES[i] ?? 'road'],
-      note: a.note,
-    }));
+    const ahead = this.raid.places.map((p) => {
+      const { art, note } = lookOf(shape, p);
+      return { art: kindArt(art), name: PLACE_NAMES[p], note };
+    });
     this.army = await chooseArmy(
       this,
       this.h,
       ahead,
       this.army,
+      this.raid.size,
       (chosen) => {
         this.men.enlist(chosen);
         this.men.form(520);
@@ -587,7 +609,7 @@ export class DenScene extends Theatre implements Field {
   private async fight(): Promise<void> {
     this.tries += 1;
     this.rng = seeded(Date.now() + this.tries);
-    this.raid = newRaid(this.army, this.shape(), this.rng);
+    this.raid = this.meet();
     this.target = this.landed = this.stepped = this.ring = null;
     this.slipped = false;
     this.stats = { blows: 0, caught: 0, early: 0, late: 0, turns: 0 };
@@ -604,7 +626,7 @@ export class DenScene extends Theatre implements Field {
     ]);
     play('horn');
     this.tweens.add({ targets: this.hud, alpha: 1, duration: 300 });
-    this.fx.word(WIDTH / 2, this.front - 70, PLACE_NAMES.road, GOOD, 44, 1100);
+    this.fx.word(WIDTH / 2, this.front - 70, PLACE_NAMES[placeOf(this.raid)], GOOD, 44, 1100);
     await this.clock.wait(900);
     while (!outcome(this.raid)) {
       await this.myTurn();
@@ -749,7 +771,7 @@ export class DenScene extends Theatre implements Field {
 
   /** The last turns before dark are called out, in place of whose turn it is. */
   private sunNear(): boolean {
-    const left = DEN.sunset - this.raid.turn;
+    const left = this.raid.sunset - this.raid.turn;
     if (left > 3) return false;
     const words = ['آخر دور قبل الغروب!', 'فاضل دورين على الغروب', `فاضل ${arDigits(3)} أدوار على الغروب`];
     this.fx.word(WIDTH / 2, this.front - 40, words[left - 1] ?? '', '#ffb04a', 30, 1500);
@@ -1203,10 +1225,11 @@ export class DenScene extends Theatre implements Field {
     this.hud.setAlpha(0);
     const { caught, blows, early, late, turns } = this.stats;
     const reached = `وصلت لحد ${PLACE_NAMES[placeOf(raid)]}`;
-    const home = `رجع معاك ${arDigits(total(raid))} جندي من ${arDigits(DEN.army)}`;
+    const home = `رجع معاك ${arDigits(total(raid))} جندي من ${arDigits(raid.army)}`;
     const line = end === 'won' || end === 'fled' ? home : reached;
-    const next = this.shape();
-    const more = AHEAD.road[next.road].note;
+    const { lands } = this.going;
+    if (end === 'won' || end === 'fled')
+      this.going = { ...this.going, lands: Math.min(DEN.held.whole, lands + 1) };
     const opinion = async () => {
       await askOpinion(this, this.h, {
         trial: 'تجربة الوكر',
@@ -1214,7 +1237,7 @@ export class DenScene extends Theatre implements Field {
         picked: SQUADS.filter((s) => raid.troops.some((t) => t.squad === s)),
         won: end === 'won',
         night: end === 'night',
-        end: `الجيش: ${raid.troops.map((t) => `${NAMES[t.squad]} ${arDigits(t.full)}`).join('، ')}\n${line.replace('معاك', 'معايا')}. الوكر: ${AHEAD.road[shape.road].note}، ${AHEAD.entry[shape.entry].note}، ${AHEAD.yard[shape.yard].note}`,
+        end: `الجيش: ${raid.troops.map((t) => `${NAMES[t.squad]} ${arDigits(t.full)}`).join('، ')}\n${line.replace('معاك', 'معايا')}. الوكر: ${arDigits(raid.size)} (${raid.places.map((p) => lookOf(shape, p).note).join('، ')})، والأقاليم: ${arDigits(lands)}`,
         caught,
         blows,
         early,
@@ -1227,7 +1250,7 @@ export class DenScene extends Theatre implements Field {
     this.card(
       ENDS[end],
       [
-        ...(end === 'won' ? [`الوكر الجاي شكله مختلف: ${more} على الطريق.`] : []),
+        ...(end === 'won' ? [`الإقليم بقى بتاعك. أقاليمك: ${arDigits(this.going.lands)}`] : []),
         ...(end === 'fled' ? ['خدت الوكر، بس الزعيم نجا على ضهر حصان.'] : []),
         `وقّعت ${arDigits(raid.felled)} من قطاع الطرق`,
         `الأدوار: ${arDigits(turns)}`,

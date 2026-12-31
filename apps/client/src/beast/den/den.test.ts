@@ -5,6 +5,7 @@ import { greedy, rate, reads, rotates, stubborn } from './bots.ts';
 import {
   advance,
   answer,
+  banditsFor,
   burnTick,
   crew,
   DEN,
@@ -20,8 +21,11 @@ import {
   planOf,
   pelt,
   post,
+  redraw,
   resize,
   share,
+  sizeOf,
+  squadsOf,
   steadied,
   strike,
   takeBlow,
@@ -289,6 +293,55 @@ describe('the bandits den', () => {
     post(d, 'mid').men = 12;
     expect(strike(d, HADDAM, 'mid', THREE).oiled).toBe(0);
     expect(strike(d, SHOELA, 'mid', PERFECT, { q: 1, part: 'load' }).spilt).toBe(false);
+  });
+
+  it('grows with the kingdom, and with the riches of the land', () => {
+    const at = (riches: 'poor' | 'normal' | 'rich') =>
+      Array.from({ length: 12 }, (_, lands) => banditsFor(lands, riches));
+    for (const row of [at('poor'), at('normal'), at('rich')])
+      row.forEach((men, i) => expect(men).toBeGreaterThanOrEqual(row[i - 1] ?? 0));
+    expect(at('normal').slice(0, 3)).toEqual([25, 25, 25]);
+    expect(at('normal')[10]).toBe(100);
+    for (const r of ['poor', 'normal', 'rich'] as const) {
+      expect(banditsFor(0, r)).toBeGreaterThanOrEqual(20);
+      expect(banditsFor(0, r)).toBeLessThanOrEqual(30);
+    }
+    at('poor').forEach((men, i) => expect(men).toBeLessThan(at('rich')[i] ?? 0));
+  });
+
+  it('is only a yard when it is small, and holds as many bandits as the land says', () => {
+    expect([25, 50, 100].map((n) => sizeOf(n).places.length)).toEqual([1, 2, 3]);
+    for (const size of [20, 25, 37, 38, 50, 67, 68, 85, 100])
+      for (let i = 0; i < 8; i++) {
+        const d = newRaid(share(['haddam'], size), denOf(i), never, size);
+        let men = bandits(d);
+        while (d.stage < d.places.length - 1) {
+          d.posts.forEach((p) => (p.men = 0));
+          advance(d, never);
+          men += bandits(d);
+        }
+        expect(Math.abs(men - size)).toBeLessThanOrEqual(3);
+      }
+  });
+
+  it('costs a small army about the same share of its men as a large one', () => {
+    const share25 = share(['sanad', 'haddam', 'watar'], 25);
+    const d = newRaid(share25, DEN0, never, 25);
+    const [a] = nextAttacks(d, never);
+    if (a) takeBlow(d, a, 'miss');
+    expect(total(d)).toBeGreaterThan(25 / 2);
+    expect(total(d)).toBeLessThan(25);
+    expect(squadsOf(25)).toBe(5);
+    expect(redraw(share(['sanad', 'haddam', 'watar', 'barq', 'sakhr', 'shoela']), 25)).toHaveLength(5);
+    expect(redraw(share25, 100).reduce((n, t) => n + t.men, 0)).toBe(100);
+  });
+
+  it('can be won by a starting army of 25, and still asks for a plan', () => {
+    const won = (army: number, head = reads) =>
+      rate(share(['sanad', 'sakhr', 'haddam', 'watar'], army), HANDS.average, head, 160, undefined, 25).won;
+    expect(won(25)).toBeGreaterThan(0.7);
+    expect(won(100)).toBeGreaterThan(0.95);
+    for (const habit of [greedy, stubborn, rotates]) expect(won(25, habit)).toBeLessThan(0.5);
   });
 
   it('is won by whoever reads them, not by habit, and not without a hand', () => {

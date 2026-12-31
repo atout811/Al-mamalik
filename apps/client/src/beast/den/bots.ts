@@ -102,23 +102,29 @@ export const reads: Head = (d, hand) =>
   best(acts(d), (act) => {
     const [id, spot, part] = act;
     const s = kind(d, act);
-    const man = 2.7;
+    const man = (2.7 * DEN.army) / d.army;
     const p = post(d, spot);
-    const missing = DEN.army - total(d);
-    const thin = Math.max(0, 50 - total(d)) / 17;
+    const missing = d.army - total(d);
+    // How dear a man is when few are left, and in a small army.
+    const thin = Math.max(0, 50 - (total(d) * DEN.army) / d.army) / 17;
     let v =
       s === 'balsam'
-        ? Math.min(calls(troop(d, id).men), d.wounded, missing) * man + thin * 40
+        ? Math.min(calls(d, troop(d, id).men), d.wounded, missing) * man + thin * 40
         : gain(d, act, hand);
     let stop = false;
     if (s !== 'balsam') {
       const w = worth(d, id, spot, hopes(s, hand), part);
       stop = part === 'load' || w.damage >= p.life || (p.kind !== 'chief' && p.men - w.kills <= p.men / 2);
-      if (!AFAR.has(s)) v -= ((p.hidden ? DEN.ambush : 0) + (oily(p) ? DEN.oil.lost : 0)) * man * 1.3;
+      if (!AFAR.has(s))
+        v -= ((p.hidden ? DEN.ambush : 0) + (oily(d, p) ? DEN.oil.lost : 0)) * d.harm * man * 1.3;
       if (s === 'shoela' && DEN.burns.includes(p.kind) && !p.burn.turns) v += 18;
       if (s === 'sakhr')
-        v -= (d.posts.reduce((n, o) => n + (stands(o) ? o.men : 0), 0) / DEN.steady.per) * 4 * man;
-      if (s === 'sanad') v += Math.min(7, d.wounded, missing) * man;
+        v -=
+          (d.posts.reduce((n, o) => n + (stands(o) ? o.men : 0), 0) / d.crew / DEN.steady.per) *
+          4 *
+          d.harm *
+          man;
+      if (s === 'sanad') v += Math.min((7 * d.army) / DEN.army, d.wounded, missing) * man;
       if (d.last === s) v *= 0.85;
     }
     const front = CLOSE.has(s) ? s : frontOf(d).squad;
@@ -131,7 +137,8 @@ export const reads: Head = (d, hand) =>
           (a.spot === d.struck ? 1 : DEN.second) *
             DEN.blow[a.onset] *
             (a.onset === 'arrows' ? 2 : 1) *
-            force(a) *
+            force(d, a) *
+            d.harm *
             weight(front, a.onset) *
             hand.take,
         0,
@@ -140,7 +147,7 @@ export const reads: Head = (d, hand) =>
   });
 const damage = (d: Raid, hand: Hand, a: Act) =>
   kind(d, a) === 'balsam'
-    ? total(d) < 50
+    ? total(d) < d.army / 2
       ? 200
       : 0
     : worth(d, a[0], a[1], hopes(kind(d, a), hand), a[2]).damage;
@@ -215,9 +222,16 @@ export interface Told {
   readonly tricked: number;
   readonly ambushes: number;
 }
-export function fight(muster: Muster, den: number, hand: Hand, head: Head, seed: number): Told {
+export function fight(
+  muster: Muster,
+  den: number,
+  hand: Hand,
+  head: Head,
+  seed: number,
+  size?: number,
+): Told {
   const rng = seeded(seed);
-  const d = newRaid(muster, denOf(den), rng);
+  const d = newRaid(muster, denOf(den), rng, size);
   let ambushes = 0;
   const told = (end: End): Told => ({
     end,
@@ -236,7 +250,7 @@ export function fight(muster: Muster, den: number, hand: Hand, head: Head, seed:
     const hit = strike(d, id, spot, aim ? [aim.part ? 'perfect' : 'miss'] : grades, aim);
     if (hit.ambushed) ambushes += 1;
     if (s === 'balsam') {
-      const reach = calls(troop(d, id).men) * { perfect: 1, ok: 0.72, miss: 0.45 }[hand.hit(rng)];
+      const reach = calls(d, troop(d, id).men) * { perfect: 1, ok: 0.72, miss: 0.45 }[hand.hit(rng)];
       for (let i = 0; i < Math.floor(reach); i++)
         tend(d, [...d.troops].sort((a, b) => b.full - b.men - (a.full - a.men))[0]?.id ?? 0);
     } else {
@@ -264,8 +278,10 @@ export const TRIOS: readonly (readonly Squad[])[] = SQUADS.flatMap((a, i) =>
   SQUADS.slice(i + 1).flatMap((b, j) => SQUADS.slice(i + j + 2).map((c) => [a, b, c] as const)),
 );
 /** Share of fights won, over all eight dens. */
-export function rate(muster: Muster, hand: Hand, head: Head, n = 160, den?: number) {
-  const all = Array.from({ length: n }, (_, i) => fight(muster, den ?? i % 8, hand, head, 1 + i * 7919));
+export function rate(muster: Muster, hand: Hand, head: Head, n = 160, den?: number, size?: number) {
+  const all = Array.from({ length: n }, (_, i) =>
+    fight(muster, den ?? i % 8, hand, head, 1 + i * 7919, size),
+  );
   const share = (f: (t: Told) => boolean) => all.filter(f).length / n;
   const mean = (f: (t: Told) => number) => all.reduce((s, t) => s + f(t), 0) / n;
   return {

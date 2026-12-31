@@ -1,4 +1,4 @@
-/** Before the den: a hundred men in one to eight squads, as before any attack. Any kind may come more than once. */
+/** Before the den: the army in one to eight squads, as before any attack. Any kind may come more than once. */
 import type Phaser from 'phaser';
 import { arDigits } from '../../digits.ts';
 import { COLORS, kitButton, kitPanel, kitText, setKitText } from '../../ui/kit/index.ts';
@@ -8,10 +8,11 @@ import { icon } from '../turns/moves.ts';
 import { Hand } from '../turns/pad.ts';
 import { ABOUT, type Ahead } from '../turns/pick.ts';
 import { NAMES } from '../turns/words.ts';
-import { DEN, dismiss, enlist, resize, type Muster } from './den.ts';
+import { dismiss, enlist, resize, squadsOf, type Muster } from './den.ts';
 
 const WIDTH = 390;
-const STEP = 5;
+/** One man at a time in a small army. */
+const stepOf = (army: number) => (army <= 60 ? 1 : 5);
 
 export function chooseArmy(
   scene: Phaser.Scene,
@@ -19,6 +20,8 @@ export function chooseArmy(
   /** What awaits them, in three pictures. */
   ahead: readonly Ahead[],
   before: Muster,
+  /** Bandits in the den. */
+  size: number,
   /** The army behind the page follows the choice. */
   onChange: (army: Muster) => void,
   does: Partial<Record<Squad, string>>,
@@ -26,6 +29,9 @@ export function chooseArmy(
 ): Promise<Muster> {
   return new Promise((done) => {
     let army = before;
+    const men = before.reduce((n, t) => n + t.men, 0);
+    const most = squadsOf(men);
+    const STEP = stepOf(men);
     let at = 0;
     let used = false;
     const box = scene.add.container(0, 0);
@@ -56,11 +62,14 @@ export function chooseArmy(
     const buttonY = Math.min(h - 44, aboutTop + aboutH + 48 + room * 14);
     box.add([
       scene.add.rectangle(0, 0, WIDTH, h, 0x1c0c04, 0.55).setOrigin(0).setInteractive(),
-      text(WIDTH / 2, top, 'رتّب جيشك', 30, COLORS.cream, { display: true, stroke: true }),
+      text(WIDTH / 2, top, `جيشك ${arDigits(men)} قدام ${arDigits(size)}`, 30, COLORS.cream, {
+        display: true,
+        stroke: true,
+      }),
       kitPanel(scene, 12, strip, WIDTH - 24, 68, 'paper'),
     ]);
     ahead.forEach(({ art, name, note }, i) => {
-      const x = WIDTH / 2 + (1 - i) * 116;
+      const x = WIDTH / 2 + ((ahead.length - 1) / 2 - i) * 116;
       const im = scene.add.image(x + 35, strip + 34, art);
       box.add([
         im.setScale(40 / Math.max(im.width, im.height)),
@@ -146,7 +155,7 @@ export function chooseArmy(
     let shown = '';
     const draw = () => {
       line.removeAll(true);
-      const n = DEN.squads.most;
+      const n = most;
       for (let i = 0; i < n; i++) {
         const t = army[i];
         const x = WIDTH / 2 + ((n - 1) / 2 - i) * 46;
@@ -205,7 +214,7 @@ export function chooseArmy(
       hit.on('pointerdown', () => {
         if (used) return;
         tell(squad);
-        if (army.length >= DEN.squads.most) {
+        if (army.length >= most) {
           play('tap');
           return;
         }
