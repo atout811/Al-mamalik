@@ -66,7 +66,7 @@ export interface Stage {
   readonly held: boolean;
   readonly wounded: number;
   /** A hand on one fallen man; false when he is past help. */
-  tend(squad: Squad): boolean;
+  tend(squad: Squad, unit: number): boolean;
   /** How many of the fallen may call for her in one turn. */
   readonly calls: number;
   readonly rng: Rng;
@@ -628,7 +628,7 @@ export async function healing(s: Stage): Promise<void> {
       const k = len ? clamp(((at.x - a.x) * run.x + (at.y - a.y) * run.y) / len, 0, 1) : 0;
       if (gap(at, { x: a.x + run.x * k, y: a.y + run.y * k }) > 25) continue;
       waiting.splice(waiting.indexOf(m), 1);
-      if (!s.tend(m.squad)) continue;
+      if (!s.tend(m.squad, m.unit)) continue;
       men.lift([m]);
       healed += 1;
       play(healed % 3 === 1 ? 'heal' : 'tap');

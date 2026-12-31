@@ -189,7 +189,7 @@ export class TurnScene extends Theatre implements Stage {
     const high = this.add.container(0, 0);
     this.fx = new Effects(this, this.clock, high, low);
     this.world.add([this.ground, low, this.rig.tail, this.rig.body, this.rig.arms, this.menBox, high]);
-    this.men = new Men(this, this.menBox, low, this.fx, { w: WIDTH, front: this.front }, () => DUEL.men);
+    this.men = new Men(this, this.menBox, low, this.fx, { w: WIDTH, front: this.front }, DUEL.men);
     this.add.image(WIDTH / 2, this.h / 2, 'turn-edge').setDisplaySize(WIDTH * 1.5, this.h * 1.25);
     this.flash = this.add.rectangle(0, 0, WIDTH, this.h, 0xffffff).setOrigin(0).setAlpha(0);
     this.makeHud();
@@ -804,7 +804,7 @@ export class TurnScene extends Theatre implements Stage {
       this.target = limb;
       play('tap');
     };
-    const squad = await this.deal(
+    const i = await this.deal(
       at.length > 1 ? 'دوس على المكان، واختار فرقة' : 'اختار فرقة',
       picked.map((s) => {
         const men = this.duel.men[s];
@@ -817,7 +817,7 @@ export class TurnScene extends Theatre implements Stage {
       }),
     );
     this.marking = false;
-    return squad;
+    return picked[i] as Squad;
   }
 
   /** Watar: press to draw, and let go as the ring shuts on the limb. */

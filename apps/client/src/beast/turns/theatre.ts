@@ -244,8 +244,8 @@ export abstract class Theatre extends Phaser.Scene {
     this.tweens.add({ targets: box, alpha: 1, duration: 260 });
   }
 
-  /** The squads as cards at the bottom; the one that is touched acts. */
-  protected deal(words: string, hand: readonly Dealt[]): Promise<Squad> {
+  /** The squads as cards at the bottom, small ones in two rows when there are many; tells which was touched. */
+  protected deal(words: string, hand: readonly Dealt[]): Promise<number> {
     return new Promise((done) => {
       const ask = kitText(this, WIDTH / 2, this.h - 176, words, {
         size: 20,
@@ -256,12 +256,21 @@ export abstract class Theatre extends Phaser.Scene {
       });
       const box = this.add.container(0, 190, [ask]);
       this.cards = box;
-      const w = 118;
+      const n = hand.length;
+      const rows = n > 4 ? 2 : 1;
+      const [w, tall] = n < 4 ? [118, 146] : [91, rows > 1 ? 74 : 146];
+      const perRow = rows > 1 ? Math.ceil(n / 2) : n;
       hand.forEach(({ squad, men, note, alarm, off }, i) => {
-        const c = this.add.container(WIDTH / 2 + (1 - i) * 125, this.h - 158);
+        const row = Math.floor(i / perRow);
+        const inRow = row ? n - perRow : perRow;
+        const c = this.add.container(
+          WIDTH / 2 + ((inRow - 1) / 2 - (i % perRow)) * (n < 4 ? 125 : 95),
+          this.h - 158 + row * 78,
+        );
+        const rim = w / 2 - (n < 4 ? 20 : 17);
         const count = this.add.graphics();
-        count.fillStyle(0x1f6f66, 1).fillCircle(w / 2 - 20, 20, 15);
-        count.lineStyle(2, 0xf2c14e, 1).strokeCircle(w / 2 - 20, 20, 15);
+        count.fillStyle(0x1f6f66, 1).fillCircle(rim, rows > 1 ? 17 : 20, 15);
+        count.lineStyle(2, 0xf2c14e, 1).strokeCircle(rim, rows > 1 ? 17 : 20, 15);
         const text = (y: number, s: string, size: number, color: string, display = false) =>
           kitText(this, 0, y, s, {
             size,
@@ -269,21 +278,38 @@ export abstract class Theatre extends Phaser.Scene {
             align: 'center',
             ...(display ? { font: 'display' as const } : { bold: true }),
           });
-        c.add([
-          kitPanel(this, -w / 2, 0, w, 146, 'paper'),
-          this.add.image(0, 84, `v6c:${squad}`, 'front_idle_0').setOrigin(0.5, 0.906).setDisplaySize(92, 92),
-          this.add.image(24 - w / 2, 22, icon(squad)).setDisplaySize(40, 40),
-          count,
-          text(20, arDigits(men), 16, COLORS.cream).setX(w / 2 - 20),
-          text(99, NAMES[squad], 21, COLORS.ink, true),
-          text(121, note, 13, alarm ? '#a32a20' : COLORS.inkSoft),
-        ]);
+        const front = this.add.image(0, 0, `v6c:${squad}`, 'front_idle_0').setOrigin(0.5, 0.906);
+        if (rows > 1) {
+          const back = this.add.graphics();
+          back.fillStyle(0x2a1206, 1).fillRoundedRect(-w / 2, 0, w, tall, 10);
+          back.fillStyle(0xd9a441, 1).fillRoundedRect(-w / 2 + 2, 2, w - 4, tall - 4, 9);
+          back.fillStyle(0xf4e4c4, 1).fillRoundedRect(-w / 2 + 5, 5, w - 10, tall - 10, 7);
+          c.add([
+            back,
+            front.setPosition(-19, 64).setDisplaySize(66, 66),
+            count,
+            text(17, arDigits(men), 16, COLORS.cream).setX(rim),
+            text(45, NAMES[squad], 17, COLORS.ink, true).setX(20),
+            ...(alarm || off ? [text(62, note, 11, '#a32a20').setX(16)] : []),
+          ]);
+        } else
+          c.add([
+            kitPanel(this, -w / 2, 0, w, tall, 'paper'),
+            front.setPosition(0, 84).setDisplaySize(n < 4 ? 92 : 80, n < 4 ? 92 : 80),
+            this.add
+              .image((n < 4 ? 24 : 19) - w / 2, 22, icon(squad))
+              .setDisplaySize(n < 4 ? 40 : 32, n < 4 ? 40 : 32),
+            count,
+            text(20, arDigits(men), 16, COLORS.cream).setX(rim),
+            text(99, NAMES[squad], 21, COLORS.ink, true),
+            text(121, note, n < 4 ? 13 : 11, alarm ? '#a32a20' : COLORS.inkSoft),
+          ]);
         box.add(c);
         if (off) {
           c.setAlpha(0.4);
           return;
         }
-        const hit = this.add.zone(0, 73, w + 6, 150).setInteractive({ useHandCursor: true });
+        const hit = this.add.zone(0, tall / 2, w + 4, tall + 4).setInteractive({ useHandCursor: true });
         hit.on('pointerdown', () => {
           if (this.cards !== box) return;
           this.cards = null;
@@ -298,7 +324,7 @@ export abstract class Theatre extends Phaser.Scene {
             delay: 60,
             onComplete: () => box.destroy(),
           });
-          done(squad);
+          done(i);
         });
         c.add(hit);
       });

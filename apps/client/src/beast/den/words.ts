@@ -44,9 +44,14 @@ export const SIGNS: Record<Onset, string> = {
   charge: 'الدايرة قفلت وهجموا عليكم',
 };
 export const DOES: Partial<Record<Squad, string>> = {
-  shoela: 'بيولّع في الخشب والقماش.',
+  sakhr: 'رماح طويلة، بتقوى كل ما تثبت.',
+  shoela: 'نار بتكبر في إيده وبتاكل الخشب والقماش.',
   watar: 'سهام من بعيد بتوقّع رجالة كتير.',
   haddam: 'فؤوس تقيلة بتكسّر.',
+};
+export const HANDS: Partial<Record<Squad, string>> = {
+  sakhr: 'وجّه واثبت وسيب',
+  shoela: 'شد لورا واستنى وسيب',
 };
 export const ENDS: Record<End, string> = {
   won: 'الوكر وقع!',

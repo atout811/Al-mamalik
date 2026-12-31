@@ -8,7 +8,7 @@ import { icon } from './moves.ts';
 import { Hand, type Gesture } from './pad.ts';
 import { NAMES } from './words.ts';
 
-const ABOUT: Record<Squad, { what: string; how: string; hand: Gesture }> = {
+export const ABOUT: Record<Squad, { what: string; how: string; hand: Gesture }> = {
   sanad: { what: 'بيضرب بالدروع، وبيقوّم شوية جرحى.', how: 'دوس لما الدايرة تقفل', hand: 'tap' },
   sakhr: { what: 'رماح طويلة بتطول البعيد.', how: 'اسحب ووجّه وسيب', hand: 'drag' },
   haddam: { what: 'فؤوس تقيلة بتكسّر.', how: 'دوس لما الدايرة تقفل', hand: 'tap' },

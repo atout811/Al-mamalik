@@ -11,19 +11,20 @@ import { beastArt } from '../beastLayer.ts';
 import { inCubic, linear } from '../turns/clock.ts';
 import { DUEL, judge, lockAfter, seeded, SQUADS, type Grade, type Rng, type Squad } from '../turns/duel.ts';
 import { Effects, FX, FX_KEY, makeTextures } from '../turns/fx.ts';
-import { Men, type Ranks } from '../turns/men.ts';
-import { charge, healing, icon, pots, spears, type Body, type Point, type Stage } from '../turns/moves.ts';
+import { Men } from '../turns/men.ts';
+import { charge, healing, icon, type Body, type Point } from '../turns/moves.ts';
 import { askOpinion } from '../turns/opinion.ts';
 import type { PadState } from '../turns/pad.ts';
-import { choosePicks } from '../turns/pick.ts';
 import { near, Theatre, WIDTH } from '../turns/theatre.ts';
 import { ACTS, NAMES } from '../turns/words.ts';
+import { pots, spears, type Field } from './aim.ts';
 import { melee, shoot, volley } from './blows.ts';
-import { Camp, foeArt, FOES, kindArt, KINDS } from './camp.ts';
+import { Camp, cutEmpty, foeArt, FOES, kindArt, KINDS } from './camp.ts';
 import {
   advance,
   answer,
   burnTick,
+  calls,
   canAct,
   DEN,
   denOf,
@@ -31,14 +32,15 @@ import {
   endRound,
   fits,
   frontOf,
-  musterOf,
   newRaid,
   nextAttacks,
   nurse,
   outcome,
+  pelt,
   placeOf,
   PLACES,
   post,
+  share,
   standing,
   stands,
   strike,
@@ -46,15 +48,20 @@ import {
   tend,
   through,
   total,
+  troop,
   type Attack,
   type Blow,
+  type Aim,
   type End,
+  type Muster,
+  type Part,
   type Raid,
   type Shape,
   type Spot,
   type Struck,
 } from './den.ts';
-import { AHEAD, DOES, ENDS, FALLS, HELP, PLACE_NAMES, SIGNS, SPENT } from './words.ts';
+import { chooseArmy } from './muster.ts';
+import { AHEAD, DOES, ENDS, FALLS, HANDS, HELP, PLACE_NAMES, SIGNS, SPENT } from './words.ts';
 
 /** The painted picture of what a squad does. */
 const ICONS: Record<Squad, string> = {
@@ -73,8 +80,7 @@ const FOE = '#ffb9a0';
 const ROAD = { towers: 'road-open', pass: 'road-pass' } as const;
 /** The painting is a little wider than the glass, so the camera has room. */
 const PAINT = { w: 440, h: 660, ground: 0.47 };
-/** A hundred men between the camp and the cards. */
-const HUNDRED: Ranks = { front: [12, 30], sides: [9, 20.5, 20], deep: 64, size: 53 };
+const sum = (list: readonly number[]) => list.reduce((n, k) => n + k, 0);
 type Guard = (blow: Blow, at: Point) => Promise<Grade>;
 
 /** In the trial everybody who plays today meets the same den; the next one comes when it has fallen. */
@@ -83,7 +89,7 @@ const today = (): number => {
   return asked === null ? Math.floor(Date.now() / 86_400_000) : Number(asked) || 0;
 };
 
-export class DenScene extends Theatre implements Stage {
+export class DenScene extends Theatre implements Field {
   rng: Rng = seeded(1);
   raid!: Raid;
   men!: Men;
@@ -112,7 +118,6 @@ export class DenScene extends Theatre implements Stage {
   };
   readonly wild = false;
   target: Spot | null = null;
-  private aiming = false;
   private marking = false;
   private line = 300;
   private backdrop: Phaser.GameObjects.Image[] = [];
@@ -125,9 +130,12 @@ export class DenScene extends Theatre implements Stage {
   private tags!: Record<'raised' | 'second' | 'open' | 'flee', Phaser.GameObjects.Text>;
   private curtain!: Phaser.GameObjects.Rectangle;
   private landed: ((at: Point) => void) | null = null;
+  /** The squad whose turn it is. */
+  private acting = 0;
+  aim: Aim | null = null;
   private stepped: Squad | null = null;
   private slipped = false;
-  private picks: readonly Squad[] = [];
+  private army: Muster = share(['sanad', 'haddam', 'watar']);
   /** Life of each post as its bar shows it. */
   private shown: [number, number, number] = [1, 1, 1];
   private evening = 0;
@@ -164,6 +172,7 @@ export class DenScene extends Theatre implements Stage {
   create(): void {
     prepareKit(this);
     makeTextures(this);
+    cutEmpty(this);
     const zoom = this.scale.width / WIDTH;
     this.h = this.scale.height / zoom;
     this.cameras.main.setOrigin(0, 0).setZoom(zoom).setBackgroundColor('#a86a38');
@@ -180,15 +189,7 @@ export class DenScene extends Theatre implements Stage {
     this.fx = new Effects(this, this.clock, high, low);
     this.lives = this.add.graphics();
     this.world.add([low, campBox, this.lives, menBox, high]);
-    this.men = new Men(
-      this,
-      menBox,
-      low,
-      this.fx,
-      { w: WIDTH, front: this.front },
-      (s, all) => musterOf(all)[s],
-      HUNDRED,
-    );
+    this.men = new Men(this, menBox, low, this.fx, { w: WIDTH, front: this.front }, 0, true);
     this.camp = new Camp(this, campBox, low, this.fx, this.line);
     this.add.image(WIDTH / 2, this.h / 2, 'turn-edge').setDisplaySize(WIDTH * 1.5, this.h * 1.25);
     this.flash = this.add.rectangle(0, 0, WIDTH, this.h, 0xffffff).setOrigin(0).setAlpha(0);
@@ -196,7 +197,7 @@ export class DenScene extends Theatre implements Stage {
     this.curtain = this.add.rectangle(0, 0, WIDTH, this.h, 0x140a06).setOrigin(0).setAlpha(0);
     this.cam.y = this.h / 2;
     this.listen(zoom);
-    this.raid = newRaid(['sanad', 'haddam', 'watar'], this.shape(), this.rng);
+    this.raid = newRaid(this.army, this.shape(), this.rng);
     this.place();
     this.title();
   }
@@ -259,19 +260,54 @@ export class DenScene extends Theatre implements Stage {
   get held(): boolean {
     return this.raid.open !== null;
   }
-  readonly calls = DEN.tend;
+  get calls(): number {
+    return calls(troop(this.raid, this.acting).men);
+  }
   get wounded(): number {
     return this.raid.wounded;
   }
-  tend(squad: Squad): boolean {
-    return tend(this.raid, squad);
+  tend(_: Squad, unit: number): boolean {
+    return tend(this.raid, unit);
   }
-  /** A post with nobody on it hardly gets out of the way. */
+  partAt(p: Point): Part | null {
+    return this.camp.partAt(post(this.raid, this.target ?? 'mid'), p);
+  }
+  /** The rules now, the arrows after. */
+  async pelt(): Promise<number> {
+    const { raid, camp, men, fx, clock, acting } = this;
+    const gone = pelt(raid, acting, this.rng);
+    const left = troop(raid, acting).men;
+    const crew = camp.foes.filter((f) => f.alive && f.role === 'men');
+    const mine = men.of(acting);
+    if (!crew.length || !mine.length) return left;
+    const [some] = [...mine].sort((a, b) => a.nudge - b.nudge);
+    const at = { x: some?.x ?? WIDTH / 2, y: some?.y ?? this.front };
+    play('arrows');
+    const shots = Math.min(12, 3 + Math.round(crew.length / 3));
+    for (let i = 0; i < shots; i++) {
+      const f = crew[Math.floor(Math.random() * crew.length)];
+      if (f)
+        void shoot(
+          this,
+          { x: f.x, y: f.y - f.z - 30 },
+          { x: at.x + (Math.random() - 0.5) * 120, y: at.y - 6 + Math.random() * 30 },
+          300 + Math.random() * 80,
+          46,
+          true,
+          0xff8a6a,
+        );
+    }
+    await clock.wait(340);
+    if (gone) {
+      play('arrowsHit');
+      men.fell(acting, gone, at, 0.7);
+      fx.word(near(at.x, 40), at.y - 30, `-${arDigits(gone)}`, BAD, 30, 800);
+      this.boom(6, 0);
+    }
+    return left;
+  }
   mark(): Point {
-    const spot = this.target ?? 'mid';
-    const lively = Math.min(1, 0.25 + post(this.raid, spot).men / 12);
-    const at = this.camp.aim(spot);
-    return { x: at.x + (this.aiming ? (this.rig.x - this.home.x) * lively : 0), y: at.y };
+    return this.camp.aim(this.target ?? 'mid');
   }
   foot(): Point {
     const v = this.camp.view(this.target ?? 'mid');
@@ -295,31 +331,58 @@ export class DenScene extends Theatre implements Stage {
 
   /** The blow falls: the rules now, the picture when it arrives. */
   land(squad: Squad, grades: readonly Grade[]): Struck {
-    const { raid, men } = this;
+    const { raid, men, acting, aim } = this;
     const spot = this.target ?? 'mid';
     const kind = post(raid, spot).kind;
-    const before = men.front;
-    const hit = strike(raid, squad, spot, grades);
-    men.lead = raid.lead;
-    if (men.front !== before) this.stepped = men.front;
+    const before = men.ahead;
+    const hit = strike(raid, acting, spot, grades, aim ?? undefined);
+    this.aim = null;
+    men.first = raid.lead;
+    if (men.ahead !== before) this.stepped = men.front;
+    if (hit.burst) {
+      const mine = men.of(acting);
+      const x = mine.reduce((n, m) => n + m.x, 0) / Math.max(1, mine.length);
+      men.fell(acting, hit.burst, { x, y: this.front + 40 }, 1.2);
+      this.fx.word(near(x, 130), this.front - 40, 'انفجرت في إيدهم!', BAD, 38, 1300);
+    }
     this.hit = hit;
     this.landed = (at) => {
       const { fx, camp } = this;
       camp.jolt(spot, 1);
       camp.fell(spot, hit.kills, at);
+      if (hit.spilt) {
+        camp.empty(spot);
+        const v = camp.view(spot);
+        if (kind === 'gate') {
+          play('fireTrap');
+          for (let i = 0; i < 7; i++)
+            fx.put(FX.blaze, v.x + (i - 3) * 20, v.y - 96 + Math.random() * 90, {
+              size: 76,
+              grow: 1.4,
+              life: 760,
+              vy: 40,
+            });
+          fx.word(v.x, v.y + 40, 'الزيت نزل عليهم!', GOOD, 34, 1500);
+        } else {
+          play('burst');
+          fx.put(FX.rocks, v.x, v.y - 30, { size: 190, life: 700 });
+          fx.dust(v.x, v.y, 12, 90, 70);
+          fx.word(near(v.x, 128), v.y + 40, 'الصخر وقع عليهم!', GOOD, 34, 1500);
+        }
+      }
       if (hit.exposed) fx.word(near(at.x, 90), at.y + 56, 'كشفتهم!', GOOD, 32, 1200);
       if (hit.ambushed) {
         play('clash');
         for (const f of camp.of(spot)) f.back = 0;
         fx.word(near(at.x, 60), at.y + 58, 'كمين!', BAD, 44, 1300);
-        men.fell(squad, hit.ambushed, at, 1);
+        men.fell(acting, hit.ambushed, at, 1);
       }
       if (hit.oiled) {
         play('fireTrap');
         for (let i = 0; i < 5; i++)
           fx.put(FX.blaze, at.x + (i - 2) * 26, at.y + 40, { size: 70, grow: 1.4, life: 620, vy: -20 });
         fx.word(near(at.x, 80), at.y + 84, 'زيت مغلي!', BAD, 34, 1300);
-        men.fell(squad, hit.oiled, { x: at.x, y: at.y + 60 }, 0.9);
+        men.fell(acting, hit.oiled, { x: at.x, y: at.y + 60 }, 0.9);
       }
       if (hit.lit) fx.put(FX.burst, at.x, at.y, { size: 160, life: 420 });
       const weak = squad !== 'balsam' && DEN.suits[kind][squad] <= 0.35 && !hit.kills;
@@ -365,8 +428,6 @@ export class DenScene extends Theatre implements Stage {
     const tint = Phaser.Display.Color.GetColor(part(0x72), part(0x68), part(0xa8));
     for (const im of this.backdrop) im.setTint(tint);
     for (const m of this.men.all) m.im.setTint(tint);
-    camp.sway =
-      this.aiming && this.target ? { spot: this.target, dx: this.mark().x - camp.aim(this.target).x } : null;
     camp.step(dt, (spot) => post(raid, spot).burn.turns > 0, tint);
     this.gleam += dt;
     if (this.gleam > 850) {
@@ -481,7 +542,7 @@ export class DenScene extends Theatre implements Stage {
   /* ------------------------------------------------------------ pages */
 
   private title(): void {
-    this.men.enlist(['sanad', 'haddam', 'watar']);
+    this.men.enlist(this.army);
     this.men.form(150);
     this.card(
       'وكر قطاع الطرق',
@@ -496,26 +557,27 @@ export class DenScene extends Theatre implements Stage {
 
   protected async prepare(): Promise<void> {
     const shape = this.shape();
-    this.raid = newRaid(this.picks.length ? this.picks : ['sanad', 'haddam', 'watar'], shape, this.rng);
+    this.raid = newRaid(this.army, shape, this.rng);
     this.over_ = false;
     this.place();
-    this.men.enlist(this.picks);
+    this.men.enlist(this.army);
     this.men.form(520);
     const ahead = [AHEAD.road[shape.road], AHEAD.entry[shape.entry], AHEAD.yard[shape.yard]].map((a, i) => ({
       art: kindArt(a.art),
       name: PLACE_NAMES[PLACES[i] ?? 'road'],
       note: a.note,
     }));
-    this.picks = await choosePicks(
+    this.army = await chooseArmy(
       this,
       this.h,
       ahead,
-      this.picks,
+      this.army,
       (chosen) => {
         this.men.enlist(chosen);
         this.men.form(520);
       },
       DOES,
+      HANDS,
     );
     await this.fight();
   }
@@ -525,12 +587,12 @@ export class DenScene extends Theatre implements Stage {
   private async fight(): Promise<void> {
     this.tries += 1;
     this.rng = seeded(Date.now() + this.tries);
-    this.raid = newRaid(this.picks, this.shape(), this.rng);
+    this.raid = newRaid(this.army, this.shape(), this.rng);
     this.target = this.landed = this.stepped = this.ring = null;
     this.slipped = false;
     this.stats = { blows: 0, caught: 0, early: 0, late: 0, turns: 0 };
     this.place();
-    this.men.enlist(this.picks);
+    this.men.enlist(this.army);
     this.men.form(260);
     setMusicPace(1);
     setBattleMusic(true);
@@ -566,24 +628,25 @@ export class DenScene extends Theatre implements Stage {
     if (!this.sunNear()) this.banner(true, 'دورك', this.front - 40);
     this.stats.turns += 1;
     this.hit = null;
-    const squad = await this.choose();
+    this.acting = await this.choose();
+    men.acting = this.acting;
+    const { squad } = troop(raid, this.acting);
     const spot = this.target ?? 'mid';
     this.rig.x = this.home.x;
     this.rig.y = this.camp.view(spot).y - 40;
-    this.aiming = squad === 'sakhr' || squad === 'shoela';
     if (squad === 'watar') await volley(this);
     else if (squad === 'haddam' || squad === 'sanad') await melee(this, squad);
     else if (squad === 'sakhr') await spears(this);
     else if (squad === 'barq') await charge(this);
     else if (squad === 'shoela') await pots(this);
     else await healing(this);
-    this.aiming = false;
     this.pad.hide();
+    men.acting = null;
     const hit = this.hit as Struck | null;
-    const back = hit ? SQUADS.reduce((n, s) => n + hit.raised[s], 0) : 0;
+    const back = hit ? sum(hit.raised) : 0;
     if (hit && back) {
       play('heal');
-      for (const s of SQUADS) men.raise(s, hit.raised[s]);
+      hit.raised.forEach((n, id) => men.raise(id, n));
       this.fx.word(WIDTH / 2, this.front + 10, `رجع ${arDigits(back)}`, GOOD, 32);
     }
     if (squad !== 'balsam') await this.nursed();
@@ -676,9 +739,9 @@ export class DenScene extends Theatre implements Stage {
 
   private async nursed(): Promise<void> {
     const up = nurse(this.raid);
-    const back = SQUADS.reduce((n, s) => n + up[s], 0);
+    const back = sum(up);
     if (!back) return;
-    for (const s of SQUADS) this.men.raise(s, up[s]);
+    up.forEach((n, id) => this.men.raise(id, n));
     play('heal');
     this.fx.word(WIDTH / 2, this.front + 44, `بلسم قوّم ${arDigits(back)}`, '#9dffb0', 26, 900);
     await this.clock.wait(300);
@@ -693,9 +756,9 @@ export class DenScene extends Theatre implements Stage {
     return true;
   }
 
-  private async choose(): Promise<Squad> {
+  private async choose(): Promise<number> {
     const { raid, camp } = this;
-    const idle = !raid.picked.some((s) => canAct(raid, s));
+    const idle = !raid.troops.some((t) => canAct(raid, t));
     const at = standing(raid).map((p) => p.spot);
     this.target = at.find((s) => s === this.target) ?? at.find((s) => s === raid.raised[0]) ?? at[0] ?? null;
     this.marking = true;
@@ -711,17 +774,17 @@ export class DenScene extends Theatre implements Stage {
       this.target = spot;
       play('tap');
     };
-    const squad = await this.deal(
+    const id = await this.deal(
       at.length > 1 ? 'دوس على المكان، واختار فرقة' : 'اختار فرقة',
-      raid.picked.map((s) => {
-        const men = raid.men[s];
+      raid.troops.map((t) => {
+        const { squad: s, men } = t;
         const alarm = raid.ready === s;
         const note = s === 'balsam' && raid.wounded < 1 ? 'مفيش جرحى' : alarm ? 'مستنيينه' : ACTS[s];
-        return { squad: s, men, note, alarm, off: men <= 0 || !(idle || canAct(raid, s)) };
+        return { squad: s, men, note, alarm, off: men <= 0 || !(idle || canAct(raid, t)) };
       }),
     );
     this.marking = false;
-    return squad;
+    return id;
   }
 
   /** On to the next place through the way that is open. */
@@ -748,7 +811,7 @@ export class DenScene extends Theatre implements Stage {
       if (!m.up) [m.x, m.y] = [30 + m.nudge * (WIDTH - 60), this.front + 90 + m.nudge * 30];
       else [m.x, m.y] = [m.x * 0.5 + 97, this.h + 20 + (m.y - this.front) * 0.4];
     }
-    for (const s of SQUADS) men.raise(s, back[s]);
+    back.forEach((n, id) => men.raise(id, n));
     this.cam.zoom = 1.12;
     this.cam.x = WIDTH / 2;
     this.cam.y = this.h / 2 + 10;
@@ -804,7 +867,7 @@ export class DenScene extends Theatre implements Stage {
     const taps: { at: number; used: boolean }[] = [];
     let free = 0;
     let wasted = 0;
-    const front = () => men.of(men.front);
+    const front = () => men.of(men.ahead);
     this.onPress = (at) => {
       if (early || at < free || !front().length) return;
       const mine = { at, used: false };
@@ -872,7 +935,7 @@ export class DenScene extends Theatre implements Stage {
     else await this.sortie(attack, start, guard);
     this.onPress = null;
     pad.hide();
-    const lead = frontOf(raid);
+    const lead = frontOf(raid).squad;
     const open = endAttack(raid, attack, grades);
     if (outcome(raid)) return;
     men.play(
@@ -897,9 +960,9 @@ export class DenScene extends Theatre implements Stage {
   private impact(attack: Attack, grade: Grade, at: Point, early: boolean): void {
     const { men, fx, raid } = this;
     const lost = takeBlow(raid, attack, grade);
-    const fallen = SQUADS.reduce((n, s) => n + lost[s], 0);
+    const fallen = sum(lost);
     if (grade === 'perfect') {
-      men.play(men.of(men.front), 'block', 1);
+      men.play(men.of(men.ahead), 'block', 1);
       play('brace');
       play('hitHeavy');
       this.boom(16, 110, 0.4);
@@ -919,7 +982,7 @@ export class DenScene extends Theatre implements Stage {
       fx.word(near(at.x, 110), at.y - 92, word, all ? BAD : FAIR, all ? 40 : 30, 800);
       men.shove(at, 130, all ? 26 : 12);
     }
-    for (const s of SQUADS) men.fell(s, lost[s], at, grade === 'miss' ? 1.1 : 0.7);
+    lost.forEach((n, id) => men.fell(id, n, at, grade === 'miss' ? 1.1 : 0.7));
     if (fallen) fx.word(near(at.x + 84, 40), at.y - 26, `-${arDigits(fallen)}`, BAD, 32, 1000);
   }
 
@@ -1148,10 +1211,10 @@ export class DenScene extends Theatre implements Stage {
       await askOpinion(this, this.h, {
         trial: 'تجربة الوكر',
         result: ENDS[end],
-        picked: raid.picked,
+        picked: SQUADS.filter((s) => raid.troops.some((t) => t.squad === s)),
         won: end === 'won',
         night: end === 'night',
-        end: `${line.replace('معاك', 'معايا')}. الوكر: ${AHEAD.road[shape.road].note}، ${AHEAD.entry[shape.entry].note}، ${AHEAD.yard[shape.yard].note}`,
+        end: `الجيش: ${raid.troops.map((t) => `${NAMES[t.squad]} ${arDigits(t.full)}`).join('، ')}\n${line.replace('معاك', 'معايا')}. الوكر: ${AHEAD.road[shape.road].note}، ${AHEAD.entry[shape.entry].note}، ${AHEAD.yard[shape.yard].note}`,
         caught,
         blows,
         early,

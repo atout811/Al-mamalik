@@ -38,6 +38,8 @@ const LOOPS: ReadonlySet<Clip> = new Set(['idle', 'walk', 'victory']);
 
 export interface Man {
   readonly squad: Squad;
+  /** Which squad of the army he is in: two may be of one kind. */
+  readonly unit: number;
   readonly im: Phaser.GameObjects.Image;
   readonly shade: Phaser.GameObjects.Image;
   readonly nudge: number;
@@ -68,21 +70,21 @@ function pose(squad: Squad, clip: Clip, i: number): string {
   return `${clip}_${i}`;
 }
 
-/** How they stand: men in a row of the front squad and of the two behind it, how far apart, and how large. */
-export interface Ranks {
-  readonly front: readonly [cols: number, gap: number];
-  readonly sides: readonly [cols: number, gap: number, row: number];
-  readonly deep: number;
-  readonly size: number;
+/** One squad and how many men it has. */
+export interface Levy {
+  readonly squad: Squad;
+  readonly men: number;
 }
-const SIXTY: Ranks = { front: [10, 35], sides: [7, 25.5, 25], deep: 62, size: 58 };
+type Place = { x: number; y: number };
 
 export class Men {
   readonly all: Man[] = [];
   now = 0;
-  private picked: readonly Squad[] = [];
-  /** Who should stand in front, while any of them can. */
-  lead: Squad | null = null;
+  private units: readonly Squad[] = [];
+  /** Which squad should stand in front, while any of it can. */
+  first: number | null = null;
+  /** The one whose turn it is, where two are of its kind. */
+  acting: number | null = null;
 
   constructor(
     readonly scene: Phaser.Scene,
@@ -90,21 +92,25 @@ export class Men {
     private readonly ground: Phaser.GameObjects.Container,
     private readonly fx: Effects,
     private readonly field: { readonly w: number; readonly front: number },
-    private readonly count: (squad: Squad, picked: readonly Squad[]) => number,
-    private readonly ranks = SIXTY,
+    /** Men in a squad, unless told otherwise. */
+    private readonly count: number,
+    /** Any number of squads close up in lines behind the first; without it two of them stand left and right. */
+    private readonly lines = false,
   ) {}
 
   /** These squads come along, all of their men on their feet. */
-  enlist(picked: readonly Squad[]): void {
+  enlist(army: readonly (Squad | Levy)[]): void {
     const { scene, ground, box, field } = this;
     for (const m of this.all.splice(0)) {
       m.im.destroy();
       m.shade.destroy();
     }
-    this.picked = SQUADS.filter((s) => picked.includes(s));
-    this.lead = null;
-    for (const squad of this.picked)
-      for (let i = this.count(squad, this.picked); i > 0; i--) {
+    const levies = army.map((a) => (typeof a === 'string' ? { squad: a, men: this.count } : a));
+    if (!this.lines) levies.sort((a, b) => SQUADS.indexOf(a.squad) - SQUADS.indexOf(b.squad));
+    this.units = levies.map((l) => l.squad);
+    this.first = this.acting = null;
+    levies.forEach(({ squad, men }, unit) => {
+      for (let i = 0; i < men; i++) {
         const im = new Phaser.GameObjects.Image(scene, 0, 0, `v6c:${squad}`, 'back_idle_0').setOrigin(
           0.5,
           FOOT_Y,
@@ -114,6 +120,7 @@ export class Men {
         box.add(im);
         this.all.push({
           squad,
+          unit,
           im,
           shade,
           nudge: Math.random(),
@@ -133,10 +140,18 @@ export class Men {
           joy: 0,
         });
       }
+    });
   }
 
-  of(squad: Squad): Man[] {
-    return this.all.filter((m) => m.squad === squad && m.up);
+  /** All of a squad, on their feet or not. Of a kind: the acting squad, if it is of that kind. */
+  private every(who: Squad | number): Man[] {
+    const { acting } = this;
+    const unit =
+      typeof who === 'number' ? who : acting !== null && this.units[acting] === who ? acting : null;
+    return this.all.filter((m) => (unit === null ? m.squad === who : m.unit === unit));
+  }
+  of(who: Squad | number): Man[] {
+    return this.every(who).filter((m) => m.up);
   }
   standing(): Man[] {
     return this.all.filter((m) => m.up);
@@ -144,35 +159,83 @@ export class Men {
 
   /** Who stands in front: the leading squad, or the first that still has men. */
   get front(): Squad {
-    const { lead } = this;
-    if (lead && this.of(lead).length) return lead;
-    return this.picked.find((s) => this.all.some((m) => m.squad === s && m.up)) ?? (this.picked[0] as Squad);
+    return this.units[this.ahead] as Squad;
+  }
+  set lead(squad: Squad) {
+    this.first = this.units.indexOf(squad);
+  }
+  get ahead(): number {
+    const { first, units } = this;
+    if (first !== null && this.of(first).length) return first;
+    const alive = units.map((_, i) => i).filter((i) => this.of(i).length);
+    const by = (i: number) => SQUADS.indexOf(units[i] as Squad);
+    return [...alive].sort((a, b) => by(a) - by(b))[0] ?? 0;
   }
 
   /** The place of man `i` of the `n` still standing in a squad. */
-  private place(squad: Squad, i: number, n: number): { x: number; y: number } {
-    const ahead = squad === this.front;
+  private place(unit: number, i: number, n: number): Place {
+    const ahead = unit === this.ahead;
     const { w, front } = this.field;
-    const { front: first, sides, deep } = this.ranks;
-    const [cols, gap] = ahead ? first : sides;
+    const cols = ahead ? 10 : 7;
     const row = Math.floor(i / cols);
     const inRow = Math.min(cols, n - row * cols);
     const col = i % cols;
     const shift = (row % 2) * 7 - 3;
-    if (ahead) return { x: w / 2 + (col - (inRow - 1) / 2) * gap + shift, y: front + row * 23 };
-    const left = this.picked.find((s) => s !== this.front) === squad;
+    if (ahead) return { x: w / 2 + (col - (inRow - 1) / 2) * 35 + shift, y: front + row * 23 };
+    const left = this.units.findIndex((_, u) => u !== this.ahead) === unit;
     const mid = left ? w * 0.27 : w * 0.73;
-    return { x: mid + (col - (inRow - 1) / 2) * gap + shift, y: front + deep + row * sides[2] };
+    return { x: mid + (col - (inRow - 1) / 2) * 25.5 + shift, y: front + 62 + row * 25 };
+  }
+
+  /** A hundred men in as many squads as there are: the first across the field, the others in one line or two behind. */
+  private close(): Place[][] {
+    const { w, front } = this.field;
+    const n = this.units.map((_, i) => this.of(i).length);
+    const out: Place[][] = n.map(() => []);
+    const block = (unit: number, mid: number, top: number, cols: number, gap: number, deep: number) => {
+      const men = n[unit] ?? 0;
+      out[unit] = Array.from({ length: men }, (_, i) => {
+        const row = Math.floor(i / cols);
+        const inRow = Math.min(cols, men - row * cols);
+        return { x: mid + ((i % cols) - (inRow - 1) / 2) * gap + (row % 2) * 7 - 3, y: top + row * deep };
+      });
+      return Math.ceil(men / cols) * deep;
+    };
+    const { ahead } = this;
+    // A long line is deep only when it is all there is.
+    const rows = Math.ceil((n[ahead] ?? 0) / 12);
+    let y = front + block(ahead, w / 2, front, 12, 30, rows > 3 ? Math.max(13, 84 / rows) : 23) - 5;
+    const rest = n.map((_, i) => i).filter((i) => i !== ahead && n[i]);
+    const half = rest.length > 3 ? Math.ceil(rest.length / 2) : rest.length;
+    for (const line of [rest.slice(0, half), rest.slice(half)]) {
+      const all = line.reduce((m, i) => m + (n[i] ?? 0), 0);
+      // As wide as it has men, with room between them; the first one on the right.
+      const room = w - 24 - (line.length - 1) * 9;
+      const deepest = Math.max(1, Math.ceil(all / Math.floor(room / 20.5)));
+      let x = w - 12;
+      let depth = 0;
+      for (const i of line) {
+        const wide = (room * (n[i] ?? 0)) / all;
+        const cols = Math.max(1, Math.min(n[i] ?? 1, Math.ceil((n[i] ?? 0) / deepest)));
+        const gap = Math.min(20.5, wide / cols);
+        depth = Math.max(depth, block(i, x - wide / 2, y, cols, gap, 20));
+        x -= wide + 9;
+      }
+      y += depth + 4;
+    }
+    return out;
   }
 
   /** Everyone still standing goes to his place; the ranks close over the gaps. */
   form(speed: number, only?: Squad): void {
-    for (const squad of only ? [only] : this.picked) {
-      const men = this.of(squad).sort((a, b) => a.y - b.y || a.x - b.x);
+    const lines = this.lines ? this.close() : null;
+    this.units.forEach((squad, unit) => {
+      if (only && squad !== only) return;
+      const men = this.of(unit).sort((a, b) => a.y - b.y || a.x - b.x);
       // Front places first, each row filled from left to right by whoever is nearest.
       const free = [...men];
       men.forEach((_, i) => {
-        const p = this.place(squad, i, men.length);
+        const p = lines?.[unit]?.[i] ?? this.place(unit, i, men.length);
         let best = 0;
         free.forEach((m, k) => {
           const b = free[best] as Man;
@@ -181,7 +244,7 @@ export class Men {
         const [m] = free.splice(best, 1);
         if (m) m.goal = { ...p, speed };
       });
-    }
+    });
   }
 
   snap(): void {
@@ -204,8 +267,8 @@ export class Men {
   }
 
   /** Knocks down `n` men of a squad, the ones nearest to the blow, and throws them away from it. */
-  fell(squad: Squad, n: number, at: { x: number; y: number }, force: number): void {
-    const near = this.of(squad)
+  fell(who: Squad | number, n: number, at: { x: number; y: number }, force: number): void {
+    const near = this.of(who)
       .sort((a, b) => Math.hypot(a.x - at.x, (a.y - at.y) * 1.5) - Math.hypot(b.x - at.x, (b.y - at.y) * 1.5))
       .slice(0, n);
     for (const m of near) {
@@ -240,8 +303,12 @@ export class Men {
   }
 
   /** The fallen of a squad get up again. */
-  raise(squad: Squad, n: number): void {
-    this.lift(this.all.filter((m) => m.squad === squad && !m.up).slice(0, n));
+  raise(who: Squad | number, n: number): void {
+    this.lift(
+      this.every(who)
+        .filter((m) => !m.up)
+        .slice(0, n),
+    );
   }
   lift(down: readonly Man[]): void {
     for (const m of down) {
@@ -300,7 +367,7 @@ export class Men {
       const i = m.hold ?? (LOOPS.has(m.clip) ? Math.floor(t) % n : Math.min(n - 1, Math.floor(t)));
       m.im.setFrame(`back_${pose(m.squad, m.clip, i)}`, false, false);
       // Nearer to the camera is a little larger.
-      const size = this.ranks.size + Math.max(-14, (m.y - this.field.front) * 0.11);
+      const size = (this.lines ? 53 : 58) + Math.max(-14, (m.y - this.field.front) * 0.11);
       m.im
         .setDisplaySize(size, size)
         .setPosition(m.x, m.y - m.z)

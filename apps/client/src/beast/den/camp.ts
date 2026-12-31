@@ -8,6 +8,7 @@ import {
   SPOTS,
   stands,
   type Answer,
+  type Part,
   type Kind,
   type Post,
   type Raid,
@@ -26,6 +27,28 @@ const CELL: Record<FoeKind, Partial<Record<Pose, number>>> = {
 const SIZE: Record<FoeKind, number> = { raider: 54, archer: 54, brute: 62, chief: 96, rider: 82 };
 export const foeArt = (k: FoeKind) => `den-${k}`;
 export const kindArt = (k: Kind, broken = false) => `den-${k}${broken ? '-broken' : ''}`;
+/** The same thing once its oil or its stones are gone, cut out of the painting. */
+export const emptyArt = (k: Kind) => `den-${k}-empty`;
+export function cutEmpty(scene: Phaser.Scene): void {
+  const cut = (kind: Kind, draw: (c: CanvasRenderingContext2D, from: CanvasImageSource) => void) => {
+    if (scene.textures.exists(emptyArt(kind))) return;
+    const from = scene.textures.get(kindArt(kind)).getSourceImage() as HTMLImageElement;
+    const to = scene.textures.createCanvas(emptyArt(kind), from.width, from.height);
+    if (!to) return;
+    to.context.drawImage(from, 0, 0);
+    draw(to.context, from);
+    to.refresh();
+  };
+  cut('gate', (c, from) => {
+    // The roof beside the pot goes on where it stood.
+    c.clearRect(150, 0, 192, 130);
+    c.drawImage(from, 96, 84, 50, 46, 146, 84, 200, 46);
+  });
+  cut('ledge', (c) => {
+    c.clearRect(40, 0, 262, 160);
+    c.clearRect(100, 150, 200, 34);
+  });
+}
 export const KINDS: readonly Kind[] = ['tower', 'ledge', 'barricade', 'gate', 'wall', 'fence', 'tent', 'pen'];
 export const FOES: readonly FoeKind[] = ['raider', 'archer', 'brute', 'chief', 'rider'];
 /** How wide each post stands, and how high up its men may stand on it. */
@@ -79,8 +102,6 @@ export class Camp {
   foes: Foe[] = [];
   chief: Foe | null = null;
   private views: View[] = [];
-  /** The men of this post keep out of the way of whoever takes aim. */
-  sway: { spot: Spot; dx: number } | null = null;
   private time = 0;
 
   constructor(
@@ -102,6 +123,23 @@ export class Camp {
   aim(spot: Spot): { x: number; y: number } {
     const v = this.view(spot);
     return { x: v.x, y: v.y - Math.min(56, v.high * 0.45) };
+  }
+  /** What stands at this place of a post, as the eye sees it. */
+  partAt(p: Post, at: { x: number; y: number }): Part | null {
+    const v = this.view(p.spot);
+    const [x, y] = [Math.abs(at.x - v.x), v.y - at.y];
+    if (x > BUILD[v.kind].w / 2 + 8 || y < -28 || y > v.high + 10) return null;
+    if (v.kind === 'chief') return x < 26 && y > 8 ? 'base' : 'men';
+    const { up } = BUILD[v.kind];
+    if (v.kind === 'gate' && !p.spent && y > 122 && x < 40) return 'load';
+    if (v.kind === 'ledge' && !p.spent && y > 40) return 'load';
+    if (up && y > up - 6) return 'men';
+    return y > (up ? 22 : 30) ? 'base' : 'men';
+  }
+  /** Its oil or its stones are gone. */
+  empty(spot: Spot): void {
+    const v = this.view(spot);
+    v.im?.setTexture(emptyArt(v.kind));
   }
   top(spot: Spot): number {
     const v = this.view(spot);
@@ -419,21 +457,20 @@ export class Camp {
     const cells = CELL[f.kind];
     const striding = running && !f.held && f.kind !== 'rider';
     f.im.setFrame(String(striding ? cells.run : (cells[pose] ?? 0)));
-    const dx = this.sway && this.sway.spot === f.spot && f.alive && f.role !== 'hidden' ? this.sway.dx : 0;
     const size = SIZE[f.kind];
     const breath = running || f.fly || !f.alive ? 0 : Math.sin(beat * 3.4) * 0.018;
     const hop = running ? Math.abs(Math.sin(beat * 12)) * 5 : 0;
     const unit = size / f.im.width;
     f.im
       .setScale(unit, unit * (1 + breath))
-      .setPosition(f.x + dx, f.y - f.z - hop)
+      .setPosition(f.x, f.y - f.z - hop)
       .setTint(tint)
       .setAlpha(Math.min(1, f.fade));
     f.shade
-      .setPosition(f.x + dx, f.y + 1)
+      .setPosition(f.x, f.y + 1)
       .setDisplaySize(size * 0.62, size * 0.2)
       .setAlpha(f.z > 30 && !f.fly ? 0 : Math.min(0.8, f.fade));
-    f.jar?.setPosition(f.x + dx, f.y - f.z - size * 0.86 - hop);
+    f.jar?.setPosition(f.x, f.y - f.z - size * 0.86 - hop);
   }
 
   /** Steel that catches the light where somebody hides. */

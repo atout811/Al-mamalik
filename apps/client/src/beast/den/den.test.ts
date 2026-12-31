@@ -9,19 +9,27 @@ import {
   crew,
   DEN,
   denOf,
+  dismiss,
   endAttack,
   endRound,
+  enlist,
+  heated,
   newRaid,
-  musterOf,
   nextAttacks,
   outcome,
   planOf,
+  pelt,
   post,
+  resize,
+  share,
+  steadied,
   strike,
   takeBlow,
   through,
   total,
+  troop,
   worth,
+  type Muster,
   type Raid,
   type Shape,
   type Spot,
@@ -32,7 +40,9 @@ const THREE: Grade[] = ['perfect', 'perfect', 'perfect'];
 const DEN0: Shape = { road: 'towers', entry: 'gate', yard: 'horses' };
 const never = () => 0.999;
 const always = () => 0;
-const raid = (picked = ['haddam', 'shoela', 'watar'] as Squad[]): Raid => newRaid(picked, DEN0, seeded(3));
+const ARMY: Squad[] = ['haddam', 'shoela', 'watar'];
+const raid = (picked = ARMY): Raid => newRaid(share(picked), DEN0, seeded(3));
+const [HADDAM, SHOELA, WATAR] = [0, 1, 2];
 const bandits = (d: Raid) => d.posts.reduce((n, p) => n + crew(p), 0);
 
 describe('the bandits den', () => {
@@ -45,19 +55,19 @@ describe('the bandits den', () => {
   it('sends men to the post that was struck, and leaves the other one easier to break', () => {
     const d = raid();
     const before = bandits(d);
-    const easy = worth(d, 'haddam', 'mid', 1).damage;
-    const hit = strike(d, 'haddam', 'left', THREE);
+    const easy = worth(d, HADDAM, 'mid', 1).damage;
+    const hit = strike(d, HADDAM, 'left', THREE);
     const a = answer(d, 'left', hit, never);
     expect(a).toMatchObject({ kind: 'brace', from: 'mid', to: 'left' });
     expect(bandits(d)).toBe(before - hit.kills);
     expect(d.thin).toBe('mid');
-    expect(worth(d, 'haddam', 'mid', 1).damage).toBeGreaterThan(easy);
+    expect(worth(d, HADDAM, 'mid', 1).damage).toBeGreaterThan(easy);
   });
 
   it('does not stir for a slap', () => {
     const d = raid();
-    d.men.haddam = 2;
-    const hit = strike(d, 'haddam', 'left', ['miss', 'miss', 'miss']);
+    troop(d, HADDAM).men = 2;
+    const hit = strike(d, HADDAM, 'left', ['miss', 'miss', 'miss']);
     expect(answer(d, 'left', hit, never)).toBeNull();
     expect(d.thin).toBeNull();
   });
@@ -65,10 +75,10 @@ describe('the bandits den', () => {
   it('only bluffs after the trick has worked once, and never loses a man by it', () => {
     const d = raid();
     d.posts.forEach((p) => (p.men = 12));
-    expect(answer(d, 'left', strike(d, 'haddam', 'left', THREE), always)?.kind).toBe('brace');
+    expect(answer(d, 'left', strike(d, HADDAM, 'left', THREE), always)?.kind).toBe('brace');
     const thin = d.thin ?? 'mid';
     const before = bandits(d);
-    const hit = strike(d, 'watar', thin, PERFECT);
+    const hit = strike(d, WATAR, thin, PERFECT);
     const a = answer(d, thin, hit, always);
     expect(d.tricked).toBe(1);
     expect(a?.kind).toBe('bluff');
@@ -79,36 +89,36 @@ describe('the bandits den', () => {
   it('ambushes whoever runs into hidden men, but not whoever shoots at them', () => {
     const near = raid();
     post(near, 'left').hidden = 4;
-    expect(strike(near, 'haddam', 'left', THREE).ambushed).toBe(DEN.ambush);
+    expect(strike(near, HADDAM, 'left', THREE).ambushed).toBe(DEN.ambush);
     const far = raid();
     post(far, 'left').hidden = 4;
-    const open = worth(raid(), 'watar', 'left', 1).kills;
-    const hit = strike(far, 'watar', 'left', PERFECT);
+    const open = worth(raid(), WATAR, 'left', 1).kills;
+    const hit = strike(far, WATAR, 'left', PERFECT);
     expect(hit).toMatchObject({ ambushed: 0, exposed: true });
     expect(hit.kills).toBeGreaterThan(open);
   });
 
   it('pours oil from a gate that is manned, on those below it only', () => {
-    const at = (squad: 'haddam' | 'watar', men: number) => {
+    const at = (squad: number, men: number) => {
       const d = raid();
       advance(d, never);
       post(d, 'mid').men = men;
       return strike(d, squad, 'mid', THREE).oiled;
     };
-    expect(at('haddam', 9)).toBe(DEN.oil.lost);
-    expect(at('haddam', 2)).toBe(0);
-    expect(at('watar', 9)).toBe(0);
+    expect(at(HADDAM, 9)).toBe(DEN.oil.lost);
+    expect(at(HADDAM, 2)).toBe(0);
+    expect(at(WATAR, 9)).toBe(0);
   });
 
   it('puts out a fire with men who then guard nothing, or lets it burn once it knows better', () => {
     const d = raid();
-    const a = answer(d, 'mid', strike(d, 'shoela', 'mid', PERFECT), never);
+    const a = answer(d, 'mid', strike(d, SHOELA, 'mid', PERFECT), never);
     expect(a?.kind).toBe('water');
     expect(post(d, 'mid').busy).toBe(a?.men);
     expect(burnTick(d)).toEqual([]);
     const wise = raid();
     wise.tricked = 2;
-    const lit = answer(wise, 'mid', strike(wise, 'shoela', 'mid', PERFECT), always);
+    const lit = answer(wise, 'mid', strike(wise, SHOELA, 'mid', PERFECT), always);
     expect(lit?.kind).toBe('letBurn');
     expect(burnTick(wise)[0]).toMatchObject({ spot: 'mid' });
   });
@@ -116,19 +126,19 @@ describe('the bandits den', () => {
   it('is ready for a squad that struck twice in a row, until another one strikes', () => {
     const d = raid();
     d.posts.forEach((p) => (p.life = 1000));
-    strike(d, 'watar', 'left', PERFECT);
+    strike(d, WATAR, 'left', PERFECT);
     expect(d.ready).toBeNull();
-    strike(d, 'watar', 'left', PERFECT);
+    strike(d, WATAR, 'left', PERFECT);
     expect(d.ready).toBe('watar');
-    expect(strike(d, 'watar', 'left', PERFECT).awaited).toBe(true);
-    strike(d, 'haddam', 'left', THREE);
+    expect(strike(d, WATAR, 'left', PERFECT).awaited).toBe(true);
+    strike(d, HADDAM, 'left', THREE);
     expect(d.ready).toBeNull();
   });
 
   it('opens the way when any post falls, and those who fled stand in the next place', () => {
     const d = raid();
     post(d, 'right').life = 1;
-    expect(strike(d, 'haddam', 'right', THREE).broken).toBe(true);
+    expect(strike(d, HADDAM, 'right', THREE).broken).toBe(true);
     expect(through(d)).toBe(true);
     const away = bandits(d);
     advance(d, never);
@@ -172,7 +182,7 @@ describe('the bandits den', () => {
       return DEN.army - total(d);
     };
     expect(lost(13)).toBeGreaterThan(lost(5));
-    const d = newRaid(['sanad', 'haddam', 'watar'], DEN0, seeded(1));
+    const d = newRaid(share(['sanad', 'haddam', 'watar']), DEN0, seeded(1));
     d.raised = ['left'];
     const [a] = nextAttacks(d, never);
     expect(a && endAttack(d, a, ['perfect', 'perfect'])).toBe(true);
@@ -180,10 +190,10 @@ describe('the bandits den', () => {
   });
 
   it('brings a hundred men, as any land does, against about as many bandits', () => {
-    expect(Object.values(musterOf(['sanad', 'haddam', 'watar'])).filter(Boolean)).toEqual([34, 33, 33]);
+    expect(share(['sanad', 'haddam', 'watar']).map((t) => t.men)).toEqual([34, 33, 33]);
     expect(total(raid())).toBe(100);
     for (let i = 0; i < 8; i++) {
-      const d = newRaid(['sanad'], denOf(i), never);
+      const d = newRaid(share(['sanad']), denOf(i), never);
       let men = 0;
       for (const place of ['road', 'entry', 'yard'] as const)
         men += planOf(d.shape, place).reduce((n, [, , m]) => n + m, 0);
@@ -202,16 +212,88 @@ describe('the bandits den', () => {
     const [one, two] = [...d.raised];
     post(d, two as Spot).life = 1;
     post(d, one as Spot).life = 1;
-    strike(d, 'haddam', two as Spot, THREE);
+    strike(d, HADDAM, two as Spot, THREE);
     expect(d.raised).toEqual([one]);
     expect(d.stopped).toBe(false);
-    strike(d, 'haddam', one as Spot, THREE);
+    strike(d, HADDAM, one as Spot, THREE);
     expect(d.stopped).toBe(true);
   });
 
+  it('makes any army of one to eight squads, always a hundred men, never a squad too small', () => {
+    const men = (m: Muster) => m.map((t) => t.men);
+    let army: Muster = share(['sanad']);
+    expect(men(army)).toEqual([100]);
+    for (let i = 0; i < 9; i++) {
+      army = enlist(army, 'haddam');
+      expect(men(army).reduce((a, b) => a + b)).toBe(100);
+    }
+    expect(army).toHaveLength(8);
+    army = resize(army, 2, 500);
+    expect(men(army)).toEqual([5, 5, 65, 5, 5, 5, 5, 5]);
+    expect(men(resize(army, 2, 0)).reduce((a, b) => a + b)).toBe(100);
+    while (army.length > 1) {
+      army = dismiss(army, 0);
+      expect(men(army).reduce((a, b) => a + b)).toBe(100);
+      expect(Math.min(...men(army))).toBeGreaterThanOrEqual(5);
+    }
+  });
+
+  it('counts two squads of one kind as one when they make ready for it', () => {
+    const d = raid(['haddam', 'haddam', 'watar']);
+    d.posts.forEach((p) => (p.life = 1000));
+    strike(d, 0, 'left', THREE);
+    strike(d, 1, 'left', THREE);
+    expect(d.ready).toBe('haddam');
+    expect(strike(d, 0, 'left', THREE).awaited).toBe(true);
+  });
+
+  it('hits harder with more men, but a small squad is worth more than its share', () => {
+    const at = (men: number) =>
+      worth(
+        newRaid(
+          [
+            { squad: 'haddam', men },
+            { squad: 'watar', men: 100 - men },
+          ],
+          DEN0,
+          never,
+        ),
+        0,
+        'mid',
+        1,
+      ).damage;
+    expect(at(60)).toBeGreaterThan(at(15));
+    expect(at(15)).toBeGreaterThan(at(60) / 2);
+  });
+
+  it('makes a steady arm and a hot pot stronger, at a price', () => {
+    expect(steadied(2000)).toBeGreaterThan(steadied(500));
+    expect(heated(3000)).toBeGreaterThan(heated(1000));
+    const d = raid();
+    expect(pelt(d, SHOELA, never)).toBeGreaterThan(0);
+    const before = troop(d, SHOELA).men;
+    expect(strike(d, SHOELA, 'left', ['miss'], { q: 0, part: null, burst: true }).burst).toBe(DEN.fuse.lost);
+    expect(troop(d, SHOELA).men).toBe(before - DEN.fuse.lost);
+  });
+
+  it('throws at the men, at the post, or at what stands ready on it', () => {
+    const at = (part: 'men' | 'base') => worth(raid(), WATAR, 'left', 1, part);
+    expect(at('men').kills).toBeGreaterThan(at('base').kills);
+    expect(at('base').damage).toBeGreaterThan(at('men').damage);
+    const d = raid();
+    advance(d, never);
+    d.raised = ['mid'];
+    const hit = strike(d, SHOELA, 'mid', PERFECT, { q: 1, part: 'load' });
+    expect(hit.spilt).toBe(true);
+    expect(d.stopped).toBe(true);
+    post(d, 'mid').men = 12;
+    expect(strike(d, HADDAM, 'mid', THREE).oiled).toBe(0);
+    expect(strike(d, SHOELA, 'mid', PERFECT, { q: 1, part: 'load' }).spilt).toBe(false);
+  });
+
   it('is won by whoever reads them, not by habit, and not without a hand', () => {
-    const trio = ['sanad', 'haddam', 'watar'] as const;
-    const won = (hand: keyof typeof HANDS, head: typeof reads) => rate(trio, HANDS[hand], head, 120).won;
+    const army = share(['sanad', 'sakhr', 'haddam', 'watar']);
+    const won = (hand: keyof typeof HANDS, head: typeof reads) => rate(army, HANDS[hand], head, 120).won;
     expect(won('average', reads)).toBeGreaterThan(0.55);
     expect(won('good', reads)).toBeGreaterThan(0.9);
     for (const habit of [greedy, stubborn, rotates]) expect(won('average', habit)).toBeLessThan(0.45);
