@@ -119,6 +119,8 @@ export interface SeasonMapView {
     warRules?: true;
     /** Battles are played by hand on land its owner prepared; the old battle kit is not used (2026-12-31). */
     assault?: true;
+    /** This season has no ruins (2026-12-31). */
+    ruins?: false;
     /** Prototype "kingdoms and passes" map: headlands and bays; `walls` = touching regions split by mountains. */
     kingdomsMap?: {
       walls: [string, string][];

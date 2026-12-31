@@ -1,11 +1,5 @@
 /** What a player reads before he opens a battle that waits for him: it is one try, so nothing here is a surprise. */
-import {
-  ASSAULT_TUNE,
-  isV6Unit,
-  v6BattleTerrain,
-  type AssaultView,
-  type SeasonMapView,
-} from '@mamalik/shared';
+import { isV6Unit, v6BattleTerrain, type AssaultView, type SeasonMapView } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { chipTime } from '../season/marchView.ts';
 import type { PanelModel } from '../ui/panel/blocks.ts';
@@ -61,7 +55,7 @@ export function assaultSheet(o: {
         : []),
       {
         k: 'text',
-        text: `المعركة ${arDigits(ASSAULT_TUNE.limit / 60_000)} دقيقة بالكتير، ومرة واحدة بس. لو قفلت اللعبة في النص بيتحسب اللي عملته.`,
+        text: 'مرة واحدة حتى لو قفلت اللعبة. لو ما كسبتش هتخسر خُمس اللي فاضلين معاك.',
         size: 14,
         tone: 'muted',
         center: true,

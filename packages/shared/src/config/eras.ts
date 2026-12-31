@@ -39,7 +39,7 @@ export const SEASON_ERAS: readonly [SeasonEraDef, SeasonEraDef, SeasonEraDef] = 
   {
     id: 1,
     nameAr: 'عصر التأسيس',
-    subtitleAr: 'التوسع، الأطلال الأولى، وخمس شخصيات أساسية',
+    subtitleAr: 'التوسع، وخمس شخصيات أساسية',
     startFraction: 0,
     unlockedUnits: ERA1_STARTER_UNITS,
     ruinsOpen: true,

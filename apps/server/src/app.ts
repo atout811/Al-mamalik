@@ -157,6 +157,8 @@ export interface AppDeps {
   readonly warRules?: boolean;
   /** New seasons get battles played by hand on prepared land (2026-12-31). Real rooms: `LIVE_SEASON`. */
   readonly assault?: boolean;
+  /** `false`: new seasons have no ruins (2026-12-31). Real rooms: `LIVE_SEASON`. */
+  readonly ruins?: boolean;
   readonly mapSeed?: () => string;
   /** Secret battle seeds (tests inject a fixed one). */
   readonly newSeed?: () => string;
@@ -340,6 +342,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         deps.battlePlan,
         deps.warRules,
         deps.assault,
+        deps.ruins,
       ),
     };
   });

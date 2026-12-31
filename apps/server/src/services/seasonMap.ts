@@ -34,6 +34,7 @@ import {
   type SeasonMapView,
   type UtcMillis,
   seasonHasAssault,
+  seasonHasRuins,
   seasonHasBattleKit,
   seasonHasBattlePlan,
   seasonHasWarRules,
@@ -80,6 +81,8 @@ export const LIVE_SEASON = {
   warRules: true,
   /** Built 2026-12-31, closed until Hesham opens it. */
   assault: false,
+  /** Removed by Hesham on 2026-12-31. */
+  ruins: false,
 } as const;
 
 /** Writes the plan's regions, roads, sites, slots and bandits; returns the new region ids by plan index. */
@@ -576,6 +579,7 @@ export async function readSeasonMap(
       ...(seasonHasBattlePlan(calendar?.config) ? { battlePlan: true as const } : {}),
       ...(seasonHasWarRules(calendar?.config) ? { warRules: true as const } : {}),
       ...(seasonHasAssault(calendar?.config) ? { assault: true as const } : {}),
+      ...(seasonHasRuins(calendar?.config) ? {} : { ruins: false as const }),
       ...(dailyClash ? { dailyClash: true } : {}),
     },
     ...(expedition ? { expedition } : {}),

@@ -23,6 +23,8 @@ export const {
   inner,
   lead,
   menHome,
+  menLeft,
+  strays,
   menIn,
   menOf,
   mySquad,

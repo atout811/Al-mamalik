@@ -49,6 +49,8 @@ export interface RuinsSheetInput {
   readonly charges: ExpeditionChargeState;
   /** Seasons with a battle kit: free traps or preparations left. */
   readonly kit?: { readonly free: number };
+  /** `false`: the season has no ruins, and the sheet tells its era alone. */
+  readonly ruins?: boolean;
   readonly unlockedRelics: readonly RelicId[];
   readonly selectedRelic: RelicId | null;
   readonly clearedRuins: readonly RuinPuzzleDef['id'][];
@@ -69,7 +71,9 @@ export function ruinsSheet(input: RuinsSheetInput): PanelModel {
     onClose,
   } = input;
   const openPuzzles = availableRuinPuzzles(eraState.era.id);
-  const blocks: Block[] = [{ k: 'title', text: 'الأطلال والعصور', color: 'blue' }];
+  const blocks: Block[] = [
+    { k: 'title', text: input.ruins === false ? 'العصور' : 'الأطلال والعصور', color: 'blue' },
+  ];
 
   // 1. Season Era Header & Progression
   blocks.push({ k: 'heading', text: `العصر ${arDigits(eraState.era.id)} · ${eraState.era.nameAr}` });
@@ -82,15 +86,20 @@ export function ruinsSheet(input: RuinsSheetInput): PanelModel {
           ? `${eraState.nextEra.nameAr} بعد ${formatDurationAr(eraState.nextEraInMs)}`
           : 'العصر الأخير مفتوح',
       },
-      { label: `شحنات الأطلال: ${arDigits(charges.charges)} / ${arDigits(charges.cap)}` },
-      {
-        label:
-          charges.nextRegenInMs > 0
-            ? `شحنة جديدة بعد ${formatDurationAr(charges.nextRegenInMs)}`
-            : 'الشحنات كاملة',
-      },
+      ...(input.ruins === false
+        ? []
+        : [
+            { label: `شحنات الأطلال: ${arDigits(charges.charges)} / ${arDigits(charges.cap)}` },
+            {
+              label:
+                charges.nextRegenInMs > 0
+                  ? `شحنة جديدة بعد ${formatDurationAr(charges.nextRegenInMs)}`
+                  : 'الشحنات كاملة',
+            },
+          ]),
     ],
   });
+  if (input.ruins === false) return { blocks, onClose };
 
   // 2. Relic Loadout Picker (1 Relic per army, active from Era 2)
   if (input.kit) {

@@ -5,7 +5,7 @@
 import type { V6xTerrain, V6xType } from './battleSimHex.ts';
 
 /** Raise it with every change here or in `battle/assault/`: a stored battle is played again only by the rules it had. */
-export const ASSAULT_VERSION = 101;
+export const ASSAULT_VERSION = 102;
 
 export const ASSAULT_SEASON = {
   /** The army stands at the border this long for its owner, then attacks by itself. Real time at every season speed. */
@@ -19,6 +19,8 @@ export const ASSAULT_SEASON = {
 /** What an owner has to build with. Each fort level lays one more wall piece, in the order he chose. */
 export const ASSAULT_PIECES = { walls: 10, traps: 2, fort: 3 } as const;
 export const ASSAULT_MOST = { men: 100, squads: 7 } as const;
+/** An army that goes home without the land loses this share of the men who still stand (owner decision 2026-12-31). */
+export const ASSAULT_RETREAT = 0.2;
 /** Health and blows of each soldier level over the first. */
 export const ASSAULT_LEVEL = 0.05;
 

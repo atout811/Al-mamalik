@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ASSAULT_RETREAT } from '../../config/assault.ts';
 import { duel, HABITS, lead } from './bots.ts';
 import { goesOn, OrdersSchema, play, replay, resume, type Order } from './orders.ts';
 import { built, CAMPS, fair } from './plan.ts';
@@ -41,13 +42,10 @@ describe('assault orders', () => {
     expect([goesOn([a], [a, c]), goesOn([a, c], [a]), goesOn([a], [c])]).toEqual([true, false, false]);
   });
 
-  it('nobody sent in is nobody lost, and the land is not taken', () => {
+  it("nobody sent in is a fifth lost on the way home, and none of them the ally's", () => {
     const o = outcome(replay(setup, 1, []));
-    expect(o).toEqual({
-      won: false,
-      lost: { attacker: {}, defender: {} },
-      allies: { attacker: 20, defender: 0 },
-    });
+    expect(o).toMatchObject({ won: false, lost: { defender: {} }, allies: { attacker: 20, defender: 0 } });
+    expect(menIn(o.lost.attacker)).toBe(Math.ceil(menIn(setup.attack.army) * ASSAULT_RETREAT));
     expect(outcome(replay(setup, 1, [{ do: 'leave', t: 0 }]))).toEqual(o);
   });
 

@@ -1,6 +1,6 @@
 /** Real rooms (owner decision, 2026-12-23): what a season started with the production options looks like. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SeasonMapView } from '@mamalik/shared';
+import { autoFormationRanks, RUIN_DETACHMENT, type SeasonMapView } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import { LIVE_SEASON } from './services/seasonMap.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
@@ -58,6 +58,22 @@ describe('a season in a real room', () => {
       `select jsonb_array_length(jsonb_path_query_first(config, '$.kingdomsMap.islands.isles')) as n from seasons where status = 'active'`,
     );
     expect(season?.n ?? 0).toBe(islands);
+    // No ruins in new seasons (2026-12-31), and no way in for an older client.
+    expect(map.season.ruins).toBe(false);
+    const ruin = await app.inject({
+      method: 'POST',
+      url: `/rooms/${room.id}/expedition`,
+      headers: as(1),
+      payload: {
+        revision: 0,
+        action: {
+          kind: 'fight',
+          puzzleId: 'phalanx_tomb',
+          squads: autoFormationRanks(RUIN_DETACHMENT, 'plain'),
+        },
+      },
+    });
+    expect(ruin.json().error).toBe('unit_unavailable');
     await app.close();
   });
 });

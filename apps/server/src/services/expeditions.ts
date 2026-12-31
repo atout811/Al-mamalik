@@ -23,6 +23,7 @@ import {
   type RuinPuzzleDef,
   type TerrainId,
   seasonHasBattleKit,
+  seasonHasRuins,
   type MarchKit,
 } from '@mamalik/shared';
 import { lockCommandSeason } from './seasonCommand.ts';
@@ -63,7 +64,12 @@ async function kingdomProgress(tx: Queryable, id: string, at: number) {
     { startsAt: start, endsAt: row.ends_at.getTime(), eraPlan: eraPlanFrom(row.config) },
     at,
   );
-  return { progress: row.expedition ?? newExpedition(start), era, kit: seasonHasBattleKit(row.config) };
+  return {
+    progress: row.expedition ?? newExpedition(start),
+    era,
+    kit: seasonHasBattleKit(row.config),
+    ruins: seasonHasRuins(row.config),
+  };
 }
 
 export async function readExpedition(
@@ -183,7 +189,7 @@ export async function resolveExpedition(
     const seasonId = await lockCommandSeason(tx, id, at);
     const state = await kingdomProgress(tx, id, at);
     const puzzle = RUIN_PUZZLES.find((p) => p.id === puzzleId);
-    if (!state || !puzzle || puzzle.minEra > state.era.id) throw new ApiError(409, 'unit_unavailable');
+    if (!state?.ruins || !puzzle || puzzle.minEra > state.era.id) throw new ApiError(409, 'unit_unavailable');
     const { progress, era } = state;
     const next = spendExpeditionCharge(progress.charges, progress.updatedAtMs, at);
     if (!next || progress.revision !== revision) throw new ApiError(409, 'expedition_changed');
