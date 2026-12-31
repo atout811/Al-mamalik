@@ -8,7 +8,6 @@
 import {
   BATTLE_KIT,
   FORMATION_V6,
-  homeGuardSize,
   MARCH_RULES,
   NIGHT_TRUCE,
   realHoursMs,
@@ -340,12 +339,11 @@ export function marchSheet(ui: MarchUi): PanelModel {
   const emptied = !ui.army && any && leavesEmpty(garrison, d.counts);
   if (any && !ui.army) {
     const left = stayingHome(garrison, d.counts);
-    const guard = homeGuardSize(from?.slots?.find((s) => s.building === 'fort')?.level ?? 0);
     blocks.push({
       k: 'text',
       liveKey: 'march-home',
       text: emptied
-        ? `⚠ هيفضل في البيت ${arDigits(0)}: الإقليم هيدافع عنه الحرس المجاني بس (${arDigits(guard)} حشد). أي حد يهجم عليه ممكن ياخده.`
+        ? `⚠ هيفضل في البيت ${arDigits(0)}: لو حد هجم على الإقليم مش هيلاقي جنود تدافع عنه.`
         : `هيفضل في البيت ${arDigits(left)}`,
       size: 14,
       tone: emptied ? 'bad' : 'muted',

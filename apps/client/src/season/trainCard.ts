@@ -11,7 +11,6 @@ import {
   TRAIN_UNITS,
   maxBatch,
   unitUnlocked,
-  withHomeGuard,
   type BuildQueueEntryView,
   type KingdomEconomyView,
   type MapViewRegion,
@@ -388,13 +387,11 @@ function noBarracksBlocks(r: MapViewRegion, ui: TrainUi): Block[] {
               bold: true,
             }).setOrigin(1, 0.5),
           );
-          const desc = kitText(
-            scene,
-            right,
-            58,
-            'الثكنة بتفتح تدريب الحشد والسيافة والرماحة والرماة في الإقليم ده.',
-            { size: 13, color: COLORS.inkSoft, width: room },
-          ).setOrigin(1, 0.5);
+          const desc = kitText(scene, right, 58, 'الثكنة بتفتح تدريب الجنود في الإقليم ده.', {
+            size: 13,
+            color: COLORS.inkSoft,
+            width: room,
+          }).setOrigin(1, 0.5);
           card.add(desc);
 
           let costContainer: Phaser.GameObjects.Container | null = null;
@@ -1230,14 +1227,5 @@ export function garrisonBlocks(_map: SeasonMapView, r: MapViewRegion, ui: TrainU
         { k: 'text', text: `${arDigits(total)} جندي جاهزين في الإقليم`, tone: 'ink', size: 14 },
       ]
     : [{ k: 'text', text: 'مفيش جنود في الإقليم ده لسه.', tone: 'muted' }];
-  const fort = r.slots?.find((s) => s.building === 'fort')?.level ?? 0;
-  const guard = withHomeGuard(r.garrison ?? {}, fort).militia;
-  if (guard > 0)
-    children.push({
-      k: 'text',
-      text: `حرس: ${arDigits(guard)} حشد مجاني بيدافع لو الإقليم فاضي أو القوات صغيرة`,
-      tone: 'muted',
-      size: 14,
-    });
   return [{ k: 'card', title: 'قوات الإقليم', children }];
 }

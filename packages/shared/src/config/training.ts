@@ -132,7 +132,4 @@ export const DESERTION_HOURLY_LOSS = 0.02;
 /** The player is warned (inbox + push) this long before gold is projected to hit 0. */
 export const GOLD_WARNING_HOURS = 3;
 
-/** GDD §8: a free militia of levy stands in every owned region whose garrison is smaller. It costs no upkeep and never marches. */
-export const HOME_GUARD = { base: 40, perFortLevel: 12 } as const;
-
 export type UpkeepPerHour = Pick<StockAmounts, 'food' | 'gold'>;
