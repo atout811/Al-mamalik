@@ -10,6 +10,7 @@ import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { activeWarning, battleRegion, isBattle, sheetPlan, stackOf } from './inboxView.ts';
 import { arrivalText } from './marchView.ts';
 import { newsTabs } from './newsTabs.ts';
+import { seasonByHand } from './seasonClock.ts';
 
 const CARD_H = 112;
 const BTN_H = 44;
@@ -138,7 +139,9 @@ export function inboxStack(
       () => ok(i.id),
       region ? () => goRegion(region) : null,
       null,
-      isBattle(i) && i.data.battleId ? () => watch(i.data.battleId as string, i.id, true) : null,
+      isBattle(i) && i.data.battleId && !seasonByHand()
+        ? () => watch(i.data.battleId as string, i.id, true)
+        : null,
     );
   });
   if (more > 0) {
@@ -268,7 +271,9 @@ export function inboxSheet(
           () => handlers.ok(i.id),
           region ? () => handlers.goRegion(region) : null,
           warning ? () => handlers.goWarning(warning) : null,
-          isBattle(i) && i.data.battleId ? () => handlers.watch(i.data.battleId as string, i.id, true) : null,
+          isBattle(i) && i.data.battleId && !seasonByHand()
+            ? () => handlers.watch(i.data.battleId as string, i.id, true)
+            : null,
         ),
         { k: 'gap', h: 8 },
       );

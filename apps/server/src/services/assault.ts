@@ -25,8 +25,6 @@ import { completeArrival } from './march.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
-/** The way an army goes in when nobody leads it: everybody up the middle. */
-const ALONE = assault.HABITS['all middle'] ?? { first: { x: 50, who: [] }, then: [50], gap: 0 };
 
 interface AssaultRow {
   id: string;
@@ -112,7 +110,7 @@ export async function completeAssault(
   const seed = newSeed();
   const setup = await readSetup(tx, row.army_id, row.region_id, firesAt);
   // Written down as if its owner had led it, so it is watched like any other battle.
-  const { b, orders } = assault.lead(setup, assaultSeed(seed), ALONE);
+  const { b, orders } = assault.lead(setup, assaultSeed(seed), assault.ALONE);
   await settle(tx, row, seed, setup, b, orders, firesAt);
 }
 

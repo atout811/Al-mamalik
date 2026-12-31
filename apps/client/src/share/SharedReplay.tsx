@@ -34,10 +34,7 @@ export function SharedReplay({ token }: { token: string }) {
     };
   }, [token]);
 
-  const fight = useMemo(
-    () => battle && watching(battle, null, { label: 'افتح اللعبة', go: home }),
-    [battle],
-  );
+  const fight = useMemo(() => battle && watching(battle, null, { label: 'افتح اللعبة', go: home }), [battle]);
   if (fight) return <AssaultGame shown={{ fight }} />;
   if (battle && (isCombatRanksLog(battle.log) || isCombatHexLog(battle.log)))
     return (

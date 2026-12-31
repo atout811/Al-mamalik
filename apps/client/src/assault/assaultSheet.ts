@@ -1,7 +1,6 @@
 /** What a player reads before he opens a battle that waits for him: it is one try, so nothing here is a surprise. */
 import {
   ASSAULT_TUNE,
-  V6_UNIT_NAMES,
   isV6Unit,
   v6BattleTerrain,
   type AssaultView,
@@ -11,7 +10,7 @@ import { arDigits } from '../digits.ts';
 import { chipTime } from '../season/marchView.ts';
 import type { PanelModel } from '../ui/panel/blocks.ts';
 import type { Army } from './engine.ts';
-import { LAND_LINE } from './words.ts';
+import { LAND_LINE, NAMES } from './words.ts';
 
 const regionName = (map: SeasonMapView, id: string): string =>
   map.regions.find((r) => r.id === id)?.name ?? 'الأرض';
@@ -30,8 +29,10 @@ export function assaultSheet(o: {
   const { map, view, now } = o;
   const region = map.regions.find((r) => r.id === view.regionId);
   const units = map.armies.find((a) => a.id === view.armyId)?.units ?? {};
-  const army: Army = Object.fromEntries(Object.entries(units).filter(([u, n]) => isV6Unit(u) && (n ?? 0) > 0));
-  const list = Object.entries(army).map(([u, n]) => `${arDigits(n ?? 0)} ${V6_UNIT_NAMES[u as keyof Army].nameAr}`);
+  const army: Army = Object.fromEntries(
+    Object.entries(units).filter(([u, n]) => isV6Unit(u) && (n ?? 0) > 0),
+  );
+  const list = Object.entries(army).map(([u, n]) => `${arDigits(n ?? 0)} ${NAMES[u as keyof Army]}`);
   return {
     onClose: o.onClose,
     blocks: [
@@ -40,10 +41,20 @@ export function assaultSheet(o: {
         k: 'text',
         text: view.open
           ? 'المعركة لسه مفتوحة، واللي عملته فيها محفوظ.'
-          : `جيشك واقف قدام ${kingdomName(map, view.otherKingdomId)}. هيهجم لوحده بعد ${chipTime(view.dueAt - now)}.`,
+          : `جيشك قدام ${kingdomName(map, view.otherKingdomId)}.`,
         size: 16,
         center: true,
       },
+      ...(view.open
+        ? []
+        : [
+            {
+              k: 'text' as const,
+              text: `لو مادخلتش هيهجم لوحده بعد ${chipTime(view.dueAt - now)}، من غير مهارات.`,
+              size: 16,
+              center: true,
+            },
+          ]),
       { k: 'card', title: 'جيشك', children: [{ k: 'text', text: list.join('، ') || 'مفيش جنود', size: 15 }] },
       ...(region?.terrain
         ? [{ k: 'text' as const, text: LAND_LINE[v6BattleTerrain(region.terrain)], size: 15, center: true }]
@@ -66,7 +77,7 @@ export function assaultSheet(o: {
         : [
             {
               k: 'button' as const,
-              label: 'جرّب بجيشك على معسكر تدريب',
+              label: 'اتدرّب بجيشك الأول',
               color: 'blue' as const,
               onTap: () => !o.busy && o.onPractise(army),
             },

@@ -139,7 +139,7 @@ export const banditPlan = (regionId: string): assault.Plan => {
   return assault.campPlan(id, roll);
 };
 /** What a kingdom has until its owner builds his own. */
-export const FIRST_PLAN: assault.Plan = assault.CAMPS.both;
+export const FIRST_PLAN: assault.Plan = assault.CAMPS.flag;
 
 const onlyV6 = (units: Readonly<Record<string, number | undefined>>): assault.Army =>
   Object.fromEntries(Object.entries(units).filter(([u, n]) => isV6Unit(u) && (n ?? 0) > 0));

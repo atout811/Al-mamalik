@@ -15,6 +15,7 @@ Everything up to 2026-12-30 is in [archive/2026-12-30/progress.md](archive/2026-
 | Work | Where | State |
 | --- | --- | --- |
 | `MAP-01`, `MAP-02`: districts map for 3 to 20 players, royal garden, reserved lands | on `main`, not in `LIVE_SEASON` | Merged 2026-12-31. Next: a real phone, then Hesham's word to switch new seasons to it |
+| `BAT-01` the assault: battles over land led by hand, and the owner builds his defence | on `main`, flag `assault` off in `LIVE_SEASON`; migration `20261231120000_assault` not on the live database | Works end to end in a local season (`pnpm playtest:start … --assault`). Seen in headless Edge at 360 to 430 px, **not on a real phone**, and not yet played by friends. Next: Hesham tries a local season, then his word. The trial page's code is `../Al-Mamalik-lanes`, `trial/assault` |
 | Fort tower (`BAL-04`), Haddam's order against it, no 8% for the defender | `t3/fort-tower-prototype`, not pushed, flag `fortTower` off | Prototype works. Waits for the shape of the battle (hand-led battle talks). A trap plus a level 3 tower gives the defender 80% |
 | `ECO-03`: resources from playing (camps, expedition, looting, monster twice, kingdom powers) | design in [al-mamalik-version-2.md](al-mamalik-version-2.md), bot study on `t3/land-economy-research` (not for merging) | Direction by Hesham 2026-12-31, numbers not approved. Bots are testing it |
 | Sanad's skills (`BAL-02`) | study on `t3/sanad-character-skills`, not pushed, not for merging | Stopped 2026-12-31. Hesham moved skills to the battle thread |

@@ -49,7 +49,6 @@ const run = (at: number) => {
   return processDueEvents(db, clock, {});
 };
 const troops = (region: string) => regionTroops(db, region) as Promise<Record<string, number>>;
-const count = async (region: string) => Object.values(await troops(region)).reduce((n, v) => n + v, 0);
 async function garrison(regionId: string, units: Record<string, number>) {
   await db.query('delete from garrisons where region_id = $1', [regionId]);
   for (const [u, n] of Object.entries(units))
@@ -268,8 +267,12 @@ it('nobody comes: the army attacks by itself, once', async () => {
   const one = await atBorder();
   await run(one.at + HOUR);
   const [row] = await battles();
-  expect(row?.log.orders.length).toBeGreaterThan(3);
-  expect(assault.replay(row!.log.setup, row!.log.seed, row!.log.orders).won).toBe(row?.result === 'attacker');
+  if (!row) throw new Error('no battle');
+  const { setup, seed, orders } = row.log;
+  expect(orders.length).toBeGreaterThan(3);
+  // Without its player it goes in, and calls none of its skills.
+  expect(orders.every((o: { do: string }) => o.do === 'drop')).toBe(true);
+  expect(assault.replay(setup, seed, orders).won).toBe(row.result === 'attacker');
   await db.query("update scheduled_events set status = 'pending' where type = 'assault_due'");
   await run(one.at + HOUR + MIN);
   expect(await battles()).toHaveLength(1);

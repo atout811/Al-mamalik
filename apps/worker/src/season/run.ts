@@ -14,7 +14,7 @@ import {
   seasonMapMaker,
 } from '../../../server/src/services/seasonMap.ts';
 import { setBattleSeedSource } from '../../../server/src/services/battles.ts';
-import { MAX_SEASON_PLAYERS, ROOM, toLocal, type SeasonMapView } from '@mamalik/shared';
+import { ASSAULT_VERSION, MAX_SEASON_PLAYERS, ROOM, toLocal, type SeasonMapView } from '@mamalik/shared';
 import { PERSONALITIES, getMap, hashSeed, mulberry32, visit, type Bot, type Ctx } from './bots.ts';
 import { renderV6, v6DayRow, type V6Day } from './reportV6.ts';
 import { checkInvariants, collectStats, renderReport, type DayRow } from './report.ts';
@@ -36,6 +36,8 @@ const battleKit = process.argv.includes('--kit');
 /** With --kit: targets, newer cues, the side ambush and the scout in words (2026-12-23). */
 const battlePlan = process.argv.includes('--plan');
 const warRules = process.argv.includes('--war');
+/** Battles over land led by hand (2026-12-31): the bots that come in time lead theirs, the rest attack alone. */
+const byHand = process.argv.includes('--assault');
 /** Bots that look in every hour from 09:00 to 23:00 Cairo, the way the real friends play, instead of 2 or 3 visits. */
 const keen = process.argv.includes('--keen');
 /** All seasons run Tactical Ranks (up to 100v100, sim_version 15). */
@@ -62,6 +64,7 @@ const app = buildApp({
   battleKit,
   battlePlan,
   warRules,
+  assault: byHand,
   makeMap:
     {
       kingdoms: kingdomsMapMaker,
@@ -201,8 +204,10 @@ const simVersions = await db.query<{ v: number; n: number }>(
 console.log(
   `March battles by sim_version: ${simVersions.map((r) => `v${r.v} x${r.n}`).join(', ') || 'none'}`,
 );
-if (simVersions.some((r) => r.v !== 15))
-  violations.push('a Tactical Ranks season fought a battle that is not sim_version 15');
+// A walk into land nobody guards is still a fight of the ranks.
+if (simVersions.some((r) => r.v !== 15 && !(byHand && r.v === ASSAULT_VERSION)))
+  violations.push(`a season fought a battle of another version: ${simVersions.map((r) => r.v).join(', ')}`);
+if (byHand) await printAssaults();
 const stats = await renderReport({
   db,
   seasonId,
@@ -224,6 +229,23 @@ mkdirSync(outDir, { recursive: true });
 writeFileSync(`${outDir}/.done`, new Date().toISOString());
 await db.close();
 process.exit(violations.length ? 1 : 0);
+
+/** Who won the battles over land, led by a bot or left to the army, against players and against guards. */
+async function printAssaults() {
+  const rows = await db.query<{ led: boolean; guards: boolean; n: number; won: number; secs: number }>(
+    `select a.opened_at is not null as led, b.defender_kingdom_id is null as guards, count(*)::int as n,
+       count(*) filter (where b.result = 'attacker')::int as won,
+       round(avg((b.log->'summary'->>'ms')::numeric / 1000))::int as secs
+     from battles b join assaults a on a.battle_id = b.id
+     where b.season_id = $1 and b.sim_version = $2 group by 1, 2 order by 1, 2`,
+    [seasonId, ASSAULT_VERSION],
+  );
+  const left = await db.query<{ status: string; n: number }>(
+    'select status, count(*)::int as n from assaults where season_id = $1 group by 1 order by 1',
+    [seasonId],
+  );
+  console.log(`assaults: ${JSON.stringify({ battles: rows, status: left })}`);
+}
 
 /** Districts map: how long free land lasts, when neighbours first fight, and where. */
 async function printDistricts() {

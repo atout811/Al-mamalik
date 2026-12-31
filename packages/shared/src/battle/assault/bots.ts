@@ -27,6 +27,8 @@ export interface Habit {
   readonly then: readonly number[];
   /** Between two drops of the main body. */
   readonly gap: number;
+  /** Never fires a skill. */
+  readonly plain?: true;
 }
 const all = (x: number, order: readonly Kind[] = HAND): Habit => ({
   first: { x, who: [] },
@@ -53,6 +55,8 @@ export const HABITS: Readonly<Record<string, Habit>> = {
   'two bait right': bait(86, 14, ['shieldbearer', 'hakim']),
   'slow middle': { first: { x: 50, who: [] }, then: [50], gap: 4500 },
 };
+/** An army whose player did not come: straight at the middle, and nobody to call its skills. */
+export const ALONE: Habit = { ...all(50), plain: true };
 const ORDER: readonly Kind[] = [
   'swordsman',
   'shieldbearer',
@@ -103,7 +107,7 @@ export function player(habit: Habit, seed: number, did?: (o: Order) => void): (b
         }
       }
     }
-    fire(b, want, r, did);
+    if (!habit.plain) fire(b, want, r, did);
   };
 }
 

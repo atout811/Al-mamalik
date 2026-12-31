@@ -105,7 +105,8 @@ export function nextTip(map: SeasonMapView, g: GuideState, ctx: TipCtx): Tip | n
       const price = BATTLE_KIT.traps.fire_trench.gold;
       const free = (map.expedition?.freeKits ?? 0) > 0;
       const guards = Object.values(capital.garrison ?? {}).reduce<number>((n, v) => n + (v ?? 0), 0);
-      if (!war || !map.season.battleKit || map.season.assault || guards < 10 || (!free && gold < price)) return null;
+      if (!war || !map.season.battleKit || map.season.assault || guards < 10 || (!free && gold < price))
+        return null;
       return {
         regionId: capital.id,
         text: `حط فخ في ${capital.name ?? 'عاصمتك'} ${free ? 'ببلاش' : `بـ ${arDigits(price)} دهب`} من «تجهيز». بيستنى لحد ما حد يدوسه، ومحدش يعرف بيه.`,

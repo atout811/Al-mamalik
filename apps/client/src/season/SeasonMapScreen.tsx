@@ -577,6 +577,7 @@ export function SeasonMapScreen({
     open: (assaultId: string) => void;
     watch: (battle: BattleReplayView, role: 'attacker' | 'defender' | null) => void;
     defend: (regionId: string) => void;
+    practise: (army: assault.Army) => void;
   } | null>(null);
   const openReplay = useCallback(
     (battleId: string, viewer?: SimSideId, why = false) => {
@@ -1685,7 +1686,12 @@ export function SeasonMapScreen({
     setAssaultId(id);
     nav.open('assault');
   };
-  assaultRef.current = { open: openAssault, watch: assaults.watch, defend: (id) => void assaults.defend(id) };
+  assaultRef.current = {
+    open: openAssault,
+    watch: assaults.watch,
+    defend: (id) => void assaults.defend(id),
+    practise: assaults.practise,
+  };
   const assaultView = map.assaults?.find((a) => a.id === assaultId && a.role === 'attacker');
   // It was fought meanwhile (the hour passed): the sheet has nothing to open.
   useEffect(() => {
@@ -3374,7 +3380,10 @@ export function SeasonMapScreen({
     const result = guideResult(inbox, guide);
     if (result) markGuide({ result });
   }, [inbox, guide, markGuide]);
-  const guideStep = useMemo<GuideStep | null>(() => computeGuideStep(map, guide, now), [map, guide, now]);
+  // An army at a border waits an hour: its line comes before any lesson or tip.
+  const atBorder = rawAdvisorAction?.target.kind === 'assault' || rawAdvisorAction?.target.kind === 'defend';
+  const lesson = useMemo<GuideStep | null>(() => computeGuideStep(map, guide, now), [map, guide, now]);
+  const guideStep = atBorder ? null : lesson;
   // After the steps: one tip a visit, and never in the visit the steps were part of. The castle's power and a kingdom
   // still without an army come first.
   useEffect(() => {
@@ -3383,6 +3392,7 @@ export function SeasonMapScreen({
   const tip = useMemo<Tip | null>(
     () =>
       tipSpent ||
+      atBorder ||
       guideStep ||
       !awaySettled ||
       /^(castle|onboard:(barracks|train)$)/.test(rawAdvisorAction?.id ?? '')
@@ -3393,7 +3403,18 @@ export function SeasonMapScreen({
             charges: chargeState?.charges ?? 0,
             only: visitTip,
           }),
-    [tipSpent, guideStep, awaySettled, rawAdvisorAction, map, guide, now, chargeState?.charges, visitTip],
+    [
+      tipSpent,
+      atBorder,
+      guideStep,
+      awaySettled,
+      rawAdvisorAction,
+      map,
+      guide,
+      now,
+      chargeState?.charges,
+      visitTip,
+    ],
   );
   const advisorVisible =
     !mapCovered && !anyModalOpen && !introVisible && !!(guideStep || tip || rawAdvisorAction);
@@ -3434,7 +3455,7 @@ export function SeasonMapScreen({
   }, [guideRegion]);
   // Nothing left to teach: the guide says goodbye once and the usual advisor takes over.
   const guideFinished =
-    guide.intro === 'yes' && !guide.done && !guideStep && guide.defended && !!economy && !map.finalStandings;
+    guide.intro === 'yes' && !guide.done && !lesson && guide.defended && !!economy && !map.finalStandings;
   useEffect(() => {
     if (!guideFinished) return;
     markGuide({ done: true });
@@ -3573,9 +3594,14 @@ export function SeasonMapScreen({
   const guideStepRef = useRef(guideStep);
   guideStepRef.current = guideStep;
   const openTraining = useCallback(() => {
+    if (mapRef.current.season.assault) {
+      markGuide({ battle: true });
+      assaultRef.current?.practise(assault.ARMY);
+      return;
+    }
     setArenaOpen(true);
     nav.open('arena');
-  }, [nav]);
+  }, [nav, markGuide]);
   const onGuideTap = useCallback(() => {
     const step = guideStepRef.current;
     if (!step) return;

@@ -30,7 +30,7 @@ import {
   type StockCost,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
-import { seasonClock, seasonWarRules } from './seasonClock.ts';
+import { seasonByHand, seasonClock, seasonWarRules } from './seasonClock.ts';
 import {
   countdown,
   durationText,
@@ -98,7 +98,9 @@ export const SLOT_EFFECT: Record<SlotBuilding, (level: number, rate?: number) =>
       ? `بتدرّب جنود: ${arDigits(100)} في حوالي ${durationText(hundredMs(l))}`
       : `بتدرّب جنود: دفعة لحد ${arDigits(maxBatch(l, true))}`,
   fort: (l) =>
-    `المدافعين بيخسروا معنويات أقل ${arDigits(Math.round((BATTLE_SIM_RANKS.fortMoraleResilience[l] ?? 0) * 100))}${PCT}`,
+    seasonByHand()
+      ? `${l === 1 ? 'قطعة سور زيادة' : l === 2 ? 'قطعتين سور زيادة' : `${arDigits(l)} قطع سور زيادة`} في دفاع الأرض دي`
+      : `المدافعين بيخسروا معنويات أقل ${arDigits(Math.round((BATTLE_SIM_RANKS.fortMoraleResilience[l] ?? 0) * 100))}${PCT}`,
   watchtower: (l) =>
     l >= 2
       ? 'يكشف أعداد كل نوع في الجيش اللي جاي عليك'

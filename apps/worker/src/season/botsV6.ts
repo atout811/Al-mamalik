@@ -6,6 +6,7 @@
 import {
   ATTACK_BUFF_IDS,
   ATTACK_PREP_IDS,
+  assault,
   ambushClosedOn,
   ambushFits,
   lineWithout,
@@ -22,6 +23,7 @@ import {
   eraPeaceUntil,
   unitsAtSeasonTime,
   v6BattleTerrain,
+  type AssaultOpening,
   type BattlePlanId,
   type MapViewRegion,
   type SeasonMapView,
@@ -113,6 +115,23 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
       power: CASTLE_POWERS[Math.floor(bot.rng() * CASTLE_POWERS.length)],
     });
 
+  // --- armies at a border (assault seasons): the bot leads them by a habit of its own ----------------------
+  for (const a of map.assaults ?? []) {
+    if (a.role !== 'attacker' || !a.armyId) continue;
+    const opened = await call('POST', 'assaults/start', { assaultId: a.id });
+    if (!opened.ok) continue;
+    const { setup, seed } = opened.body as unknown as AssaultOpening;
+    const habits = Object.values(assault.HABITS);
+    const habit = habits[Math.floor(bot.rng() * habits.length)];
+    if (!habit) continue;
+    const { orders } = assault.lead(setup, seed, habit);
+    await call('POST', 'assaults/finish', { assaultId: a.id, orders });
+  }
+  if (map.season.assault && bot.rng() < 0.1) {
+    const camps = Object.values(assault.CAMPS);
+    await call('PUT', 'defence', { regionId: null, plan: camps[Math.floor(bot.rng() * camps.length)] });
+  }
+
   // --- pacts: answer offers (60% accept), propose one to a neighbour sometimes ----------------------------
   if (bot.rng() < 0.5) {
     const inbox = await call('GET', 'inbox');
@@ -170,7 +189,7 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
   };
 
   // --- defence: server auto-fills; bots sometimes save a ready plan of their own ---------------------
-  for (const r of mine) {
+  for (const r of map.season.assault ? [] : mine) {
     const g = garrisonOf(r);
     if (total(g) < 20 || bot.rng() > (p === 'turtle' ? 0.5 : 0.15)) continue;
     await call('PUT', `regions/${r.id}/formation`, {
@@ -179,7 +198,7 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
   }
 
   // --- battle kit: a paid trap on the border land with most soldiers, when gold is not tight -----------
-  const kit = map.season.battleKit === true;
+  const kit = map.season.battleKit === true && !map.season.assault;
   const anyOf = <T>(list: readonly T[]): T => list[Math.floor(bot.rng() * list.length)] as T;
   const spare = p === 'turtle' ? 1.5 : 2.5;
   if (kit && cur('gold') > BATTLE_KIT.traps.fire_trench.gold * spare) {

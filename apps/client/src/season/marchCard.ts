@@ -36,7 +36,7 @@ import {
   type PrepChoice,
 } from '../ui/kitChoices.ts';
 import { kitPicker } from '../ui/kitPicker.ts';
-import { seasonClock } from './seasonClock.ts';
+import { seasonByHand, seasonClock } from './seasonClock.ts';
 import { arDigits } from '../digits.ts';
 import { isCombatV6, rosterUnits } from '../rules.ts';
 import { COLORS, kitText, setKitText, WORLD } from '../ui/kit/index.ts';
@@ -606,7 +606,9 @@ export function armySheet(ui: ArmySheetUi): PanelModel {
     if (warned.has(a.id))
       blocks.push({
         k: 'text',
-        text: 'جاي عليك. عدّل تشكيلة الإقليم أو ابعت جنود زيادة قبل ما يوصل.',
+        text: seasonByHand()
+          ? 'جاي عليك. جهّز دفاع الأرض أو ابعت جنود زيادة قبل ما يوصل.'
+          : 'جاي عليك. عدّل تشكيلة الإقليم أو ابعت جنود زيادة قبل ما يوصل.',
         size: 14,
         tone: 'bad',
       });
@@ -622,7 +624,7 @@ export function armySheet(ui: ArmySheetUi): PanelModel {
       blocks.push({
         k: 'buttons',
         items: [
-          { label: 'عدّل التشكيلة', onTap: () => !ui.busy && ui.onFormation(a) },
+          ...(seasonByHand() ? [] : [{ label: 'عدّل التشكيلة', onTap: () => !ui.busy && ui.onFormation(a) }]),
           {
             label: ui.confirmRecall === a.id ? 'أكيد؟ رجّعه' : 'رجّع الجيش',
             color: 'red',
