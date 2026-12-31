@@ -66,22 +66,26 @@ export function assaultSheet(o: {
         tone: 'muted',
         center: true,
       },
+      // Side by side: on a small phone the second one would hide below the edge.
       {
-        k: 'button',
-        label: view.open ? 'كمّل المعركة' : 'ادخل المعركة',
-        color: 'red',
-        onTap: () => !o.busy && o.onStart(),
+        k: 'buttons',
+        items: [
+          {
+            label: view.open ? 'كمّل المعركة' : 'ادخل المعركة',
+            color: 'red',
+            onTap: () => !o.busy && o.onStart(),
+          },
+          ...(view.open
+            ? []
+            : [
+                {
+                  label: 'اتدرّب الأول',
+                  color: 'blue' as const,
+                  onTap: () => !o.busy && o.onPractise(army),
+                },
+              ]),
+        ],
       },
-      ...(view.open
-        ? []
-        : [
-            {
-              k: 'button' as const,
-              label: 'اتدرّب بجيشك الأول',
-              color: 'blue' as const,
-              onTap: () => !o.busy && o.onPractise(army),
-            },
-          ]),
     ],
   };
 }

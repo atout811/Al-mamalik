@@ -33,6 +33,15 @@ const final = (err: unknown): boolean =>
   err.status !== 401 &&
   err.status !== 429;
 
+/** The camp's guards, as many as the army that trains on them: 45 men learn nothing from 96. */
+export function asMany(army: Army): Army {
+  const men = (a: Army) => Object.values(a).reduce((n, v) => n + (v ?? 0), 0);
+  const share = men(army) / men(GARRISON);
+  return Object.fromEntries(
+    Object.entries(GARRISON).map(([kind, n]) => [kind, Math.max(1, Math.round((n ?? 0) * share))]),
+  );
+}
+
 /** A stored battle to watch again; null when today's rules cannot fight it as it was. */
 export function watching(
   battle: BattleReplayView,
@@ -201,7 +210,7 @@ export function useAssault(o: {
             plan: CAMPS.both,
             terrain: 'plain',
             attack: { army: assault.pick(army) },
-            defence: { army: GARRISON },
+            defence: { army: asMany(assault.pick(army)) },
           },
           seed: Math.floor(Math.random() * 1e9),
           orders: [],
