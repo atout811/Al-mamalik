@@ -157,8 +157,7 @@ describe('bottomNav & myArmiesSheet', () => {
           spearman: 33,
           cavalry: 17,
           archer: 18,
-          catapult: 11,
-          healer: 1,
+          healer: 12,
         },
       },
     ];

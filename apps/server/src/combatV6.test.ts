@@ -123,7 +123,7 @@ describe('V6 training', () => {
   it('shared rules: V6 seasons take only the seven V6 types, old seasons never the four V6-only ones', () => {
     const base = { regionOwned: true, barracksLevel: 1, count: 1, running: false, waiting: 0 } as const;
     for (const u of V6_UNITS) expect(planTrain({ ...base, unit: u, combatV6: true }).ok).toBe(true);
-    for (const u of ['levy', 'spearman', 'healer', 'catapult'])
+    for (const u of ['levy', 'spearman', 'healer'])
       expect(planTrain({ ...base, unit: u, combatV6: true })).toEqual({
         ok: false,
         error: 'unit_unavailable',

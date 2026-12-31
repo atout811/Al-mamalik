@@ -133,7 +133,7 @@ function unitIcon(
   return scene.add
     .image(x, y, key, 0)
     .setOrigin(0.5, (78 - height / 2) / 88)
-    .setScale(size / (u === 'cavalry' || u === 'catapult' ? 64 : 56));
+    .setScale(size / (u === 'cavalry' ? 64 : 56));
 }
 function rowFrame(scene: Phaser.Scene, y: number, w: number, h: number, warm: boolean) {
   const row = scene.add.container(0, y, [new Patch(scene, 'paper', 0, 0, w, h, 0.5)]);
@@ -718,12 +718,7 @@ function drawCounterMarks(
     if (beats.length) drawMark('بيغلب', beats, true);
     if (beatenBy.length) drawMark('بيخسر قدام', beatenBy, false);
   } else {
-    const hint =
-      u === 'catapult'
-        ? 'بتكسر الأسوار ورماة الأبراج من بعيد'
-        : u === 'healer'
-          ? 'بيعالج الفرق اللي جنبه في المعركة'
-          : 'وحدة عامة رخيصة بدون مضاد';
+    const hint = u === 'healer' ? 'بيعالج الفرق اللي جنبه في المعركة' : 'وحدة عامة رخيصة بدون مضاد';
     holder.add(kitText(scene, w - 14, 48, hint, { size: 12, color: COLORS.inkSoft }).setOrigin(1, 0.5));
   }
 }

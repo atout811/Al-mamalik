@@ -711,7 +711,6 @@ export async function startMarch(
         : await armyUnits(tx, cmd.armyId);
     if (armyTotal(units) <= 0) throw new ApiError(409, 'bad_units');
     const combatV6 = await seasonIsCombatV6(tx, seasonId);
-    if ((units.catapult ?? 0) > 0) throw new ApiError(409, 'unit_unavailable');
 
     // The road: adjacent, or a path through own regions (the target is the only foreign stop).
     const clash = await seasonClashClock(tx, seasonId);

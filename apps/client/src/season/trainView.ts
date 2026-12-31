@@ -32,7 +32,6 @@ const UNIT_NAME_BASE: Record<SimUnit, string> = {
   spearman: 'رمّاح',
   archer: 'رامي',
   healer: 'حكيم',
-  catapult: 'منجنيق',
   cavalry: 'فارس',
 };
 const UNIT_PLURAL_BASE: Record<SimUnit, string> = {
@@ -41,7 +40,6 @@ const UNIT_PLURAL_BASE: Record<SimUnit, string> = {
   spearman: 'رماحة',
   archer: 'رماة',
   healer: 'حكماء',
-  catapult: 'مجانيق',
   cavalry: 'فرسان',
 };
 
@@ -66,8 +64,7 @@ export const UNIT_ROLE: Record<SimUnit, string> = {
   spearman: 'بيمسك الخط قدام السيافة',
   archer: 'بيضرب من بعيد',
   healer: 'بيعالج اللي جنبه',
-  catapult: 'بيكسر الأسوار من بعيد',
-  cavalry: 'سريع، بيكسر الرماة والمجانيق',
+  cavalry: 'سريع، بيكسر الرماة',
 };
 
 /** Level of the finished barracks standing in the region (0 = none; an unfinished one does not count). */
@@ -143,7 +140,6 @@ export function trainBlocker(
     barracksLevel: barracksLevel(r),
     unit,
     count,
-    combatV2: false,
     combatV3: false,
     combatV4: false,
     combatV5: false,

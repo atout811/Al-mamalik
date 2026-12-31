@@ -72,13 +72,11 @@ export interface TrainRequest {
   /** Level of the finished barracks in the region; 0 if none (or still being built). */
   readonly barracksLevel: number;
   readonly unit: string;
-  /** The season fights with Combat V2: the catapult may be trained. */
-  readonly combatV2?: boolean;
-  /** The season fights with Combat V3: both catapult and cavalry may be trained. */
+  /** The season fights with Combat V3: cavalry may be trained. */
   readonly combatV3?: boolean;
-  /** The season fights with Combat V4: both catapult and cavalry may be trained. */
+  /** The season fights with Combat V4: cavalry may be trained. */
   readonly combatV4?: boolean;
-  /** The season fights with Combat V5: both catapult and cavalry may be trained. */
+  /** The season fights with Combat V5: cavalry may be trained. */
   readonly combatV5?: boolean;
   /** The season fights with Combat V6: only the seven V6 types may be trained. */
   readonly combatV6?: boolean;
@@ -105,11 +103,7 @@ export function planTrain(r: TrainRequest): BatchPlan {
   if (r.barracksLevel < 1) return { ok: false, error: 'no_barracks' };
   if (r.combatV6) {
     if (!isV6Unit(r.unit)) return { ok: false, error: 'unit_unavailable' };
-  } else if (
-    !isSimUnit(r.unit) ||
-    (r.unit === 'catapult' && !r.combatV2 && !r.combatV3 && !r.combatV4 && !r.combatV5) ||
-    (r.unit === 'cavalry' && !r.combatV3 && !r.combatV4 && !r.combatV5)
-  )
+  } else if (!isSimUnit(r.unit) || (r.unit === 'cavalry' && !r.combatV3 && !r.combatV4 && !r.combatV5))
     return { ok: false, error: 'unit_unavailable' };
   if (!unitUnlocked(r.unit, r.barracksLevel, r.combatV6)) return { ok: false, error: 'unit_locked' };
   if (!Number.isInteger(r.count) || r.count < 1) return { ok: false, error: 'bad_count' };

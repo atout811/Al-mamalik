@@ -108,7 +108,7 @@ export interface RoomLobby {
     myKingdomId: string | null;
     /** Absent from an older server: a normal season. */
     settings?: { days: number; speed: number; truce: boolean; paced?: true };
-    /** Combat V2 test ruleset (cohesion, catapult). Absent: the normal rules. */
+    /** Combat V2 test ruleset (cohesion). Absent: the normal rules. */
     combatV2?: true;
     /** Combat V3 ruleset (heavy cavalry, abilities, synergies). Absent: not V3. */
     combatV3?: true;

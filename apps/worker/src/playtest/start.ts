@@ -30,7 +30,7 @@ const { values } = parseArgs({
     players: { type: 'string' },
     speed: { type: 'string' },
     reset: { type: 'boolean' },
-    /** Seed the new season with the opt-in Combat V2 ruleset (M2 cohesion + catapult). */
+    /** Seed the new season with the opt-in Combat V2 ruleset (M2 cohesion). */
     'combat-v2': { type: 'boolean' },
     /** Seed the new season with the Combat V3 ruleset (cavalry, abilities, synergies). */
     'combat-v3': { type: 'boolean' },

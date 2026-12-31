@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pathHours } from '../army/march.ts';
 import { MARCH_RULES } from '../config/march.ts';
 import { isTruce } from '../time/truce.ts';
@@ -31,13 +31,13 @@ describe('march time', () => {
   it('the slowest unit sets the pace and no march is shorter than 3 hours', () => {
     expect(armyMarchHours(1, { levy: 10 })).toBe(3);
     expect(armyMarchHours(9, { levy: 10 })).toBe(9);
-    expect(armyMarchHours(9, { levy: 10, catapult: 2 })).toBeCloseTo(9 / 0.75);
+    expect(armyMarchHours(9, { cavalry: 10, levy: 2 })).toBe(9);
     expect(() => armyMarchHours(3, {})).toThrow();
   });
 
   it('arrives when the clock says, and warns immediately at departure', () => {
-    const t = planMarchTimes(cairo(10), 8, { catapult: 10, levy: 5 });
-    expect(t.arrivesAt - cairo(10)).toBeCloseTo((8 / 0.75) * H, -3);
+    const t = planMarchTimes(cairo(10), 8, { cavalry: 10, levy: 5 });
+    expect(t.arrivesAt - cairo(10)).toBeCloseTo(8 * H, -3);
     expect(t.warnAt).toBe(cairo(10));
   });
 
@@ -66,13 +66,21 @@ describe('march time', () => {
 });
 
 describe('marchDrag', () => {
+  // No current unit is slower than a foot soldier, so the hakim is slowed here to keep the rule covered.
+  const speeds = MARCH_RULES.unitSpeed as Record<string, number>;
+  beforeAll(() => {
+    speeds.healer = 0.75;
+  });
+  afterAll(() => {
+    speeds.healer = 1;
+  });
   const fast = { speed: 8, truce: false };
   it('names the slowest unit and when the rest would arrive without it', () => {
-    const units = { levy: 13, swordsman: 28, spearman: 18, archer: 20, catapult: 2 };
+    const units = { levy: 13, swordsman: 28, spearman: 18, archer: 20, healer: 2 };
     const route = 3.5 / 0.75; // one mountain road
     expect(planMarchTimes(cairo(12), route, units, fast).arrivesAt - cairo(12)).toBe(2_800_000); // 46.7 min
     const drag = marchDrag(cairo(12), route, units, fast);
-    expect(drag?.units).toEqual(['catapult']);
+    expect(drag?.units).toEqual(['healer']);
     expect(((drag?.arrivesAt ?? 0) - cairo(12)) / 60_000).toBeCloseTo(35, 2);
   });
 
@@ -80,17 +88,16 @@ describe('marchDrag', () => {
     expect(marchDrag(cairo(12), 8, { levy: 5, archer: 5, cavalry: 5 })).toBeNull();
   });
 
-  it('every foot soldier walks at the same pace; cavalry is faster and the catapult slower', () => {
-    for (const unit of ['levy', 'swordsman', 'spearman', 'archer', 'healer'] as const)
+  it('every foot soldier walks at the same pace; cavalry is faster', () => {
+    for (const unit of ['levy', 'swordsman', 'spearman', 'archer'] as const)
       expect(armyMarchSpeed({ [unit]: 1 })).toBe(1);
     expect(armyMarchSpeed({ cavalry: 1 })).toBeGreaterThan(1);
-    expect(armyMarchSpeed({ catapult: 1 })).toBeLessThan(1);
   });
 
   it('is null when the whole army walks at one pace, or the minimum march hides the difference', () => {
-    expect(marchDrag(cairo(12), 8, { catapult: 5 })).toBeNull();
+    expect(marchDrag(cairo(12), 8, { healer: 5 })).toBeNull();
     expect(marchDrag(cairo(12), 8, { levy: 5, archer: 5 })).toBeNull();
-    expect(marchDrag(cairo(12), 1, { levy: 5, catapult: 1 })).toBeNull();
+    expect(marchDrag(cairo(12), 1, { levy: 5, healer: 1 })).toBeNull();
   });
 });
 

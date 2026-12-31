@@ -39,7 +39,7 @@ function draftUi(clock: SeasonClock, opts: Opts = {}): MarchUi {
         name: 'تل',
         terrain: 'plains',
         ownerId: 'me',
-        garrison: { swordsman: 20, catapult: 2 },
+        garrison: { swordsman: 20, archer: 2 },
         slots: [],
       },
       { id: 'b', name: 'جبل', terrain: 'mountain', ownerId: 'foe', isCapital: false },
@@ -50,7 +50,7 @@ function draftUi(clock: SeasonClock, opts: Opts = {}): MarchUi {
     draft: {
       from: 'a',
       target: 'b',
-      counts: { swordsman: 20, catapult: 2 },
+      counts: { swordsman: 20, archer: 2 },
       formation: { kind: 'auto' },
       goal: 'occupy',
       raidAction: 'loot',
@@ -152,8 +152,8 @@ describe('march sheet timing lines', () => {
   const fast = { speed: 8, truce: false } as SeasonClock;
 
   it('names the unit that slows the army and the arrival without it', () => {
-    const text = lines(fast, { slow: { units: ['catapult'], arrivesAt: NOW + 39 * MIN } });
-    expect(text).toContain(`الأبطأ: مجانيق. من غيره يوصل بعد ${arDigits(39)} د`);
+    const text = lines(fast, { slow: { units: ['swordsman'], arrivesAt: NOW + 39 * MIN } });
+    expect(text).toContain(`الأبطأ: هدّامين. من غيره يوصل بعد ${arDigits(39)} د`);
     expect(lines(fast).some((t) => t.includes('الأبطأ'))).toBe(false);
   });
 

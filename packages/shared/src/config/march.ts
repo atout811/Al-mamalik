@@ -5,14 +5,13 @@
 import type { SimUnit } from './battleSim.ts';
 
 export const MARCH_RULES = {
-  /** Relative pace per unit; the army walks at its slowest unit's pace (GDD §7). 1 = every foot soldier; only heavy gear is slower. */
+  /** Relative pace per unit; the army walks at its slowest unit's pace (GDD §7). 1 = every foot soldier. */
   unitSpeed: {
     levy: 1,
     spearman: 1,
     swordsman: 1,
     archer: 1,
     healer: 1,
-    catapult: 0.75,
     cavalry: 1.2,
   } as Readonly<Record<SimUnit, number>>,
   /** What one soldier carries home when a raid loots (total over all resources). */
@@ -22,7 +21,6 @@ export const MARCH_RULES = {
     swordsman: 12,
     archer: 8,
     healer: 4,
-    catapult: 2,
     cavalry: 16,
   } as Readonly<Record<SimUnit, number>>,
   /** Per-soldier carry capacity scaled for 100-man Tactical Ranks armies (`÷ ~8.3`, same total loot cap). */
@@ -32,7 +30,6 @@ export const MARCH_RULES = {
     swordsman: 1.5,
     archer: 1,
     healer: 0.5,
-    catapult: 0.25,
     cavalry: 2,
   } as Readonly<Record<SimUnit, number>>,
   /** Raid loot: at most this share of each resource in the defender's stockpile (GDD §8: ≤ 20%). */
