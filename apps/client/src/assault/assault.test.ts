@@ -8,6 +8,7 @@ import { computeNextAction } from '../season/nextAction.ts';
 import { setSeasonClock } from '../season/seasonClock.ts';
 import { assaultSheet } from './assaultSheet.ts';
 import { dropUnsent, keepUnsent, unsent } from './left.ts';
+import { asMany } from './useAssault.ts';
 
 const NOW = Date.UTC(2026, 11, 31, 12);
 const view = (o: Partial<AssaultView> = {}): AssaultView => ({
@@ -90,4 +91,12 @@ it('a fort is told as wall pieces only where the owner builds his defence', () =
   expect(SLOT_EFFECT.fort(3)).toBe('٣ قطع سور زيادة في دفاع الأرض دي');
   setSeasonClock({ season: {} } as unknown as SeasonMapView);
   expect(SLOT_EFFECT.fort(1)).toContain('معنويات');
+});
+
+it('training sends about as many guards as the army that trains', () => {
+  const men = (a: object) => Object.values(a).reduce((n: number, v: number) => n + v, 0);
+  for (const n of [6, 15, 30]) {
+    const army = { archer: n, halberdier: n, shieldbearer: n };
+    expect(Math.abs(men(asMany(army)) - 3 * n)).toBeLessThanOrEqual(6);
+  }
 });
