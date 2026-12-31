@@ -6,8 +6,9 @@ Everything up to 2026-12-30 is in [archive/2026-12-30/progress.md](archive/2026-
 
 ## Live
 
-- `codex/deploy-playtest` at `607f0e9` (2026-12-31): the cleanup, the resource arrows, the 150 cap on returning soldiers, full 100 from a
-  saved 8-squad formation, and the (+) button of the soldier picker. No migration. Site and API checked live; none of it on a real phone.
+- `codex/deploy-playtest` at `f0a09e0` (2027-01-01, Hesham's word): everything on `main`. Players see only that the ruins are gone; the
+  assault, the den and the districts map are there but closed in `LIVE_SEASON`, to be opened together for the season that tries all
+  of it. The assault's migration went first. Site and API checked live; none of it on a real phone.
 - The trial season in the room «تيست» ended on 2026-12-30. No season is running; the next one starts with the war rules.
 
 ## Active
@@ -15,7 +16,7 @@ Everything up to 2026-12-30 is in [archive/2026-12-30/progress.md](archive/2026-
 | Work | Where | State |
 | --- | --- | --- |
 | `MAP-01`, `MAP-02`: districts map for 3 to 20 players, royal garden, reserved lands | on `main`, not in `LIVE_SEASON` | Merged 2026-12-31. Next: a real phone, then Hesham's word to switch new seasons to it |
-| `BAT-01` the assault: battles over land led by hand, and the owner builds his defence | on `main`, flag `assault` off in `LIVE_SEASON`; migration `20261231120000_assault` is on the live database since 2026-12-31, so `main` can be deployed | Works end to end in a local season (`pnpm playtest:start … --assault`). Seen in headless Edge at 360 to 430 px, **not on a real phone**, and not yet played by friends. Next: Hesham tries a local season, then his word. The trial page's code is `../Al-Mamalik-lanes`, `trial/assault` |
+| `BAT-01` the assault: battles over land led by hand, and the owner builds his defence | on `main`, flag `assault` off in `LIVE_SEASON`; migration `20261231120000_assault` and the code are live since 2027-01-01 | Works end to end in a local season (`pnpm playtest:start … --assault`). Seen in headless Edge at 360 to 430 px, **not on a real phone**, and not yet played by friends. Next: Hesham tries a local season, then his word. The trial page's code is `../Al-Mamalik-lanes`, `trial/assault` |
 | Fort tower (`BAL-04`), Haddam's order against it, no 8% for the defender | `t3/fort-tower-prototype`, not pushed, flag `fortTower` off | Prototype works. Waits for the shape of the battle (hand-led battle talks). A trap plus a level 3 tower gives the defender 80% |
 | `ECO-03`: resources from playing (camps, expedition, looting, monster twice, kingdom powers) | design in [al-mamalik-version-2.md](al-mamalik-version-2.md), bot study on `t3/land-economy-research` (not for merging) | Direction by Hesham 2026-12-31, numbers not approved. Bots: waste fixed, the evening player still runs out of land. Storm corridor trial on `trial/storm-path`: Hesham found the fight fun, asked for a free army of 100 and approved the rest of the path; all four stages and the beast are on the trial page (2027-01-01), played in headless Edge only, not seen on a real phone. Bots with 60 soldiers at the start (he approved the test, not the rule) are running |
 | Sanad's skills (`BAL-02`) | study on `t3/sanad-character-skills`, not pushed, not for merging | Stopped 2026-12-31. Hesham moved skills to the battle thread |
