@@ -10,6 +10,7 @@ import { play, prepare, setBattleMusic, setMusicPace } from '../../ui/sound.ts';
 import { beastArt } from '../beastLayer.ts';
 import { inCubic, inOut, linear, outBack, outCubic } from './clock.ts';
 import {
+  calls,
   burnTick,
   canAct,
   coatsOf,
@@ -45,7 +46,7 @@ import {
   type Struck,
 } from './duel.ts';
 import { Effects, FX, FX_KEY, makeTextures } from './fx.ts';
-import { Men } from './men.ts';
+import { Men, type Levy } from './men.ts';
 import { beats, charge, healing, icon, pots, spears, topple, type Point, type Stage } from './moves.ts';
 import type { PadState } from './pad.ts';
 import { Theatre, near, WIDTH } from './theatre.ts';
@@ -82,7 +83,7 @@ const BROKEN: Record<Limb, string> = {
 /** Her sting, up and forward: she will strike with it. */
 const HIGH_TIP = { x: 52, y: -58 } as const;
 /** In the trial the coats change every day, so all who play today meet the same scorpion. */
-const season = (): number => {
+export const season = (): number => {
   const asked = new URLSearchParams(location.search).get('d');
   return asked === null ? Math.floor(Date.now() / 86_400_000) : Number(asked) || 0;
 };
@@ -113,7 +114,9 @@ export class TurnScene extends Theatre implements Stage {
   get held(): boolean {
     return this.duel.open !== null;
   }
-  readonly calls = DUEL.tend.most;
+  get calls(): number {
+    return calls(this.duel);
+  }
   get wounded(): number {
     return this.duel.wounded;
   }
@@ -131,6 +134,12 @@ export class TurnScene extends Theatre implements Stage {
   /** The last thing said about a front line that could not hold her. */
   protected slipped = false;
   protected picks: readonly Squad[] = [];
+  /** More squads than three close up in lines. */
+  protected readonly crowded: boolean = false;
+  /** Who marches, and how many of each. */
+  protected levy(): readonly (Squad | Levy)[] {
+    return this.picks;
+  }
   protected smoulder = 0;
   protected arrows: Phaser.GameObjects.Image[] = [];
   /** Her health as the bar shows it: the pale part runs after the real one. */
@@ -193,7 +202,15 @@ export class TurnScene extends Theatre implements Stage {
     const high = this.add.container(0, 0);
     this.fx = new Effects(this, this.clock, high, low);
     this.world.add([this.ground, low, this.rig.tail, this.rig.body, this.rig.arms, this.menBox, high]);
-    this.men = new Men(this, this.menBox, low, this.fx, { w: WIDTH, front: this.front }, DUEL.men);
+    this.men = new Men(
+      this,
+      this.menBox,
+      low,
+      this.fx,
+      { w: WIDTH, front: this.front },
+      DUEL.men,
+      this.crowded,
+    );
     this.add.image(WIDTH / 2, this.h / 2, 'turn-edge').setDisplaySize(WIDTH * 1.5, this.h * 1.25);
     this.flash = this.add.rectangle(0, 0, WIDTH, this.h, 0xffffff).setOrigin(0).setAlpha(0);
     this.makeHud();
@@ -514,7 +531,7 @@ export class TurnScene extends Theatre implements Stage {
     this.shown = { now: 1, trail: 1 };
     for (const a of this.arrows) a.destroy();
     this.arrows = [];
-    this.men.enlist(this.picks);
+    this.men.enlist(this.levy());
     this.men.form(260);
     const { rig } = this;
     rig.image.setTexture('beast-body');

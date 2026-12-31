@@ -162,6 +162,10 @@ export interface Duel {
   /** Her attack is broken off: she loses this turn. */
   stopped: boolean;
   burn: { turns: number; hit: number };
+  /** What each squad set out with. */
+  readonly full: Readonly<Record<Squad, number>>;
+  /** An army of any make: how much the size of a squad tells, and its men against the usual sixty. */
+  readonly free: { readonly per: number; readonly grow: number; readonly scale: number } | null;
 }
 
 export type Rng = () => number;
@@ -203,6 +207,7 @@ export function newDuel(
   picked: readonly Squad[] = ['sanad', 'haddam', 'watar'],
   coats: Readonly<Record<Limb, Coat>> = coatsOf(0),
   rng: Rng = seeded(1),
+  army?: { readonly men: Partial<Record<Squad, number>>; readonly per: number; readonly grow: number },
 ): Duel {
   const part = (limb: Limb): Part => ({
     coat: coats[limb],
@@ -210,10 +215,14 @@ export function newDuel(
     life: DUEL.limb,
   });
   const mine = SQUADS.filter((s) => picked.includes(s));
+  const full = { ...none(), ...(army?.men ?? Object.fromEntries(picked.map((s) => [s, DUEL.men]))) };
+  const sum = SQUADS.reduce((n, s) => n + full[s], 0);
   const d: Duel = {
     health: DUEL.health,
     picked: mine,
-    men: { ...none(), ...Object.fromEntries(picked.map((s) => [s, DUEL.men])) },
+    men: { ...full },
+    full,
+    free: army ? { per: army.per, grow: army.grow, scale: sum / (DUEL.men * PICKS) } : null,
     wounded: 0,
     turn: 0,
     parts: { tail: part('tail'), claws: part('claws'), belly: part('belly') },
@@ -229,6 +238,10 @@ export function newDuel(
 }
 
 export const total = (d: Duel): number => SQUADS.reduce((n, s) => n + d.men[s], 0);
+/** How much a squad weighs: 1 for a full one. In a free army twice the men are not twice as strong. */
+export const might = (d: Duel, s: Squad): number =>
+  d.free ? (d.men[s] / d.free.per) ** d.free.grow : d.men[s] / DUEL.men;
+const scaled = (d: Duel, n: number): number => n * (d.free?.scale ?? 1);
 export const off = (d: Duel, limb: Limb): boolean => d.parts[limb].life <= 0;
 /** Who stands in front now, and who behind on her left and right. */
 export function ranks(d: Duel): { front: Squad; sides: readonly Squad[] } {
@@ -239,7 +252,7 @@ export function ranks(d: Duel): { front: Squad; sides: readonly Squad[] } {
 export const canAct = (d: Duel, s: Squad): boolean => d.men[s] > 0 && (s !== 'balsam' || d.wounded >= 1);
 export const raging = (d: Duel): boolean => d.health <= DUEL.health * DUEL.rageAt;
 export const outcome = (d: Duel): 'won' | 'lost' | 'night' | null =>
-  d.health <= 0 ? 'won' : total(d) < DUEL.breaks ? 'lost' : d.turn >= DUEL.sunset ? 'night' : null;
+  d.health <= 0 ? 'won' : total(d) < scaled(d, DUEL.breaks) ? 'lost' : d.turn >= DUEL.sunset ? 'night' : null;
 
 /** She shows what comes next: never the limb she has just used, while she has another. */
 export function raise(d: Duel, rng: Rng): void {
@@ -311,7 +324,7 @@ export function takeBlow(d: Duel, blow: Blow, grade: Grade): Record<Squad, numbe
   const share =
     grade === 'miss' ? 1 : grade === 'ok' ? DUEL.okShare : fits(front, blow.kind) ? 0 : DUEL.front.leak;
   const lost = none();
-  let left = Math.round(DUEL.blow[blow.kind] * weight(front, blow.kind) * share);
+  let left = Math.round(scaled(d, DUEL.blow[blow.kind]) * weight(front, blow.kind) * share);
   for (; left > 0 && total(d) > 0; left--) {
     const s = ranks(d).front;
     d.men[s] -= 1;
@@ -366,8 +379,8 @@ export interface Struck {
 function lift(d: Duel, n: number): Record<Squad, number> {
   const up = none();
   for (let i = Math.min(Math.floor(d.wounded), n); i > 0; i--) {
-    const s = [...d.picked].sort((a, b) => d.men[a] - d.men[b])[0];
-    if (!s || d.men[s] >= DUEL.men) break;
+    const s = [...d.picked].sort((a, b) => d.full[b] - d.men[b] - (d.full[a] - d.men[a]))[0];
+    if (!s || d.men[s] >= d.full[s]) break;
     d.men[s] += 1;
     up[s] += 1;
     d.wounded -= 1;
@@ -383,10 +396,14 @@ export function worth(d: Duel, squad: Squad, limb: Limb | null, q: number) {
   const open = limb !== null && limb === d.open;
   const through = !coated ? 1 : open ? coats.held : coats.through;
   const more = !open ? 1 : squad === 'barq' ? rule.openBarq : rule.open;
+  // A handful of men cannot strip what a squad can.
+  const few = d.free ? Math.min(1, 1.3 * might(d, squad)) : 1;
   return {
-    damage: Math.round(d.men[squad] * rule[squad] * q * through * more),
+    damage: Math.round(DUEL.men * might(d, squad) * rule[squad] * q * through * more),
     layers:
-      part && q > rule.quality.miss ? Math.min(part.layers, Math.round(coats.off[squad][part.coat] * q)) : 0,
+      part && q > rule.quality.miss
+        ? Math.min(part.layers, Math.round(coats.off[squad][part.coat] * q * few))
+        : 0,
     coated,
   };
 }
@@ -414,14 +431,20 @@ export function strike(d: Duel, squad: Squad, limb: Limb | null, grades: readonl
     broken = part.life <= 0;
     if (limb === d.raised && (bared || broken)) d.stopped = true;
   }
-  const raised = squad === 'sanad' ? lift(d, Math.round(grades.reduce((n, g) => n + rally[g], 0))) : none();
+  const raised =
+    squad === 'sanad'
+      ? lift(
+          d,
+          Math.round(scaled(d, d.free ? might(d, squad) : 1) * grades.reduce((n, g) => n + rally[g], 0)),
+        )
+      : none();
   if (squad === 'shoela' && grades[0] && grades[0] !== 'miss') {
     const { turns, hit } = burn[grades[0]];
-    d.burn = { turns: Math.max(turns, d.burn.turns), hit: Math.round((hit * d.men.shoela) / DUEL.men) };
+    d.burn = { turns: Math.max(turns, d.burn.turns), hit: Math.round(hit * might(d, squad)) };
   }
   let swatted = 0;
   if (squad === 'barq' && grades[0] === 'miss') {
-    swatted = Math.min(caught, d.men.barq);
+    swatted = Math.min(Math.round(scaled(d, caught)), d.men.barq);
     d.men.barq -= swatted;
     d.wounded += swatted * DUEL.wounded;
   }
@@ -429,11 +452,19 @@ export function strike(d: Duel, squad: Squad, limb: Limb | null, grades: readonl
 }
 
 /** While Balsam lives, a few get up after every blow of the others. */
-export const nurse = (d: Duel): Record<Squad, number> => (d.men.balsam > 0 ? lift(d, DUEL.nurse) : none());
+export const nurse = (d: Duel): Record<Squad, number> =>
+  d.men.balsam > 0
+    ? lift(d, Math.round(scaled(d, DUEL.nurse) * (d.free ? Math.min(1.3, might(d, 'balsam')) : 1)))
+    : none();
 
+/** How many call for Balsam's hand in one turn. */
+export const calls = (d: Duel): number =>
+  d.free
+    ? Math.max(3, Math.round(scaled(d, DUEL.tend.most) * Math.min(1.2, might(d, 'balsam'))))
+    : DUEL.tend.most;
 /** Balsam's hand on one fallen man. False when he is past help. */
 export function tend(d: Duel, squad: Squad): boolean {
-  if (d.wounded < 1 || d.men[squad] >= DUEL.men) return false;
+  if (d.wounded < 1 || d.men[squad] >= d.full[squad]) return false;
   d.wounded -= 1;
   d.men[squad] += 1;
   return true;

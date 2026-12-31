@@ -32,6 +32,7 @@ import {
   grounds,
   heldAt,
   lit,
+  newBeast,
   newStage,
   STORM,
   unleash,
@@ -69,8 +70,14 @@ const stand = (d: Raid): number => {
   const end = outcome(d);
   const mid = post(d, 'mid');
   const others = standing(d).reduce((n, p) => n + (p === mid ? 0 : p.men), 0);
-  const turns = mid.life / (55 * Math.max(0.3, 1.3 - 0.05 * mid.men));
-  return (end === 'won' ? 400 : end ? -300 : 0) - 40 * turns - 1.5 * others + 2 * total(d) + 0.8 * d.wounded;
+  const turns = mid.life / (55 * Math.max(0.3, 1.3 - (0.05 * mid.men) / d.crew));
+  const own = 60 / d.army;
+  return (
+    (end === 'won' ? 400 : end ? -300 : 0) -
+    40 * turns -
+    (1.5 * others) / d.crew +
+    own * (2 * total(d) + 0.8 * d.wounded)
+  );
 };
 
 export type Mind = 'watches' | 'blind' | 'random' | 'middle';
@@ -113,8 +120,8 @@ function bout(d: Duel, t: Tempest, sees: boolean, [squad, limb]: Blow, hand: Han
   const grades = Array.from({ length: three(squad) ? 3 : 1 }, () => hand.hit(rng));
   const hit = duel.strike(d, squad, limb, grades);
   if (squad === 'balsam') {
-    for (let i = Math.floor(12 * reach[hand.hit(rng)]); i > 0; i--)
-      duel.tend(d, [...d.picked].sort((a, b) => d.men[a] - d.men[b])[0] as Squad);
+    for (let i = Math.floor(duel.calls(d) * reach[hand.hit(rng)]); i > 0; i--)
+      duel.tend(d, [...d.picked].sort((a, b) => d.full[b] - d.men[b] - (d.full[a] - d.men[a]))[0] as Squad);
   } else duel.nurse(d);
   const marks = sees ? t.lit : [];
   if (d.health > 0 && marks.includes('her')) boltOnHer(d, t, grounds(squad, limb, raised, hit, grades));
@@ -152,18 +159,18 @@ function bout(d: Duel, t: Tempest, sees: boolean, [squad, limb]: Blow, hand: Han
 }
 const facing = (d: Duel): number => {
   const end = duel.outcome(d);
+  const own = 1 / (d.free?.scale ?? 1);
   return (
     (end === 'won' ? 500 : end === 'lost' ? -400 : 0) -
     d.health -
     25 * duel.LIMBS.reduce((n, l) => n + d.parts[l].layers, 0) +
-    9 * duel.total(d) +
-    3 * d.wounded +
+    own * (9 * duel.total(d) + 3 * d.wounded) +
     (d.open ? 35 : 0)
   );
 };
 
 export function beastFight(
-  picked: readonly Squad[],
+  muster: Muster,
   season: number,
   hand: Hand,
   mind: Mind,
@@ -172,7 +179,7 @@ export function beastFight(
   power = true,
 ) {
   const rng = duel.seeded(seed);
-  const d = duel.newDuel(picked, duel.coatsOf(season), rng);
+  const d = newBeast(muster, duel.coatsOf(season), rng);
   d.health = health;
   const t = calm(power);
   while (!duel.outcome(d)) {
@@ -193,10 +200,10 @@ export function beastFight(
   return { won: duel.outcome(d) === 'won', turns: d.turn, men: duel.total(d), health: d.health };
 }
 /** As many tries as it takes: what she lost stays lost. */
-export function triesFor(picked: readonly Squad[], season: number, hand: Hand, mind: Mind, seed: number) {
+export function triesFor(muster: Muster, season: number, hand: Hand, mind: Mind, seed: number) {
   let health: number = duel.DUEL.health;
   for (let n = 1; n <= 8; n++) {
-    const f = beastFight(picked, season, hand, mind, seed * 31 + n, health);
+    const f = beastFight(muster, season, hand, mind, seed * 31 + n, health);
     if (f.won) return n;
     health = f.health;
   }

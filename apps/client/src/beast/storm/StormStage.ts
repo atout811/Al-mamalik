@@ -14,7 +14,6 @@ import {
   frontOf,
   outcome,
   post,
-  share,
   stands,
   total,
   type Attack,
@@ -22,14 +21,16 @@ import {
   type Raid,
   type Spot,
 } from '../den/den.ts';
-import { ENDS, FALLS } from '../den/words.ts';
-import { DUEL, SQUADS, type Squad } from '../turns/duel.ts';
+import { chooseArmy } from '../den/muster.ts';
+import { DOES, ENDS, FALLS, HANDS } from '../den/words.ts';
+import { SQUADS } from '../turns/duel.ts';
 import { icon } from '../turns/moves.ts';
 import { askOpinion } from '../turns/opinion.ts';
-import { choosePicks } from '../turns/pick.ts';
 import { near, WIDTH } from '../turns/theatre.ts';
 import { coatArt } from '../turns/rig.ts';
-import { boltOnPost, boltOnRow, lit, newStage, STORM, type Lit } from './storm.ts';
+import { NAMES } from '../turns/words.ts';
+import { keepArmy, lastArmy } from './army.ts';
+import { boltOnPost, boltOnRow, lit, newStage, type Lit } from './storm.ts';
 import { BOLT, inLight, makeBolt, Sky, type Pool } from './sky.ts';
 import { SAYS } from './words.ts';
 
@@ -45,7 +46,6 @@ export class StormStage extends DenScene {
   private sky!: Sky;
   /** How many stand on each post and in front: the crowds the bolt chooses from. */
   private counts!: { readonly back: Phaser.GameObjects.Graphics; readonly texts: Phaser.GameObjects.Text[] };
-  private picks: readonly Squad[] = ['sanad', 'haddam', 'watar'];
   /** The bolt is on its way to the row: nothing moves it any more. */
   private due = false;
   private fighting = false;
@@ -67,7 +67,7 @@ export class StormStage extends DenScene {
 
   override create(): void {
     makeBolt(this);
-    this.army = share(this.picks, STORM.army);
+    this.army = lastArmy();
     super.create();
     this.sky = new Sky(this, this.fx, this.clock, this.line - 178, this.h);
     const back = this.add.graphics();
@@ -148,18 +148,13 @@ export class StormStage extends DenScene {
 
   protected override async prepare(): Promise<void> {
     if (this.cleared) {
-      this.scene.start('storm-beast', { picks: this.picks });
+      this.scene.start('storm-beast');
       return;
     }
     this.over_ = false;
     this.raid = this.meet();
     this.place();
-    const levy = (chosen: readonly Squad[]) => {
-      this.men.enlist(chosen.map((squad) => ({ squad, men: DUEL.men })));
-      this.men.form(520);
-    };
-    levy(this.picks);
-    this.picks = await choosePicks(
+    this.army = await chooseArmy(
       this,
       this.h,
       [
@@ -167,10 +162,17 @@ export class StormStage extends DenScene {
         { art: kindArt('barricade'), name: 'الباب', note: 'هجوم' },
         { art: kindArt('tower'), name: 'يمين', note: 'سهام' },
       ].reverse(),
-      this.picks,
-      levy,
+      this.army,
+      this.raid.size,
+      (chosen) => {
+        this.men.enlist(chosen);
+        this.men.form(520);
+      },
+      { ...DOES, shoela: SAYS.rain },
+      HANDS,
+      true,
     );
-    this.army = share(this.picks, STORM.army);
+    keepArmy(this.army);
     this.struckBy = { theirs: 0, mine: 0 };
     this.due = false;
     this.fighting = true;
@@ -282,7 +284,8 @@ export class StormStage extends DenScene {
   }
 
   protected override report(end: End): void {
-    const { raid, stats, struckBy, picks } = this;
+    const { raid, stats, struckBy } = this;
+    const mine = raid.troops.map((t) => `${NAMES[t.squad]} ${arDigits(t.full)}`).join('، ');
     const won = end === 'won';
     this.cleared = won;
     const home = `فاضل معاك ${arDigits(total(raid))} جندي من ${arDigits(raid.army)}`;
@@ -290,10 +293,10 @@ export class StormStage extends DenScene {
       await askOpinion(this, this.h, {
         trial: 'دهليز العاصفة، أول مرحلة',
         result: won ? SAYS.open : ENDS[end],
-        picked: SQUADS.filter((s) => picks.includes(s)),
+        picked: SQUADS.filter((s) => raid.troops.some((t) => t.squad === s)),
         won,
         night: end === 'night',
-        end: `${home}. الصواعق وقّعت ${arDigits(struckBy.theirs)} منهم و${arDigits(struckBy.mine)} مني`,
+        end: `الجيش: ${mine}\n${home}. الصواعق وقّعت ${arDigits(struckBy.theirs)} منهم و${arDigits(struckBy.mine)} مني`,
         caught: stats.caught,
         blows: stats.blows,
         early: stats.early,

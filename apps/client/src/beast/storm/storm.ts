@@ -31,41 +31,53 @@ import {
   type Duel,
   type Grade,
   type Limb,
+  newDuel,
+  type Coat,
   type Rng,
   type Squad,
   type Struck,
 } from '../turns/duel.ts';
 
 export const STORM = {
-  /** As many as go down the path. */
-  army: 60,
+  /** As many as go down the path, of any kinds and in any numbers: one squad of each kind. */
+  army: 100,
+  /** What an even army of three has in a squad: a larger one strikes harder, a smaller one hides from the sky. */
+  squad: 33,
   stage: {
-    size: 40,
+    size: 75,
+    /** What the size of a squad tells here. */
+    grow: 0.6,
     /** What their blows cost, against a full den. */
-    harm: 0.55,
+    harm: 0.75,
+    /** Bandits on a post against one of the den, and how many more fall to a blow. */
+    crew: 1.67,
+    deadly: 1.9,
+    /** It rains here: fire is worth this much. */
+    rain: 0.35,
     sunset: 7,
     /** Who holds which side; the way on is shut by the one in the middle. */
     posts: [
-      ['ledge', 'rocks', 13, 60],
-      ['barricade', 'charge', 18, 300],
-      ['tower', 'arrows', 13, 60],
+      ['ledge', 'rocks', 22, 60],
+      ['barricade', 'charge', 31, 320],
+      ['tower', 'arrows', 22, 60],
     ] as readonly (readonly [Kind, Onset, number, number])[],
     /** Share of the men on a post who fall to a bolt, and what it takes off the post itself. */
     fells: 0.8,
-    cracks: 0.4,
+    cracks: 0.3,
     /** Share of the squad in front, and the bandits who are held there when it falls. */
     row: 0.5,
     held: 0.8,
   },
   beast: {
+    grow: 0.75,
     /** Struck from close by on the limb she holds up: the bolt runs back into her. */
-    back: { perfect: 45, ok: 30, miss: 0 },
+    back: { perfect: 30, ok: 20, miss: 0 },
     /** Else she drinks it: it heals her, and her next blow takes this many times the men. */
     charged: 1.6,
-    drinks: 80,
+    drinks: 110,
     /** Held on the lit row, she takes it herself. */
-    held: 60,
-    row: 0.45,
+    held: 40,
+    row: 0.55,
     /** The player's own storm, once in a fight: three bolts that no coat stops. It never ends the fight by itself. */
     power: { each: 24, quality: { perfect: 1, ok: 0.6, miss: 0 }, stops: 2 },
   },
@@ -77,12 +89,15 @@ export const STORM = {
 export type Lit = Spot | 'row';
 /** The first stage: three posts in the narrow pass; it is won when the one in the middle breaks. */
 export function newStage(muster: Muster, rng: Rng): Raid {
-  const { size, harm, sunset, posts } = STORM.stage;
+  const { size, harm, sunset, posts, crew, grow, deadly, rain } = STORM.stage;
   const d: Raid = {
     ...newRaid(muster, { road: 'pass', entry: 'gate', yard: 'ring' }, rng, size),
     places: ['yard'],
-    crew: 1,
+    crew,
     harm,
+    grow,
+    deadly,
+    rain,
     sunset,
     posts: posts.map(([kind, onset, men, full], i): Post => ({
       spot: SPOTS[i] as Spot,
@@ -165,6 +180,19 @@ export const heldAt = (d: Raid): Spot | null =>
   d.open && post(d, d.open).onset === 'charge' ? d.open : null;
 
 /* ------------------------------------------------------------- the beast */
+
+/** Her, against an army of any make. */
+export const newBeast = (muster: Muster, coats: Readonly<Record<Limb, Coat>>, rng: Rng): Duel =>
+  newDuel(
+    muster.map((t) => t.squad),
+    coats,
+    rng,
+    {
+      men: Object.fromEntries(muster.map((t) => [t.squad, t.men])),
+      per: STORM.squad,
+      grow: STORM.beast.grow,
+    },
+  );
 
 export type Mark = 'her' | 'row';
 export interface Tempest {

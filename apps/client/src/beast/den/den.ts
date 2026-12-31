@@ -207,6 +207,11 @@ export interface Raid {
   /** What a post takes, against `DEN.life`. */
   readonly tough: number;
   readonly sunset: number;
+  /** Where the size of a squad tells more than in a den, and where every blow fells more of them. */
+  readonly grow?: number;
+  readonly deadly?: number;
+  /** What rain leaves of a fire: of the pot itself and of what goes on burning. */
+  readonly rain?: number;
   /** What the army set out with. */
   readonly army: number;
   readonly troops: readonly Troop[];
@@ -429,7 +434,7 @@ export const oily = (d: Raid, p: Post): boolean =>
   p.kind === 'gate' && !p.spent && p.men >= few(d, DEN.oil.from);
 
 /** How hard so many men strike; 1 for a third of the army. */
-export const might = (men: number): number => (men / DEN.squad) ** DEN.grow;
+export const might = (men: number, grow: number = DEN.grow): number => (men / DEN.squad) ** grow;
 /** Oil over a gate, stones on a ledge: whoever hits them brings them down on those below. */
 export const loaded = (p: Post): boolean => (p.kind === 'gate' || p.kind === 'ledge') && !p.spent;
 
@@ -437,7 +442,8 @@ export const loaded = (p: Post): boolean => (p.kind === 'gate' || p.kind === 'le
 export function worth(d: Raid, id: number, spot: Spot, q: number, part: Part | null = null) {
   const { squad, men } = troop(d, id);
   const p = post(d, spot);
-  const share = might(men) * q * (d.ready === squad ? DEN.ready : 1);
+  const share =
+    might(men, d.grow) * (squad === 'shoela' ? (d.rain ?? 1) : 1) * q * (d.ready === squad ? DEN.ready : 1);
   const at = part ? DEN.parts[part] : { life: 1, men: 1 };
   const more = part === 'load' && loaded(p) ? few(d, DEN.parts.load.more) : 0;
   const high = (p.kind === 'tower' || p.kind === 'ledge') && !AFAR.has(squad) ? DEN.above : 1;
@@ -447,7 +453,10 @@ export function worth(d: Raid, id: number, spot: Spot, q: number, part: Part | n
     damage: Math.round(
       DEN.power[squad] * DEN.suits[p.kind][squad] * share * at.life * cover(d, p, d.open === spot),
     ),
-    kills: Math.min(crew(p), Math.round(DEN.kills[squad] * share * at.men * high * packed) + more),
+    kills: Math.min(
+      crew(p),
+      Math.round(DEN.kills[squad] * (d.deadly ?? 1) * share * at.men * high * packed) + more,
+    ),
   };
 }
 
@@ -597,7 +606,7 @@ export function strike(d: Raid, id: number, spot: Spot, grades: readonly Grade[]
     stands(p)
   ) {
     const { turns, hit } = DEN.burn[grade];
-    p.burn = { turns, hit: Math.round(hit * might(mine.men)) };
+    p.burn = { turns, hit: Math.round(hit * might(mine.men, d.grow) * (d.rain ?? 1)) };
     lit = true;
   }
   const raised =
@@ -606,7 +615,9 @@ export function strike(d: Raid, id: number, spot: Spot, grades: readonly Grade[]
           d,
           part(
             d,
-            DEN.rally * might((mine.men * DEN.army) / d.army) * grades.reduce((n, g) => n + rally[g], 0),
+            DEN.rally *
+              might((mine.men * DEN.army) / d.army, d.grow) *
+              grades.reduce((n, g) => n + rally[g], 0),
           ),
         )
       : nothing.raised;
@@ -817,7 +828,7 @@ export const nurse = (d: Raid): number[] => {
 };
 /** How many may call for the hand of so many healers. */
 export const calls = (d: Raid, healers: number): number =>
-  Math.max(2, part(d, DEN.tend * Math.min(1.2, might((healers * DEN.army) / d.army))));
+  Math.max(2, part(d, DEN.tend * Math.min(1.2, might((healers * DEN.army) / d.army, d.grow))));
 /** Balsam's hand on one fallen man. False when he is past help. */
 export function tend(d: Raid, id: number): boolean {
   const t = troop(d, id);

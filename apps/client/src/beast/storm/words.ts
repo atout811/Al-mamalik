@@ -10,4 +10,6 @@ export const SAYS = {
   drank: 'شربت الصاعقة!',
   grabbed: 'مسكناها للصاعقة!',
   dazed: 'داخت!',
+  her: 'الحارسة',
+  rain: 'نار، بس المطر هنا بيضعّفها.',
 } as const;

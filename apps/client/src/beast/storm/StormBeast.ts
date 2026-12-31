@@ -5,7 +5,10 @@
 import type Phaser from 'phaser';
 import { arDigits } from '../../digits.ts';
 import { play, prepare } from '../../ui/sound.ts';
+import type { Muster } from '../den/den.ts';
+import { chooseArmy } from '../den/muster.ts';
 import {
+  coatsOf,
   DUEL,
   outcome,
   type Blow,
@@ -18,7 +21,9 @@ import {
 import { beats, icon } from '../turns/moves.ts';
 import { askOpinion } from '../turns/opinion.ts';
 import { near, WIDTH } from '../turns/theatre.ts';
-import { TurnScene } from '../turns/TurnScene.ts';
+import { season, TurnScene } from '../turns/TurnScene.ts';
+import { NAMES } from '../turns/words.ts';
+import { keepArmy, lastArmy } from './army.ts';
 import {
   boltOnHer,
   boltOnLine,
@@ -26,6 +31,7 @@ import {
   calm,
   chargedLoss,
   grounds,
+  newBeast,
   STORM,
   unleash,
   type Tempest,
@@ -40,6 +46,8 @@ const PALE = '#cfe4ff';
 export class StormBeast extends TurnScene {
   protected override readonly late = 0x5a68b4;
   protected override readonly called = SAYS.beast;
+  protected override readonly crowded = true;
+  private army: Muster = lastArmy();
   private sky!: Sky;
   private storm: Tempest = calm(true);
   /** What is left of her from the last try. */
@@ -57,8 +65,11 @@ export class StormBeast extends TurnScene {
   }
 
   /** Whoever opened the door comes along. */
-  init(data: { picks?: readonly Squad[] }): void {
-    this.picks = data.picks ?? ['sanad', 'haddam', 'watar'];
+  init(): void {
+    this.army = lastArmy();
+  }
+  protected override levy() {
+    return this.army;
   }
 
   override create(): void {
@@ -100,7 +111,7 @@ export class StormBeast extends TurnScene {
 
   protected override title(): void {
     this.rig.up = 0;
-    this.men.enlist(['sanad', 'haddam', 'watar']);
+    this.men.enlist(this.army);
     this.men.form(150);
     this.card(
       SAYS.beast,
@@ -114,7 +125,7 @@ export class StormBeast extends TurnScene {
   }
 
   protected override meet(): Duel {
-    const d = super.meet();
+    const d = newBeast(this.army, coatsOf(season()), this.rng);
     d.health = this.left;
     this.storm = calm(true);
     this.due = false;
@@ -124,8 +135,26 @@ export class StormBeast extends TurnScene {
   }
   protected override async prepare(): Promise<void> {
     // From the door again.
-    if (this.beaten) location.reload();
-    else await super.prepare();
+    if (this.beaten) {
+      location.reload();
+      return;
+    }
+    this.army = await chooseArmy(
+      this,
+      this.h,
+      this.worn(),
+      this.army,
+      SAYS.her,
+      (chosen) => {
+        this.men.enlist(chosen);
+        this.men.form(520);
+      },
+      {},
+      {},
+      true,
+    );
+    keepArmy(this.army);
+    await this.fight();
   }
 
   /* ----------------------------------------------------------- my turn */
@@ -309,7 +338,7 @@ export class StormBeast extends TurnScene {
         picked: duel.picked,
         won,
         night,
-        end: line.replace('معاك', 'معايا'),
+        end: `الجيش: ${this.army.map((t) => `${NAMES[t.squad]} ${arDigits(t.men)}`).join('، ')}\n${line.replace('معاك', 'معايا')}`,
         caught: stats.caught,
         blows: stats.blows,
         early: stats.early,

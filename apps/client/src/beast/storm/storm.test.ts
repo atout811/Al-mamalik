@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { crew, frontOf, outcome, post, share, stands, total, type Raid } from '../den/den.ts';
+import { crew, frontOf, outcome, post, share, stands, total, worth, type Raid } from '../den/den.ts';
 import { HANDS } from '../turns/bots.ts';
-import { DUEL, newDuel, seeded, strike, total as men, type Grade, type Squad } from '../turns/duel.ts';
+import {
+  coatsOf,
+  DUEL,
+  seeded,
+  SQUADS,
+  strike,
+  total as men,
+  type Grade,
+  type Squad,
+} from '../turns/duel.ts';
+import { fair, FIRST } from './army.ts';
 import { beastFight, stageFight, triesFor, type Mind } from './bots.ts';
 import {
   boltOnHer,
@@ -13,20 +23,22 @@ import {
   chargedLoss,
   grounds,
   lit,
+  newBeast,
   newStage,
   STORM,
   unleash,
 } from './storm.ts';
 
 const TRIO: Squad[] = ['sanad', 'haddam', 'watar'];
+const EVEN = share(TRIO, STORM.army);
 const THREE: Grade[] = ['perfect', 'perfect', 'perfect'];
-const stage = (): Raid => newStage(share(TRIO, STORM.army), seeded(3));
-const duel = () => newDuel(TRIO, undefined, seeded(3));
+const stage = (): Raid => newStage(EVEN, seeded(3));
+const duel = () => newBeast(EVEN, coatsOf(0), seeded(3));
 
 describe('the first stage of the storm path', () => {
   it('lights the thickest crowd, theirs or mine', () => {
     const d = stage();
-    expect(frontOf(d).men).toBe(20);
+    expect(frontOf(d).men).toBe(34);
     expect(lit(d)).toBe('row');
     // Men who run to the middle take the light with them.
     post(d, 'left').men -= 7;
@@ -42,8 +54,8 @@ describe('the first stage of the storm path', () => {
     d.raised = ['mid', 'left'];
     const before = post(d, 'mid').life;
     const b = boltOnPost(d, 'mid');
-    expect(b.foes).toBe(Math.ceil(18 * STORM.stage.fells));
-    expect(crew(post(d, 'mid'))).toBe(18 - b.foes);
+    expect(b.foes).toBe(Math.ceil(31 * STORM.stage.fells));
+    expect(crew(post(d, 'mid'))).toBe(31 - b.foes);
     expect(post(d, 'mid').life).toBe(before - b.damage);
     expect(d.raised).toEqual(['left']);
     expect(d.stopped).toBe(false);
@@ -57,7 +69,7 @@ describe('the first stage of the storm path', () => {
     boltOnPost(d, 'left');
     expect(stands(post(d, 'left'))).toBe(false);
     expect(crew(post(d, 'left'))).toBe(0);
-    expect(post(d, 'mid').men).toBe(18 + 2);
+    expect(post(d, 'mid').men).toBe(31 + 4);
     post(d, 'mid').life = 1;
     boltOnPost(d, 'mid');
     expect(outcome(d)).toBe('won');
@@ -66,21 +78,56 @@ describe('the first stage of the storm path', () => {
   it('takes half of the squad in front, or the ones who are held there', () => {
     const d = stage();
     const b = boltOnRow(d, null);
-    expect(b.mine).toBe(10);
-    expect(total(d)).toBe(50);
-    expect(boltOnRow(d, 'mid')).toMatchObject({ foes: 15, mine: 0 });
-    expect(total(d)).toBe(50);
+    expect(b.mine).toBe(17);
+    expect(total(d)).toBe(83);
+    expect(boltOnRow(d, 'mid')).toMatchObject({ foes: 25, mine: 0 });
+    expect(total(d)).toBe(83);
+  });
+
+  it('takes an army of any make: a small squad hides from the sky, a large one strikes harder', () => {
+    const many = newStage(share(SQUADS, STORM.army), seeded(3));
+    expect(many.troops).toHaveLength(7);
+    expect(total(many)).toBe(100);
+    expect(lit(many)).toBe('mid');
+    const d = stage();
+    expect(worth(d, 1, 'mid', 1).damage).toBeGreaterThan(worth(many, 2, 'mid', 1).damage * 1.4);
+    expect(fair(FIRST)).toBe(true);
+    expect(fair(share(['sanad', 'sanad'], 100))).toBe(false);
+    expect(fair(share(TRIO, 60))).toBe(false);
+    expect(
+      fair([
+        { squad: 'sanad', men: 97 },
+        { squad: 'watar', men: 3 },
+      ]),
+    ).toBe(false);
   });
 
   it('is won by whoever watches the sky, not by habit', () => {
     const won = (mind: Mind) =>
-      Array.from({ length: 40 }, (_, i) =>
-        stageFight(share(TRIO, STORM.army), HANDS.average, mind, 1 + i * 7919),
-      ).filter((f) => f.won).length / 40;
+      Array.from({ length: 40 }, (_, i) => stageFight(EVEN, HANDS.average, mind, 1 + i * 7919)).filter(
+        (f) => f.won,
+      ).length / 40;
     const watches = won('watches');
     expect(watches).toBeGreaterThan(0.6);
     expect(watches).toBeGreaterThan(won('blind') + 0.2);
     expect(won('random')).toBeLessThan(0.2);
+  });
+
+  it('is open to armies of many makes, and to none by habit', () => {
+    const armies = [
+      FIRST,
+      share(['sanad', 'sakhr', 'haddam', 'barq'], 100),
+      share(['sanad', 'sakhr', 'haddam', 'barq', 'balsam'], 100),
+      share(SQUADS, 100),
+    ];
+    for (const army of armies) {
+      const won = (mind: Mind) =>
+        Array.from({ length: 24 }, (_, i) => stageFight(army, HANDS.average, mind, 1 + i * 7919)).filter(
+          (f) => f.won,
+        ).length / 24;
+      expect(won('watches')).toBeGreaterThan(0.4);
+      expect(won('blind')).toBeLessThan(0.3);
+    }
   });
 });
 
@@ -121,9 +168,9 @@ describe('the beast of the storm', () => {
   it('strikes her on the row when she is held there', () => {
     const d = duel();
     expect(boltOnLine(d, true).damage).toBe(STORM.beast.held);
-    expect(men(d)).toBe(60);
-    expect(boltOnLine(d, false).mine).toBe(9);
-    expect(men(d)).toBe(51);
+    expect(men(d)).toBe(100);
+    expect(boltOnLine(d, false).mine).toBe(19);
+    expect(men(d)).toBe(81);
   });
 
   it('gives the player one storm of his own, which stops her but never ends the fight', () => {
@@ -140,12 +187,12 @@ describe('the beast of the storm', () => {
 
   it('falls to a watchful player in one or two tries, later to one who does not look up', () => {
     const tries = (mind: Mind) =>
-      Array.from({ length: 30 }, (_, i) => triesFor(TRIO, i % 6, HANDS.average, mind, 1 + i)).reduce(
+      Array.from({ length: 30 }, (_, i) => triesFor(EVEN, i % 6, HANDS.average, mind, 1 + i)).reduce(
         (n, k) => n + k,
         0,
       ) / 30;
     expect(tries('watches')).toBeLessThan(2);
     expect(tries('blind')).toBeGreaterThan(tries('watches'));
-    expect(beastFight(TRIO, 0, HANDS.sleeper, 'random', 5).won).toBe(false);
+    expect(beastFight(EVEN, 0, HANDS.sleeper, 'random', 5).won).toBe(false);
   });
 });
