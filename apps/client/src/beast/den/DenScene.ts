@@ -4,6 +4,7 @@
  * place to place. Every turn is written down as an order: with those the server fights the same raid again.
  */
 import Phaser from 'phaser';
+import { soldiers } from '../../assault/words.ts';
 import { arDigits } from '../../digits.ts';
 import { gameNow } from '../../season/gameClock.ts';
 import { loadGameArt } from '../../ui/gameArt.ts';
@@ -40,6 +41,7 @@ import {
   nextAttacks,
   nurse,
   outcome,
+  price,
   pelt,
   placeOf,
   post,
@@ -313,7 +315,7 @@ export class DenScene extends Theatre implements Field {
       const veil = this.add.rectangle(0, 0, WIDTH, this.h, 0x1c0c04, 0.6).setOrigin(0).setInteractive();
       this.card(
         'تنسحب؟',
-        [`يرجع معاك ${arDigits(total(this.raid))} جندي، والإقليم يفضل معاهم.`],
+        [`هتخسر ${arDigits(soldiers(price(this.raid)))} في الطريق، والإقليم يفضل معاهم.`],
         'انسحب',
         {
           label: 'كمّل',
@@ -1336,12 +1338,14 @@ export class DenScene extends Theatre implements Field {
   protected facts(end: End): string[] {
     const { raid } = this;
     const won = end === 'won' || end === 'fled';
-    const home = total(raid);
+    const fell = price(raid);
+    const home = total(raid) - fell;
     return [
       ...(end === 'won' ? ['الإقليم بقى بتاعك.'] : []),
       ...(end === 'fled' ? ['الإقليم بقى بتاعك، بس الزعيم نجا على ضهر حصان.'] : []),
       ...(won ? [] : [`وصلت لحد ${PLACE_NAMES[placeOf(raid)]}`]),
       `وقّعت ${arDigits(raid.felled)} من قطاع الطرق`,
+      ...(fell ? [`وانت راجع خسرت ${arDigits(soldiers(fell))}`] : []),
       home ? `${won ? 'فضل' : 'رجع'} معاك ${arDigits(home)} جندي من ${arDigits(raid.army)}` : 'محدش رجع',
     ];
   }

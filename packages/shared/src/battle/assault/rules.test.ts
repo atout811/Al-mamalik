@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ASSAULT_RETREAT } from '../../config/assault.ts';
 import { duel, fight, HABITS } from './bots.ts';
 import { cellAt, centre } from './nav.ts';
 import { CAMP_IDS, CAMPS, campPlan, draw, fair, FLAG_CELL } from './plan.ts';
@@ -8,14 +9,17 @@ import {
   HAND,
   menHome,
   menIn,
+  menLeft,
   muster,
   mySquad,
+  outcome,
   preview,
   random,
   retreat,
   skill as fire,
   start,
   step,
+  strays,
   type Battle,
   type Kind,
 } from './rules.ts';
@@ -117,12 +121,33 @@ describe('assault', () => {
     expect(b.won).toBe(true);
   });
 
-  it('going home keeps the men who still stand and those who never went in', () => {
+  it('going home without the land costs a fifth of all who still stand, however the battle ended', () => {
     const b = start(duel(CAMPS.both), 1);
     drop(b, 'shieldbearer', { x: 25, y: 20 });
     run(b, 2000);
     retreat(b);
     expect([b.won, menHome(b)]).toEqual([false, 96]);
+    expect(menLeft(b)).toBe(96 - 20);
+    expect(menIn(outcome(b).lost.attacker)).toBe(20);
+    // Every kind pays its share.
+    expect(Object.keys(strays(b))).toHaveLength(6);
+    // Waiting for the clock is no way around it, and one man alone may fall.
+    const idle = start(duel(CAMPS.both), 1);
+    while (idle.won === null) step(idle);
+    expect(menLeft(idle)).toBe(76);
+    const one = start(duel(CAMPS.both, { archer: 1 }), 1);
+    retreat(one);
+    expect(outcome(one).lost.attacker).toEqual({ archer: 1 });
+  });
+
+  it('a won battle has no way home to pay for, and a lost one never takes more men than there were', () => {
+    for (const habit of Object.values(HABITS)) {
+      const b = fight(duel(CAMPS.flag), 3, habit);
+      const dead = menIn(outcome(b).lost.attacker);
+      if (b.won) expect(dead).toBe(96 - menHome(b));
+      else expect(dead).toBe(96 - menHome(b) + Math.ceil(menHome(b) * ASSAULT_RETREAT));
+      expect(dead).toBeLessThanOrEqual(96);
+    }
   });
 
   it('any army becomes squads, and nobody is lost on the way', () => {

@@ -18,6 +18,9 @@ import {
   FIELD,
   inner,
   menHome,
+  menIn,
+  menLeft,
+  strays,
   menOf,
   mySquad,
   obey,
@@ -36,7 +39,7 @@ import type { Fight } from './fight.ts';
 import { banner, Land } from './land.ts';
 import { loadAssault, readyAssault } from './load.ts';
 import { plate } from './plate.ts';
-import { ABOUT, facts, LAND_LINE, NAMES, SKILLS } from './words.ts';
+import { ABOUT, facts, LAND_LINE, NAMES, SKILLS, soldiers } from './words.ts';
 
 const W = 390;
 const TOP = 66;
@@ -211,7 +214,8 @@ export class AssaultScene extends Phaser.Scene {
         if (this.fight.mode !== 'play') return this.fight.back.go();
         if (this.real > this.leaving) {
           this.leaving = this.real + 2500;
-          return this.say('هترجع باللي فاضل، والمعركة هتتحسب عليك. دوس تاني', 2500);
+          const price = menIn(strays(this.battle));
+          return this.say(arDigits(`لو انسحبت هتخسر ${soldiers(price)}. دوس تاني`), 2500);
         }
         this.give({ do: 'leave', t: this.battle.t });
         this.hear();
@@ -916,7 +920,7 @@ export class AssaultScene extends Phaser.Scene {
       b.won !== owner ? green : red,
       true,
     );
-    const home = menHome(b);
+    const home = menLeft(b);
     line(
       92,
       home

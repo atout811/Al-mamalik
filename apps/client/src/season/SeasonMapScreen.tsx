@@ -331,6 +331,7 @@ export function SeasonMapScreen({
   const chargeState = expedition
     ? computeExpeditionCharges(expedition.charges, expedition.updatedAtMs, gameNow())
     : null;
+  const hasRuins = map.season.ruins !== false;
   const [market, setMarket] = useState<MarketView | null>(null);
   const [marketQty, setMarketQty] = useState(1);
   const [arenaOpen, setArenaOpen] = useState(false);
@@ -3164,8 +3165,10 @@ export function SeasonMapScreen({
             ? [
                 {
                   k: 'row' as const,
-                  title: 'الأطلال والعصور',
-                  subtitle: `${eraOfSeason(map.season, gameNow()).era.nameAr} · شحنات ${arDigits(chargeState.charges)} / 2`,
+                  title: hasRuins ? 'الأطلال والعصور' : 'العصور',
+                  subtitle: hasRuins
+                    ? `${eraOfSeason(map.season, gameNow()).era.nameAr} · شحنات ${arDigits(chargeState.charges)} / 2`
+                    : eraOfSeason(map.season, gameNow()).era.nameAr,
                   value: '‹',
                   h: 64,
                   onTap: () => {
@@ -3419,7 +3422,7 @@ export function SeasonMapScreen({
         : nextTip(map, guide, {
             clock: seasonClock(),
             now,
-            charges: chargeState?.charges ?? 0,
+            charges: hasRuins ? (chargeState?.charges ?? 0) : 0,
             only: visitTip,
           }),
     [
@@ -3432,6 +3435,7 @@ export function SeasonMapScreen({
       guide,
       now,
       chargeState?.charges,
+      hasRuins,
       visitTip,
     ],
   );
@@ -4460,7 +4464,7 @@ export function SeasonMapScreen({
           {ruinsOpen && !card && !replay && !ruinEditor && expedition && chargeState && (
             <PanelCanvas
               mode="modal"
-              label="الأطلال والعصور"
+              label={hasRuins ? 'الأطلال والعصور' : 'العصور'}
               model={{
                 ...(puzzle
                   ? ruinPlan(
@@ -4480,6 +4484,7 @@ export function SeasonMapScreen({
                       eraState: eraOfSeason(map.season, gameNow()),
                       ...(map.season.battleKit ? { kit: { free: expedition.freeKits ?? 0 } } : {}),
                       charges: chargeState,
+                      ruins: hasRuins,
                       unlockedRelics: expedition.unlockedRelics,
                       selectedRelic: expedition.selectedRelic,
                       clearedRuins: expedition.clearedRuins,

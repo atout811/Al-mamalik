@@ -3,6 +3,7 @@
  * phone (how sure each blow was, how long he held a throw); everything that follows from it is worked out here. Pure.
  */
 import { z } from 'zod';
+import { ASSAULT_RETREAT } from '../../config/assault.ts';
 import type { V6Unit } from '../../config/v6Units.ts';
 import { DEN_UNIT, DEN_VERSION, type Grade, type Shape, type Squad } from '../../config/den.ts';
 import {
@@ -166,7 +167,7 @@ export interface Outcome {
   readonly end: End;
   /** The land is his: the den fell, or its chief rode away from it. */
   readonly won: boolean;
-  /** His own who did not come back, by soldier. */
+  /** His own who did not come back, by soldier, with those who fell on the way home. */
   readonly lost: Readonly<Partial<Record<V6Unit, number>>>;
   /** How many of the allied squad are left; null: there was none. */
   readonly ally: number | null;
@@ -174,19 +175,42 @@ export interface Outcome {
   readonly felled: number;
   readonly turns: number;
 }
+/**
+ * Who falls on the way home from a den that was not taken, by troop: a share of all who still stand, however it ended. The
+ * same price as in the other battles over land. An ally's men are spared: the choice was not his.
+ */
+export function strays(d: Raid): ReadonlyMap<number, number> {
+  const end = outcome(d);
+  const mine = d.troops.filter((t) => !t.ally && t.men > 0);
+  if (end === 'won' || end === 'fled' || !mine.length) return new Map();
+  const all = mine.reduce((n, t) => n + t.men, 0);
+  const price = Math.ceil(all * ASSAULT_RETREAT);
+  const shares = mine.map((t) => ({ id: t.id, exact: (t.men * price) / all }));
+  let rest = price - shares.reduce((n, s) => n + Math.floor(s.exact), 0);
+  return new Map(
+    shares
+      .sort((a, b) => (b.exact % 1) - (a.exact % 1) || a.id - b.id)
+      .map((s) => [s.id, Math.floor(s.exact) + (rest-- > 0 ? 1 : 0)]),
+  );
+}
+/** How many men the raid costs on the way home. */
+export const price = (d: Raid): number => [...strays(d).values()].reduce((n, m) => n + m, 0);
+
 export function outcomeOf(d: Raid): Outcome {
   const end = outcome(d) ?? 'left';
+  const fell = strays(d);
   const lost: Partial<Record<V6Unit, number>> = {};
   for (const t of d.troops) {
     const unit = DEN_UNIT[t.squad];
-    if (!t.ally && t.full > t.men) lost[unit] = (lost[unit] ?? 0) + t.full - t.men;
+    const gone = t.full - t.men + (fell.get(t.id) ?? 0);
+    if (!t.ally && gone > 0) lost[unit] = (lost[unit] ?? 0) + gone;
   }
   return {
     end,
     won: end === 'won' || end === 'fled',
     lost,
     ally: d.troops.find((t) => t.ally)?.men ?? null,
-    left: total(d),
+    left: total(d) - price(d),
     felled: d.felled,
     turns: d.turn,
   };

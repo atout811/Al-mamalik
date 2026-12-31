@@ -24,7 +24,7 @@ import {
   GUARDS,
   HABITS,
   lead,
-  menHome,
+  menLeft,
   menIn,
   PIECES,
   thingAt,
@@ -725,7 +725,7 @@ export class PlanScene extends Phaser.Scene {
         ...(display ? { font: 'display' as const } : { bold: true }),
       });
     const ink = COLORS.ink;
-    const home = Math.round(done.reduce((n, d) => n + menHome(d.b), 0) / done.length);
+    const home = Math.round(done.reduce((n, d) => n + menLeft(d.b), 0) / done.length);
     line(50, `صد ${held} من ${done.length}`, 38, held >= done.length / 2 ? '#2f7a35' : '#a5352b', true);
     line(88, 'هجمات الكمبيوتر. اللاعب الشاطر أصعب', 15, COLORS.inkSoft);
     line(124, `المهاجم بيرجع بـ ${home} من ${menIn(ARMY)} جندي`, 16, ink);
@@ -737,7 +737,7 @@ export class PlanScene extends Phaser.Scene {
       16,
       ink,
     );
-    const worst = [...lost].sort((p, q) => menHome(q.b) - menHome(p.b))[0] ?? done[0]!;
+    const worst = [...lost].sort((p, q) => menLeft(q.b) - menLeft(p.b))[0] ?? done[0]!;
     plate(this, {
       x: W / 2,
       y: y + tall - 128,

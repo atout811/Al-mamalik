@@ -124,6 +124,8 @@ export interface SeasonMapView {
     assault?: true;
     /** With `assault`: free land is taken by storming the den that holds it, in turns. */
     den?: true;
+    /** This season has no ruins (2026-12-31). */
+    ruins?: false;
     /** Prototype "kingdoms and passes" map: headlands and bays; `walls` = touching regions split by mountains. */
     kingdomsMap?: {
       walls: [string, string][];

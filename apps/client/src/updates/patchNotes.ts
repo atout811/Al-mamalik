@@ -13,6 +13,12 @@ export type PatchNote = {
 
 export const PATCH_NOTES: readonly PatchNote[] = [
   {
+    id: '2026-12-31-no-ruins',
+    date: '2026-12-31',
+    title: 'الأطلال اتشالت',
+    items: ['المواسم اللي هتبدأ من دلوقتي مفيهاش أطلال. الفخ والتجهيزة بـ 150 دهب زي ما هم.'],
+  },
+  {
     id: '2026-12-31-resource-trend',
     date: '2026-12-31',
     title: 'مواردك بتزيد ولا بتقل',

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEN, DEN_VERSION, type Grade, type Shape, type Spot, type Squad } from '../../config/den.ts';
+import { ASSAULT_RETREAT } from '../../config/assault.ts';
 import { greedy, HANDS, lead, rate, reads, rotates, stubborn } from './bots.ts';
 import {
   goesOn,
@@ -7,6 +8,7 @@ import {
   obey,
   OrdersSchema,
   outcomeOf,
+  price,
   replay,
   start,
   type Order,
@@ -439,6 +441,20 @@ describe('a raid told by its orders', () => {
       sim_version: DEN_VERSION,
       summary: { winner: 'defender' },
     });
+  });
+
+  it('costs a fifth of those who still stand to go home without the land, and nothing of an ally', () => {
+    const s = setup();
+    const d = start({ ...s, troops: s.troops.map((t, i) => (i ? t : { ...t, ally: true as const })) }, 7);
+    const all = total(d);
+    const ally = d.troops[0]?.men ?? 0;
+    expect(obey(d, { do: 'leave' })).toBe(true);
+    const o = outcomeOf(d);
+    expect(price(d)).toBe(Math.ceil((all - ally) * ASSAULT_RETREAT));
+    expect(o).toMatchObject({ ally, left: all - price(d) });
+    expect(Object.values(o.lost).reduce((n, m) => n + m, 0)).toBe(price(d));
+    const won = [1, 2, 3, 4].map((x) => lead(s, x, HANDS.good, reads).d).find((r) => outcomeOf(r).won);
+    expect(won && [price(won), outcomeOf(won).left - total(won)]).toEqual([0, 0]);
   });
 
   it('lets nobody take back what he did', () => {

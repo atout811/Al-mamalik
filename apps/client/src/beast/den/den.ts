@@ -30,6 +30,7 @@ export const {
   pelt,
   placeOf,
   post,
+  price,
   redraw,
   replay,
   resize,

@@ -1,7 +1,7 @@
 import { arDigits } from '../digits.ts';
 import type { V6xTerrain } from '@mamalik/shared';
 import { TERRAIN_NAME } from '../replayV6/terrainInfo.ts';
-import { FULL, type Answer, type Battle, type Kind } from './engine.ts';
+import { FULL, menIn, strays, type Answer, type Battle, type Kind } from './engine.ts';
 
 export const NAMES: Record<Kind, string> = {
   shieldbearer: 'سند',
@@ -45,10 +45,13 @@ export const LAND_LINE: Record<V6xTerrain, string> = {
   river: `${TERRAIN_NAME.river}: صخر أقوى، وبرق أضعف وأبطأ`,
 };
 
+export const soldiers = (n: number): string =>
+  n === 1 ? 'جندي' : n === 2 ? 'جنديين' : n <= 10 ? `${n} جنود` : `${n} جندي`;
+
 /** What the battle's own count says, largest first. No advice. */
 export function facts(b: Battle, owner = false): { text: string; good: boolean }[] {
   const men = (health: number, each: number) => Math.round((health / each) * FULL);
-  const lost = (n: number) => (n === 1 ? 'جندي' : n === 2 ? 'جنديين' : n <= 10 ? `${n} جنود` : `${n} جندي`);
+  const lost = soldiers;
   const f = owner
     ? {
         tower: 'برجك وقّع منهم',
@@ -71,9 +74,19 @@ export function facts(b: Battle, owner = false): { text: string; good: boolean }
     { n: men(b.tally.charge, 110), good: owner, say: (x: string) => `${f.charge} ${x}` },
     { n: men(b.tally.towerForMe, 98), good: !owner, say: (x: string) => `${f.turned} ${x}` },
   ];
-  return list
+  const told = list
     .filter((q) => q.n > 0)
     .sort((p, q) => q.n - p.n)
     .slice(0, 3)
     .map((q) => ({ text: arDigits(q.say(lost(q.n))), good: q.good }));
+  const back = b.won === false ? menIn(strays(b)) : 0;
+  return back
+    ? [
+        ...told,
+        {
+          text: arDigits(`${owner ? 'وهم راجعين وقع منهم' : 'وهم راجعين وقع منك'} ${lost(back)}`),
+          good: owner,
+        },
+      ]
+    : told;
 }

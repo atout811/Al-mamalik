@@ -25,6 +25,7 @@ import {
   ASSAULT_KINDS as KINDS,
   ASSAULT_LAND,
   ASSAULT_LEVEL,
+  ASSAULT_RETREAT,
   ASSAULT_MOST as MOST,
   ASSAULT_TUNE as TUNE,
 } from '../../config/assault.ts';
@@ -975,9 +976,25 @@ export const menHome = (b: Battle): number =>
   b.hand.reduce((n, c) => n + c.men, 0) + b.squads.filter((s) => s.mine).reduce((n, s) => n + menOf(s), 0);
 
 export type Losses = Partial<Record<Kind, number>>;
+/**
+ * Who falls on the way home from a battle that was not won, by kind: a share of all who still stand, on the field or not,
+ * whether he was called back or the time ran out. An ally's men are spared: the choice was not his.
+ */
+export function strays(b: Battle): Losses {
+  if (b.won === true) return {};
+  const standing: Losses = {};
+  const add = (kind: Kind, n: number) => (standing[kind] = (standing[kind] ?? 0) + n);
+  for (const c of b.hand) if (!c.ally) add(c.kind, c.men);
+  for (const s of b.squads) if (s.mine && !s.ally && alive(s)) add(s.kind, menOf(s));
+  const all = menIn(standing);
+  return all ? pick(standing, Math.ceil(all * ASSAULT_RETREAT)) : {};
+}
+/** Men the attacker has in the end, his ally's among them. */
+export const menLeft = (b: Battle): number => menHome(b) - menIn(strays(b));
+
 export interface Outcome {
   readonly won: boolean;
-  /** The dead by kind, without the ally's. */
+  /** The dead by kind, with those who fell on the way home, without the ally's. */
   readonly lost: { readonly attacker: Losses; readonly defender: Losses };
   /** How many of each ally's men still stand. */
   readonly allies: { readonly attacker: number; readonly defender: number };
@@ -990,12 +1007,15 @@ export function outcome(b: Battle): Outcome {
       if (s.mine === mine && !s.ally && menOf(s) < s.men) out[s.kind] = (out[s.kind] ?? 0) + s.men - menOf(s);
     return out;
   };
+  const attacker = side(true);
+  for (const [kind, n] of Object.entries(strays(b)) as [Kind, number][])
+    if (n) attacker[kind] = (attacker[kind] ?? 0) + n;
   const ally = (mine: boolean): number =>
     b.squads.filter((s) => s.mine === mine && s.ally).reduce((n, s) => n + menOf(s), 0) +
     (mine ? b.hand.filter((c) => c.ally).reduce((n, c) => n + c.men, 0) : 0);
   return {
     won: b.won === true,
-    lost: { attacker: side(true), defender: side(false) },
+    lost: { attacker, defender: side(false) },
     allies: { attacker: ally(true), defender: ally(false) },
   };
 }

@@ -5,7 +5,7 @@
 import type { V6Unit } from './v6Units.ts';
 
 /** Raise it with every change here or in `battle/den/`: what was saved half way is played on only by the same rules. */
-export const DEN_VERSION = 201;
+export const DEN_VERSION = 202;
 
 export const DEN_SEASON = {
   /** From opening the den to its last word: a full den takes seven or eight minutes, the rest is for a phone that rings. */

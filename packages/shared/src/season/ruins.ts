@@ -1,6 +1,12 @@
 import { EXPEDITION_RULES, RUIN_PUZZLES, type RuinPuzzleDef } from '../config/ruins.ts';
 import type { SeasonEraId } from '../config/eras.ts';
+import { seasonHasAssault } from './assault.ts';
 import type { CombatRanksSquadInput } from '../battle/ranks/types.ts';
+
+/** `seasons.config.ruins`: no ruins in seasons started since 2026-12-31 (owner decision), nor where battles are led by hand. */
+export const seasonHasRuins = (config: unknown): boolean =>
+  !(!!config && typeof config === 'object' && 'ruins' in config && config.ruins === false) &&
+  !seasonHasAssault(config);
 
 export interface ExpeditionChargeState {
   readonly charges: number;

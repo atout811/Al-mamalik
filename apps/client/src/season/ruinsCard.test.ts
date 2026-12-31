@@ -29,6 +29,23 @@ describe('ruinsSheet (Milestone 1 Eras & Instant PvE Ruins)', () => {
     expect(onAttack).toHaveBeenCalledTimes(1);
   });
 
+  it('tells the era alone in a season without ruins', () => {
+    const model = ruinsSheet({
+      ruins: false,
+      eraState: resolveSeasonEra(0, 7 * DAY_MS),
+      charges: computeExpeditionCharges(2, 0, 0),
+      unlockedRelics: [],
+      selectedRelic: null,
+      clearedRuins: [],
+      onSelectRelic: vi.fn(),
+      onAttackRuin: vi.fn(),
+      onClose: vi.fn(),
+    });
+    expect(JSON.stringify(model.blocks)).toContain(resolveSeasonEra(0, 7 * DAY_MS).era.nameAr);
+    expect(JSON.stringify(model.blocks)).not.toMatch(/أطلال|شحن|أثر/);
+    expect(model.onClose).toBeTypeOf('function');
+  });
+
   it('disables ruin attacks when 0 charges remain', () => {
     const model = ruinsSheet({
       eraState: resolveSeasonEra(3 * DAY_MS, 7 * DAY_MS),

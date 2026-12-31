@@ -221,7 +221,8 @@ it('a raid that fails leaves the bandits as they were, and the living go home', 
   await finish(one.id, orders);
   expect(await ownerOf(one.to)).toBeNull();
   expect(await troops(one.to)).toEqual(before);
-  expect((await armies())[0]).toEqual(den.total(d) ? { status: 'returning', n: den.total(d) } : undefined);
+  const home = den.outcomeOf(d).left;
+  expect((await armies())[0]).toEqual(home ? { status: 'returning', n: home } : undefined);
 });
 
 it('called back after one turn: the army goes home with whom it still has', async () => {
