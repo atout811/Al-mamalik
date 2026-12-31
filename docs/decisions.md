@@ -26,6 +26,8 @@ Next season's decisions live in [al-mamalik-version-2.md](al-mamalik-version-2.m
   branching path of stages with a boss.
 - 2026-12-31 · If the season monster wins, whoever never attacked loses half of the taken lands, and the loss shrinks with the damage
   done. Some players never attacked while others carried the fight.
+- 2026-12-31 · The reaper power raises fallen enemies for that battle only; they vanish after it. Soldiers who stayed would invite
+  easy fights picked for free men.
 
 ## Map and land
 
