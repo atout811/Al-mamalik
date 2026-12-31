@@ -58,8 +58,6 @@ export const BEAST = {
   body: { front: 76, side: 88 },
   /** Squads led by hand move faster than in an ordinary battle, so a warning leaves time to act. */
   pace: 2.6,
-  /** Times that, for a squad told to run (wings trial only). */
-  run: 1.6,
   /** Quiet ticks before her first blow, and the least and most between two. */
   mind: { first: 34, gapMin: 14, gapMax: 26 },
   /** One round of blows, shuffled every time so that seconds cannot be counted. */

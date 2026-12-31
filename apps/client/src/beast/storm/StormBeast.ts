@@ -36,6 +36,7 @@ import {
   unleash,
   type Tempest,
 } from './storm.ts';
+import { keepWay, LAST } from './path.ts';
 import { BOLT, inLight, makeBolt, Sky, type Pool } from './sky.ts';
 import { SAYS } from './words.ts';
 
@@ -134,7 +135,7 @@ export class StormBeast extends TurnScene {
     return d;
   }
   protected override async prepare(): Promise<void> {
-    // From the door again.
+    // Back to the path.
     if (this.beaten) {
       location.reload();
       return;
@@ -326,6 +327,7 @@ export class StormBeast extends TurnScene {
   protected override report(won: boolean, night: boolean): void {
     const { duel, stats } = this;
     this.beaten = won;
+    if (won) keepWay(LAST + 1);
     const share = (n: number) => arDigits(Math.max(1, Math.round((n / DUEL.health) * 100)));
     const off = this.left - duel.health;
     this.left = won ? DUEL.health : duel.health;
@@ -356,7 +358,7 @@ export class StormBeast extends TurnScene {
         line,
         `الأدوار: ${arDigits(stats.turns)}`,
       ],
-      won ? 'من الأول' : 'تاني',
+      won ? 'الدهليز' : 'تاني',
       { label: 'قول رأيك', go: () => void opinion() },
     );
   }

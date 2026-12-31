@@ -110,7 +110,7 @@ export interface MarchDrag {
 
 /**
  * Null when nothing slower than a foot soldier is in the army (foot soldiers never count as a drag, even beside
- * cavalry), or when leaving the slow units home would not bring it sooner.
+ * cavalry; no current unit is slower, see `MARCH_RULES.unitSpeed`), or when leaving the slow units home would not bring it sooner.
  */
 export function marchDrag(
   departAt: UtcMillis,
@@ -369,7 +369,6 @@ const UNIT_PLURAL_AR: Readonly<Record<SimUnit, string>> = {
   swordsman: 'سيافة',
   archer: 'رماة',
   healer: 'حكماء',
-  catapult: 'مجانيق',
   cavalry: 'فرسان',
 };
 

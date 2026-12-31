@@ -58,6 +58,10 @@ export interface RegionKit {
   readonly trap: KitTrap | null;
 }
 
+/** A player sets a region's defence buff and its trap. Sending the same one twice costs nothing the second time. */
+export const RegionKitCommand = z.strictObject({ regionId: z.string().uuid(), kit: RegionKitSchema });
+export type RegionKitCommand = z.infer<typeof RegionKitCommand>;
+
 export const DEFAULT_MARCH_KIT: MarchKit = { buff: BATTLE_KIT.defaults.attack, prep: null };
 export const DEFAULT_REGION_KIT: RegionKit = { buff: BATTLE_KIT.defaults.defence, trap: null };
 

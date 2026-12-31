@@ -1,4 +1,10 @@
 import type {
+  assault,
+  AssaultEnd,
+  AssaultOpening,
+  DenOpening,
+  WaitingOrdersCommand,
+  DefencePlansView,
   MessagePage,
   MessageThreadsView,
   PrivateMessage,
@@ -7,7 +13,8 @@ import type {
   CastlePower,
   BeastFinishCommand,
   BeastStartCommand,
-  ExpeditionCommand,
+  RegionKit,
+  RegionKitCommand,
   NextSeasonVotes,
   PushLevel,
   MarchDrag,
@@ -108,7 +115,7 @@ export interface RoomLobby {
     myKingdomId: string | null;
     /** Absent from an older server: a normal season. */
     settings?: { days: number; speed: number; truce: boolean; paced?: true };
-    /** Combat V2 test ruleset (cohesion, catapult). Absent: the normal rules. */
+    /** Combat V2 test ruleset (cohesion). Absent: the normal rules. */
     combatV2?: true;
     /** Combat V3 ruleset (heavy cavalry, abilities, synergies). Absent: not V3. */
     combatV3?: true;
@@ -191,8 +198,17 @@ const realApi = {
     request<{ fightId: string; seed: string; health: number }>('POST', `/rooms/${roomId}/beast/start`, body),
   beastFinish: (roomId: string, body: BeastFinishCommand) =>
     request<{ damage: number; left: number; slain: boolean }>('POST', `/rooms/${roomId}/beast/finish`, body),
-  expedition: (roomId: string, body: ExpeditionCommand) =>
-    request<{ battleId: string | null }>('POST', `/rooms/${roomId}/expedition`, body),
+  startAssault: (roomId: string, assaultId: string) =>
+    request<AssaultOpening | DenOpening>('POST', `/rooms/${roomId}/assaults/start`, { assaultId }),
+  saveAssault: (roomId: string, body: WaitingOrdersCommand) =>
+    request<{ saved: number }>('POST', `/rooms/${roomId}/assaults/orders`, body),
+  finishAssault: (roomId: string, body: WaitingOrdersCommand) =>
+    request<AssaultEnd>('POST', `/rooms/${roomId}/assaults/finish`, body),
+  defence: (roomId: string) => request<DefencePlansView>('GET', `/rooms/${roomId}/defence`),
+  saveDefence: (roomId: string, body: { regionId: string | null; plan: assault.Plan | null }) =>
+    request<DefencePlansView>('PUT', `/rooms/${roomId}/defence`, body),
+  regionKit: (roomId: string, body: RegionKitCommand) =>
+    request<{ kit: RegionKit }>('POST', `/rooms/${roomId}/region-kit`, body),
   me: () => request<Me>('GET', '/me'),
   rooms: () => {
     if (!roomsInFlight) {

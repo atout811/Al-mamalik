@@ -1,9 +1,8 @@
 /** Players made of numbers for the storm's path. They try every move in their head; the blind ones do it without the sky. */
-import { acts, aims, guarded, type Act } from '../den/bots.ts';
+import { den } from '@mamalik/shared';
 import {
   answer,
   burnTick,
-  calls,
   endAttack,
   endRound,
   nextAttacks,
@@ -11,12 +10,13 @@ import {
   outcome,
   post,
   standing,
-  strike,
+  takeBlow,
   tend,
   total,
   troop,
   type Muster,
   type Raid,
+  type Spot,
 } from '../den/den.ts';
 import { acts as limbs, type Act as Blow, type Hand } from '../turns/bots.ts';
 import * as duel from '../turns/duel.ts';
@@ -34,50 +34,72 @@ import {
   lit,
   newBeast,
   newStage,
+  ownStorm,
+  shy,
+  stageOf,
   STORM,
   unleash,
+  wave,
   type Tempest,
 } from './storm.ts';
 
 const three = (s: Squad) => s === 'haddam' || s === 'sanad';
 const reach = { perfect: 1, ok: 0.72, miss: 0.45 } as const;
 
-/** One round of the stage, from the player's blow to the end of theirs. */
-function round(d: Raid, sky: boolean, [id, spot, part]: Act, hand: Hand, rng: Rng): void {
+/** One round of the stage, from the player's blow to the end of theirs. `sky`: with what the light does. */
+function round(d: Raid, n: number, sky: boolean, act: den.Act, hand: den.Hand, rng: Rng): void {
+  const row = stageOf(n);
+  const [id, spot] = act;
   const s = troop(d, id).squad;
-  const aim = s === 'sakhr' || s === 'shoela' ? aims(d, id, part, hand, rng) : undefined;
-  const grades = Array.from({ length: three(s) ? 3 : 1 }, () => hand.hit(rng));
-  const hit = strike(d, id, spot, aim ? [aim.part ? 'perfect' : 'miss'] : grades, aim);
-  if (s === 'balsam') {
-    for (let i = Math.floor(calls(d, troop(d, id).men) * reach[hand.hit(rng)]); i > 0; i--)
-      tend(d, [...d.troops].sort((a, b) => b.full - b.men - (a.full - a.men))[0]?.id ?? 0);
-  } else {
+  const o =
+    s === 'balsam'
+      ? den.heals(d, id, hand, rng)
+      : s === 'sakhr' || s === 'shoela'
+        ? den.throws(d, act, hand, rng)
+        : ({
+            do: 'hit',
+            id,
+            at: spot,
+            grades: Array.from({ length: den.beatsOf(s) }, () => hand.hit(rng)),
+          } as const);
+  if (o.do === 'throw' && s === 'sakhr') for (let i = 0; i < o.pelts; i++) den.pelt(d, id);
+  const hit = den.blow(d, o as Exclude<den.Order, { do: 'guard' | 'leave' }>);
+  if (o.do === 'heal') for (const m of o.men) tend(d, m);
+  else {
     nurse(d);
-    if (!outcome(d)) answer(d, spot, hit, rng);
+    if (!outcome(d)) answer(d, spot, hit);
   }
-  burnTick(d);
-  const at = sky ? lit(d) : null;
-  if (at && at !== 'row' && !outcome(d)) boltOnPost(d, at);
+  if (!outcome(d)) burnTick(d);
+  if (outcome(d)) return;
+  if (row.shy && sky) shy(d);
+  const at = sky ? lit(d, row.bolts) : [];
+  for (const l of at) if (l !== 'row' && !outcome(d)) boltOnPost(d, l);
   if (outcome(d)) return;
   d.open = null;
   if (!d.stopped)
-    for (const a of nextAttacks(d, rng)) if (!outcome(d)) endAttack(d, a, guarded(d, a, hand, rng));
-  if (at === 'row' && !outcome(d)) boltOnRow(d, heldAt(d));
-  if (!outcome(d)) endRound(d, rng);
+    for (const a of nextAttacks(d)) {
+      if (outcome(d)) break;
+      const grades = den.guarded(d, a, hand, rng);
+      for (const g of grades) takeBlow(d, a, g);
+      endAttack(d, a, grades);
+    }
+  if (at.includes('row') && !outcome(d)) boltOnRow(d, heldAt(d));
+  if (outcome(d)) return;
+  if (row.wave) wave(d, row.wave);
+  endRound(d);
 }
-/** How things stand, in the eyes of the player: how long the middle still holds, and who is left to break it. */
+/** How things stand, in the eyes of the player: how long it still takes, and who is left to do it. */
 const stand = (d: Raid): number => {
   const end = outcome(d);
   const mid = post(d, 'mid');
   const others = standing(d).reduce((n, p) => n + (p === mid ? 0 : p.men), 0);
   const turns = mid.life / (55 * Math.max(0.3, 1.3 - (0.05 * mid.men) / d.crew));
   const own = 60 / d.army;
-  return (
-    (end === 'won' ? 400 : end ? -300 : 0) -
-    40 * turns -
-    (1.5 * others) / d.crew +
-    own * (2 * total(d) + 0.8 * d.wounded)
-  );
+  const men = own * (2 * total(d) + 0.8 * d.wounded);
+  if (d.cull !== undefined)
+    return (end === 'won' ? 400 : end ? -300 : 0) + 4 * (d.felled - (d.cull * d.turn) / d.sunset) + 1.5 * men;
+  const ride = d.flee === null ? 0 : -14 * Math.max(0, turns + 1 - d.flee) - 6;
+  return (end === 'won' ? 400 : end ? -300 : 0) - 40 * turns + ride - (1.5 * others) / d.crew + men;
 };
 
 export type Mind = 'watches' | 'blind' | 'random' | 'middle';
@@ -103,15 +125,39 @@ function choose<T, A>(
     .sort((a, b) => b[0] - a[0])[0]?.[1] as A;
 }
 
-export function stageFight(muster: Muster, hand: Hand, mind: Mind, seed: number) {
+/** Another roll of the dice for a look ahead: the raid carries its own. */
+const guess = (d: Raid, rng: Rng): void => {
+  (d as { seed: number }).seed = Math.floor(rng() * 1e9);
+};
+export function stageFight(muster: Muster, n: number, hand: den.Hand, mind: Mind, seed: number) {
   const rng = duel.seeded(seed);
-  const d = newStage(muster, rng);
+  const d = newStage(muster, n, seed);
+  let own = !!stageOf(n).power;
   while (!outcome(d)) {
-    const all = mind === 'middle' ? acts(d).filter((a) => a[1] === 'mid') : acts(d);
-    const act = choose(all, d, mind, (c, a, r) => round(c, mind === 'watches', a, hand, r), stand, rng);
-    round(d, true, act, hand, rng);
+    // His own storm, on the thickest post when it is about to strike.
+    const worst = standing(d)
+      .filter((p) => d.raised.includes(p.spot))
+      .sort((a, b) => b.men - a.men)[0];
+    if (own && worst && d.turn > 0 && mind !== 'random') {
+      own = false;
+      ownStorm(d, worst.spot as Spot, [hand.hit(rng), hand.hit(rng), hand.hit(rng)]);
+      if (outcome(d)) break;
+    }
+    const all = mind === 'middle' ? den.acts(d).filter((a) => a[1] === 'mid') : den.acts(d);
+    const act = choose(
+      all.length ? all : den.acts(d),
+      d,
+      mind,
+      (c, a, r) => {
+        guess(c, r);
+        round(c, n, mind === 'watches', a, hand, r);
+      },
+      stand,
+      rng,
+    );
+    round(d, n, true, act, hand, rng);
   }
-  return { won: outcome(d) === 'won', turns: d.turn, men: total(d), health: 0 };
+  return { won: outcome(d) === 'won', end: outcome(d), turns: d.turn, men: total(d), health: 0 };
 }
 
 /** One round with the beast. */

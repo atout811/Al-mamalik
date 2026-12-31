@@ -7,9 +7,9 @@ import {
   SCORE_V6,
   V6_UNITS,
   isV6Unit,
-  type CombatV6Result,
   type SimCounts,
   type UtcMillis,
+  type V6Unit,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
@@ -63,8 +63,13 @@ export async function protectRegion(q: Queryable, regionId: string, at: UtcMilli
   return until;
 }
 
+/** What a battle cost one side. */
+export interface SideLosses {
+  readonly byType: Readonly<Record<V6Unit, { readonly lost: number }>>;
+}
+
 /** Fighters left after the sim: what the side had minus what `byType` says it lost (extras the sim never saw stay). */
-export function afterSimV6(have: SimCounts, side: CombatV6Result['attacker']): SimCounts {
+export function afterSimV6(have: SimCounts, side: SideLosses): SimCounts {
   const left: SimCounts = {};
   for (const [unit, n] of Object.entries(have)) {
     const lost = isV6Unit(unit) ? side.byType[unit].lost : 0;

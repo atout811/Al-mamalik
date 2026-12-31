@@ -501,6 +501,6 @@ export function stayingHome(garrison: SimCounts, sent: SimCounts): number {
   return allUnitsNow().reduce((n, u) => n + Math.max(0, (garrison[u] ?? 0) - (sent[u] ?? 0)), 0);
 }
 
-/** True when the send would leave the region without any of its own troops (only the free home guard). */
+/** True when the send would leave the region without any of its own troops */
 export const leavesEmpty = (garrison: SimCounts, sent: SimCounts): boolean =>
   headCount(garrison) > 0 && headCount(sent) > 0 && stayingHome(garrison, sent) === 0;

@@ -8,7 +8,7 @@ import { linear } from '../turns/clock.ts';
 import type { Grade } from '../turns/duel.ts';
 import { FX, FX_KEY } from '../turns/fx.ts';
 import { icon, type Point, type Stage } from '../turns/moves.ts';
-import { burstAt, DEN, heated, steadied, type Aim, type Part } from './den.ts';
+import { DEN, type Part, type Struck } from './den.ts';
 
 const WIDTH = 390;
 const GOLD = 0xffd257;
@@ -16,8 +16,10 @@ const DARK = 0x2a1206;
 const clamp = Phaser.Math.Clamp;
 
 export interface Field extends Stage {
-  /** The throw that lands next. */
-  aim: Aim | null;
+  /** When the pot in their hands goes off. */
+  readonly bang: number;
+  /** It was held for so many whole ms and falls there; `part` null: on the sand. The rules say how good it was. */
+  cast(squad: 'sakhr' | 'shoela', part: Part | null, ms: number): { hit: Struck; grade: Grade };
   /** What a throw to this place hits. */
   partAt(p: Point): Part | null;
   /** The bandits shoot at those who take aim; tells how many of them still stand once it is down. */
@@ -146,10 +148,8 @@ export async function spears(s: Field): Promise<void> {
   const at = s.onField(mark);
   const part = mine().length ? s.partAt(at) : null;
   const k = Math.min(1, still / ripe);
-  const grade: Grade = !part ? 'miss' : k >= 0.7 ? 'perfect' : 'ok';
-  s.aim = { q: steadied(still), part };
   const thrower = mine();
-  const result = s.land('sakhr', [grade]);
+  const { hit, grade } = s.cast('sakhr', part, Math.floor(still));
   men.play(thrower, 'attack', 2);
   play('arrows');
   const wide = 90 - 66 * k;
@@ -182,7 +182,7 @@ export async function spears(s: Field): Promise<void> {
     play('stakes');
     s.fx.put(FX.splinters, at.x, at.y, { size: 90, life: 420 });
   }
-  await s.hurt(result.damage, grade, part ? HITS[part] : 'في الرمل!', { x: at.x, y: at.y - 20 });
+  await s.hurt(hit.damage, grade, part ? HITS[part] : 'في الرمل!', { x: at.x, y: at.y - 20 });
   men.play(thrower, 'idle');
 }
 
@@ -198,7 +198,7 @@ export async function pots(s: Field): Promise<void> {
   const mean = (k: 'x' | 'y') => throwers.reduce((n, m) => n + m[k], 0) / Math.max(1, throwers.length);
   const from = { x: clamp(mean('x'), 90, WIDTH - 90), y: s.front + 34 };
   await clock.wait(200);
-  const bang = burstAt(s.rng);
+  const { bang } = s;
   let finger: Point | null = null;
   let pull = { x: 0, y: 0 };
   let heat = 0;
@@ -295,13 +295,12 @@ export async function pots(s: Field): Promise<void> {
   pad.hide();
   if (burst) {
     im.destroy();
-    s.aim = { q: 0, part: null, burst: true };
     play('burst');
     play('potSmash');
     s.boom(24, 120, 0.5, 0xff8a3a);
     fx.put(FX.burst, from.x, from.y - 30, { size: 240, life: 480 });
     fx.put(FX.pool, from.x, from.y, { size: 130, life: 1500, grow: 1.1 }, fx.low);
-    s.land('shoela', ['miss']);
+    s.cast('shoela', null, Math.ceil(heat));
     await clock.wait(900);
     men.play(men.of('shoela'), 'idle');
     return;
@@ -327,9 +326,7 @@ export async function pots(s: Field): Promise<void> {
   play('fireTrap');
   fx.put(FX.pool, to.x, Math.max(to.y, s.home.y + 54), { size: 90 + k * 70, life: 1500, grow: 1.1 }, fx.low);
   if (part) fx.put(FX.burst, to.x, to.y, { size: 130 + k * 170, life: 420 });
-  s.aim = { q: heated(heat), part };
-  const grade: Grade = !part ? 'miss' : heat >= safe ? 'perfect' : 'ok';
-  const result = s.land('shoela', [grade]);
-  await s.hurt(result.damage, grade, part ? HITS[part] : 'في الرمل!', to);
+  const { hit, grade } = s.cast('shoela', part, Math.floor(heat));
+  await s.hurt(hit.damage, grade, part ? HITS[part] : 'في الرمل!', to);
   men.play(throwers, 'idle');
 }

@@ -9,6 +9,9 @@ pnpm playtest:start --players 6 --speed 1 --map islands --landmarks --eras --kit
 pnpm --filter @mamalik/client playtest      # second terminal, or the playtest-client launch entry
 ```
 
+Add `--assault` (here and in bot seasons) for battles over land led by hand, and `--den` with it for the bandits' dens on free
+land; neither is in new seasons yet.
+
 Open `http://127.0.0.1:5180/?playtest=bot1` (`bot2`, `bot3`… for the others, one tab each). The flags above are the rules of a real new
 season; without them you get older rules. `--map districts` is the next season's map. `--speed 360` makes a game day last four minutes, and is the default.
 

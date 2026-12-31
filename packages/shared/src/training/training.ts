@@ -12,7 +12,6 @@ import {
   BARRACKS_LEVELS,
   V6_BARRACKS_LEVELS,
   DESERTION_HOURLY_LOSS,
-  HOME_GUARD,
   STARVATION_HOURLY_LOSS,
   TRAIN_ABROAD_FOOD_MULTIPLIER,
   TRAIN_QUEUE_WAITING,
@@ -72,13 +71,11 @@ export interface TrainRequest {
   /** Level of the finished barracks in the region; 0 if none (or still being built). */
   readonly barracksLevel: number;
   readonly unit: string;
-  /** The season fights with Combat V2: the catapult may be trained. */
-  readonly combatV2?: boolean;
-  /** The season fights with Combat V3: both catapult and cavalry may be trained. */
+  /** The season fights with Combat V3: cavalry may be trained. */
   readonly combatV3?: boolean;
-  /** The season fights with Combat V4: both catapult and cavalry may be trained. */
+  /** The season fights with Combat V4: cavalry may be trained. */
   readonly combatV4?: boolean;
-  /** The season fights with Combat V5: both catapult and cavalry may be trained. */
+  /** The season fights with Combat V5: cavalry may be trained. */
   readonly combatV5?: boolean;
   /** The season fights with Combat V6: only the seven V6 types may be trained. */
   readonly combatV6?: boolean;
@@ -105,11 +102,7 @@ export function planTrain(r: TrainRequest): BatchPlan {
   if (r.barracksLevel < 1) return { ok: false, error: 'no_barracks' };
   if (r.combatV6) {
     if (!isV6Unit(r.unit)) return { ok: false, error: 'unit_unavailable' };
-  } else if (
-    !isSimUnit(r.unit) ||
-    (r.unit === 'catapult' && !r.combatV2 && !r.combatV3 && !r.combatV4 && !r.combatV5) ||
-    (r.unit === 'cavalry' && !r.combatV3 && !r.combatV4 && !r.combatV5)
-  )
+  } else if (!isSimUnit(r.unit) || (r.unit === 'cavalry' && !r.combatV3 && !r.combatV4 && !r.combatV5))
     return { ok: false, error: 'unit_unavailable' };
   if (!unitUnlocked(r.unit, r.barracksLevel, r.combatV6)) return { ok: false, error: 'unit_locked' };
   if (!Number.isInteger(r.count) || r.count < 1) return { ok: false, error: 'bad_count' };
@@ -179,19 +172,3 @@ export const starvationLoss = (count: number): number =>
 /** Soldiers lost from one stack in one hour of unpaid wages (at least 1 while any stand). */
 export const desertionLoss = (count: number): number =>
   count <= 0 ? 0 : Math.min(count, Math.max(1, Math.ceil(count * DESERTION_HOURLY_LOSS)));
-
-/** Size of the free home-guard militia for a region with this fort level. */
-export const homeGuardSize = (fortLevel: number): number =>
-  HOME_GUARD.base + HOME_GUARD.perFortLevel * Math.max(0, fortLevel);
-
-/** Fills a garrison up to the militia size with levy. Returns the counts and how many levy are militia. */
-export function withHomeGuard(
-  garrison: SimCounts,
-  fortLevel: number,
-): { counts: SimCounts; militia: number } {
-  const have = ALL_SIM_UNITS.reduce((n, u) => n + (garrison[u] ?? 0), 0);
-  const militia = Math.max(0, homeGuardSize(fortLevel) - have);
-  return militia
-    ? { counts: { ...garrison, levy: (garrison.levy ?? 0) + militia }, militia }
-    : { counts: garrison, militia: 0 };
-}

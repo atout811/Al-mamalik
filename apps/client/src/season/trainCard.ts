@@ -11,7 +11,6 @@ import {
   TRAIN_UNITS,
   maxBatch,
   unitUnlocked,
-  withHomeGuard,
   type BuildQueueEntryView,
   type KingdomEconomyView,
   type MapViewRegion,
@@ -133,7 +132,7 @@ function unitIcon(
   return scene.add
     .image(x, y, key, 0)
     .setOrigin(0.5, (78 - height / 2) / 88)
-    .setScale(size / (u === 'cavalry' || u === 'catapult' ? 64 : 56));
+    .setScale(size / (u === 'cavalry' ? 64 : 56));
 }
 function rowFrame(scene: Phaser.Scene, y: number, w: number, h: number, warm: boolean) {
   const row = scene.add.container(0, y, [new Patch(scene, 'paper', 0, 0, w, h, 0.5)]);
@@ -388,13 +387,11 @@ function noBarracksBlocks(r: MapViewRegion, ui: TrainUi): Block[] {
               bold: true,
             }).setOrigin(1, 0.5),
           );
-          const desc = kitText(
-            scene,
-            right,
-            58,
-            'الثكنة بتفتح تدريب الحشد والسيافة والرماحة والرماة في الإقليم ده.',
-            { size: 13, color: COLORS.inkSoft, width: room },
-          ).setOrigin(1, 0.5);
+          const desc = kitText(scene, right, 58, 'الثكنة بتفتح تدريب الجنود في الإقليم ده.', {
+            size: 13,
+            color: COLORS.inkSoft,
+            width: room,
+          }).setOrigin(1, 0.5);
           card.add(desc);
 
           let costContainer: Phaser.GameObjects.Container | null = null;
@@ -718,12 +715,7 @@ function drawCounterMarks(
     if (beats.length) drawMark('بيغلب', beats, true);
     if (beatenBy.length) drawMark('بيخسر قدام', beatenBy, false);
   } else {
-    const hint =
-      u === 'catapult'
-        ? 'بتكسر الأسوار ورماة الأبراج من بعيد'
-        : u === 'healer'
-          ? 'بيعالج الفرق اللي جنبه في المعركة'
-          : 'وحدة عامة رخيصة بدون مضاد';
+    const hint = u === 'healer' ? 'بيعالج الفرق اللي جنبه في المعركة' : 'وحدة عامة رخيصة بدون مضاد';
     holder.add(kitText(scene, w - 14, 48, hint, { size: 12, color: COLORS.inkSoft }).setOrigin(1, 0.5));
   }
 }
@@ -1235,14 +1227,5 @@ export function garrisonBlocks(_map: SeasonMapView, r: MapViewRegion, ui: TrainU
         { k: 'text', text: `${arDigits(total)} جندي جاهزين في الإقليم`, tone: 'ink', size: 14 },
       ]
     : [{ k: 'text', text: 'مفيش جنود في الإقليم ده لسه.', tone: 'muted' }];
-  const fort = r.slots?.find((s) => s.building === 'fort')?.level ?? 0;
-  const guard = withHomeGuard(r.garrison ?? {}, fort).militia;
-  if (guard > 0)
-    children.push({
-      k: 'text',
-      text: `حرس: ${arDigits(guard)} حشد مجاني بيدافع لو الإقليم فاضي أو القوات صغيرة`,
-      tone: 'muted',
-      size: 14,
-    });
   return [{ k: 'card', title: 'قوات الإقليم', children }];
 }

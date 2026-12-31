@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { MARCH_RULES, carryCapacity, isTruce, type SeasonMapView } from '@mamalik/shared';
 import { buildApp } from './app.ts';
@@ -512,10 +512,16 @@ describe('march: warning, raids and the return', () => {
     expect(p.path).toEqual([home, target]);
     expect(p.arrivesAt - clock).toBeGreaterThanOrEqual(3 * HOUR);
     expect(p.truceHours).toBeGreaterThanOrEqual(0);
+    // No current unit is slower than a foot soldier, so the hakim is slowed to keep the answer covered.
+    const speeds = MARCH_RULES.unitSpeed as Record<string, number>;
+    speeds.healer = 0.75;
+    onTestFinished(() => {
+      speeds.healer = 1;
+    });
     const mixed = await post('armies/preview', {
       fromRegionId: home,
       targetRegionId: target,
-      units: { swordsman: 20, catapult: 1 },
+      units: { swordsman: 20, healer: 1 },
     });
     const q = mixed.json().preview as {
       arrivesAt: number;
@@ -524,7 +530,7 @@ describe('march: warning, raids and the return', () => {
     };
     expect(q.legs.map((l) => l.regionId)).toEqual([target]);
     expect(q.legs[0]?.ms).toBeGreaterThan(0);
-    expect(q.slow?.units).toEqual(['catapult']);
+    expect(q.slow?.units).toEqual(['healer']);
     expect(q.slow?.arrivesAt).toBeLessThan(q.arrivesAt);
     expect(await db.query("select 1 from armies where status <> 'standing'")).toHaveLength(0);
   });

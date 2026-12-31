@@ -2,23 +2,10 @@ export type RelicId = 'mirage_veil' | 'iron_tether' | 'ember_banner';
 export type TrapId = 'quicksand_sigil' | 'oil_rune' | 'mirror_ward';
 
 /**
- * Pre-battle loadout config for Tactical Ranks
- * and legacy Hex (`sim_version: 12`, stored replays only).
- * Strict rules: max 1 Relic per army + max 1 single-use Defender Trap per region.
- * Conditional trade-offs only — zero raw stat sticks, zero RNG procs, <= 18% swing over varied armies.
+ * Relics and traps of the seasons before the battle kit. Players cannot get them any more: the ruins where they were won
+ * are gone (owner decision 2026-12-31). The numbers and names stay for stored replays and for the battle rules.
  */
 export const LOADOUT_V12 = {
-  maxRelicsPerArmy: 1,
-  maxTrapsPerRegion: 1,
-  /** Legacy Hex defender trap rows on the 7x10 hex board (midfield/front rows 4..6). */
-  trapRows: [4, 5, 6] as const,
-  /** Valid defender trap placement rectangle in defender's own 400×540 Ranks frame (midfield in front of defender). */
-  trapZoneRanks: {
-    xMin: 20,
-    xMax: 380,
-    yMin: 200,
-    yMax: 300,
-  } as const,
   relics: {
     mirage_veil: {
       id: 'mirage_veil',

@@ -16,8 +16,7 @@ import type { CombatRanksEvent, CombatRanksFrame, CombatRanksLog } from '../rank
 export type BeastSide = 'front' | 'left' | 'right';
 
 export type BeastOrder =
-  /** `run`: at a sprint (wings trial only: men sent to take a blow for the others). */
-  | { readonly kind: 'move'; readonly x: number; readonly y: number; readonly run?: true }
+  | { readonly kind: 'move'; readonly x: number; readonly y: number }
   | { readonly kind: 'attack'; readonly side: BeastSide }
   /** `at`: where the fire or the arrows fall, where the horses ride, or the squad to be cured. */
   | { readonly kind: 'skill'; readonly at?: { readonly x: number; readonly y: number } };
@@ -121,8 +120,6 @@ export interface BeastFightInput {
   readonly health: number;
   /** Sanad's lesson: no losses, no end, and only the blow asked for with `threaten`. */
   readonly lesson?: boolean;
-  /** Where each squad stands at the start, when the player chose it (wings trial). */
-  readonly places?: readonly { readonly x: number; readonly y: number }[];
 }
 
 /** What the screen needs to know about a squad besides its place on the field. */
@@ -215,7 +212,7 @@ export class BeastFight {
     this.input = input;
     const cfg = BATTLE_SIM_RANKS;
     this.rng = createRng(`beast-live:${input.seed}`);
-    const places = input.places ?? beastPlaces(input.units);
+    const places = beastPlaces(input.units);
     this.squads = input.units.map((unit, i) => {
       const u = cfg.units[unit];
       const { x, y } = places[i] as { x: number; y: number };
@@ -377,12 +374,7 @@ export class BeastFight {
     if (order.kind !== 'skill') {
       s.order =
         order.kind === 'move'
-          ? {
-              kind: 'move',
-              x: clamp(order.x, 20, 380),
-              y: clamp(order.y, 20, 520),
-              ...(order.run ? { run: true as const } : {}),
-            }
+          ? { kind: 'move', x: clamp(order.x, 20, 380), y: clamp(order.y, 20, 520) }
           : order;
       // Moving off gives up a planted stance.
       if (PLANTED.has(s.unit) && this.on(s)) s.skillUntil = this.tick;
@@ -604,7 +596,6 @@ export class BeastFight {
       const to = this.goal(s);
       let speed = (cfg.units[s.unit].speed / 10) * BEAST.pace;
       if (s.unit === 'cavalry' && this.on(s)) speed *= BEAST.charge.speed;
-      else if (s.order?.kind === 'move' && s.order.run) speed *= BEAST.run;
       let went = 0;
       if (to) {
         const dx = to.x - s.x;

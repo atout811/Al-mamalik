@@ -10,7 +10,7 @@ import {
   simulateCombatRanks,
   toCombatRanksSide,
   todayObjectivesV6,
-  type BattleReplayView,
+  type RanksReplayView,
   type CombatRanksEvent,
   type CombatRanksLog,
   type CountsV6,
@@ -51,7 +51,7 @@ function BattleDemo({ params }: { params: URLSearchParams }) {
   const terrain = t === 'forest' || t === 'mountain' || t === 'river' ? t : 'plain';
   const seed = params.get('seed') ?? 'demo-ranks-1';
   const viewer = params.get('viewer') === 'defender' ? 'defender' : 'attacker';
-  const view = useMemo((): BattleReplayView => {
+  const view = useMemo((): RanksReplayView => {
     const atkSquads = autoFormationRanks(ARMY, terrain, 'flank');
     const defSquads = autoFormationRanks(ARMY, terrain, 'balanced');
     const { log, result } = simulateCombatRanks(

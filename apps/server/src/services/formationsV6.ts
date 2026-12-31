@@ -26,7 +26,6 @@ import {
   validateTemplateRanks,
   type ArmyFormationViewRanks,
   type CombatRanksSquadInput,
-  type CombatRanksTrapPlacement,
   type CountsV6,
   type CreateTemplateCommandRanks,
   type FormationKind,
@@ -272,13 +271,6 @@ export async function resolveArmyAttackV6(
   };
 }
 
-function parseStoredTrap(raw: unknown): CombatRanksTrapPlacement | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const t = raw as Record<string, unknown>;
-  if (typeof t.id !== 'string' || typeof t.x !== 'number' || typeof t.y !== 'number') return null;
-  return { id: t.id as CombatRanksTrapPlacement['id'], x: Math.round(t.x), y: Math.round(t.y) };
-}
-
 export async function getRegionFormationV6(
   q: Queryable,
   kingdomId: string,
@@ -290,10 +282,9 @@ export async function getRegionFormationV6(
     "select building, level from region_slots where region_id = $1 and building in ('barracks', 'fort')",
     [r.id],
   );
-  const [trapRow] = await q.query<{ defence_trap: unknown; defence_kit: unknown }>(
-    'select defence_trap, defence_kit from regions where id = $1',
-    [r.id],
-  );
+  const [kitRow] = await q.query<{ defence_kit: unknown }>('select defence_kit from regions where id = $1', [
+    r.id,
+  ]);
   return {
     combat: 'ranks',
     regionId: r.id,
@@ -311,8 +302,7 @@ export async function getRegionFormationV6(
     source: d.source,
     templateId: d.templateId,
     templates: await listTemplatesV6(q, kingdomId),
-    trap: parseStoredTrap(trapRow?.defence_trap),
-    ...((await kingdomHasBattleKit(q, kingdomId)) ? { kit: regionKitFrom(trapRow?.defence_kit) } : {}),
+    ...((await kingdomHasBattleKit(q, kingdomId)) ? { kit: regionKitFrom(kitRow?.defence_kit) } : {}),
   };
 }
 

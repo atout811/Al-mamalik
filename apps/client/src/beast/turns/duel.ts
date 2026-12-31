@@ -4,19 +4,19 @@
  * comes off layer by layer, each kind to its own weapons, and whoever strikes from close by stands in front for her
  * blow. At sunset she goes. Only rules and numbers here: no drawing, no clock. All times are milliseconds.
  */
-export type Squad = 'sanad' | 'sakhr' | 'haddam' | 'barq' | 'balsam' | 'shoela' | 'watar';
-export type Grade = 'perfect' | 'ok' | 'miss';
+import { den } from '@mamalik/shared';
+
+export type Squad = den.Squad;
+export type Grade = den.Grade;
+export type Rng = den.Rng;
+export const { CLOSE, HAND, judge, lockAfter, seeded, SQUADS } = den;
 /** What she strikes with, and what can be stripped and broken. */
 export type Limb = 'tail' | 'claws' | 'belly';
 export type Coat = 'stone' | 'fur' | 'thorn';
 export type Lane = -1 | 0 | 1;
 export type AttackKind = 'sting' | 'claw' | 'dive';
 
-/** All seven, the ones who would rather stand in front first. */
-export const SQUADS: readonly Squad[] = ['sanad', 'sakhr', 'haddam', 'barq', 'balsam', 'shoela', 'watar'];
 export const LIMBS: readonly Limb[] = ['tail', 'claws', 'belly'];
-/** They strike from close by, and so they stand in front afterwards. */
-export const CLOSE: ReadonlySet<Squad> = new Set(['sanad', 'sakhr', 'haddam', 'barq']);
 /** How many of them come along. */
 export const PICKS = 3;
 
@@ -29,20 +29,7 @@ export const DUEL = {
   breaks: 8,
   /** She rages below this share of her health. */
   rageAt: 0.45,
-  guard: {
-    /** A tap this long before the blow, or this long after it lands, still counts. */
-    perfectBefore: 150,
-    okBefore: 380,
-    after: 100,
-    /** How long the shields stay up, and how long the arms are down after a tap that met nothing. */
-    up: 380,
-    lock: 850,
-    lockMore: 250,
-    lockMost: 1350,
-    lockGood: 220,
-    /** Extra time after the shields closed ranks. */
-    braced: 60,
-  },
+  guard: HAND.guard,
   /** Men lost to one blow that nobody stopped. */
   blow: { sting: 14, claw: 7, dive: 16 },
   okShare: 0.45,
@@ -57,7 +44,7 @@ export const DUEL = {
     leak: 0.2,
   },
   /** Share of the fallen who can still get up. */
-  wounded: 0.8,
+  wounded: HAND.wounded,
   /** While Balsam lives, so many get up after each of the player's turns. */
   nurse: 4,
   /** Layers of each coat, and what the squads take off with a perfect hand. */
@@ -90,11 +77,11 @@ export const DUEL = {
     barq: 4.2,
     shoela: 2.4,
     balsam: 0,
-    quality: { perfect: 1, ok: 0.85, miss: 0.5 },
+    quality: HAND.quality,
     /** On a limb that was caught; the horses make the most of it. */
     open: 1.6,
     openBarq: 2,
-    rally: { perfect: 2.4, ok: 1.8, miss: 1 },
+    rally: HAND.rally,
     /** Fire that stays on her: how many of her turns, and what it takes each time from a full squad. */
     burn: { perfect: { turns: 3, hit: 22 }, ok: { turns: 2, hit: 16 } },
     /** Riders she catches when they come too slowly. */
@@ -166,17 +153,6 @@ export interface Duel {
   readonly full: Readonly<Record<Squad, number>>;
   /** An army of any make: how much the size of a squad tells, and its men against the usual sixty. */
   readonly free: { readonly per: number; readonly grow: number; readonly scale: number } | null;
-}
-
-export type Rng = () => number;
-export function seeded(seed: number): Rng {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 const none = (): Record<Squad, number> => ({
@@ -297,18 +273,6 @@ export function nextAttack(d: Duel, rng: Rng): Attack {
   const tell = DUEL.tell.dive * haste;
   return { kind, blows: [{ kind, lane: 0, at: between(1900, 3300) + tell, tell }] };
 }
-
-/** `late` is the tap's time minus the blow's: negative is early. No tap: null. */
-export function judge(late: number | null, braced = false): Grade {
-  const g = DUEL.guard;
-  if (late === null || late > g.after) return 'miss';
-  if (late >= -g.perfectBefore - (braced ? g.braced : 0)) return 'perfect';
-  return late >= -g.okBefore ? 'ok' : 'miss';
-}
-
-/** How long the shields stay down after a tap; `wasted` counts taps in a row that met no blow, this one too. */
-export const lockAfter = (wasted: number): number =>
-  Math.min(DUEL.guard.lockMost, DUEL.guard.lock + DUEL.guard.lockMore * Math.max(0, wasted - 1));
 
 /** Whether the front line is made for this attack. */
 export const fits = (s: Squad, kind: AttackKind): boolean => DUEL.front.fits[kind] === s;

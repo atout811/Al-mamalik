@@ -1,19 +1,21 @@
 /**
- * Trial: a bandits' den stormed in turns, seen from behind the army. `den.ts` holds the rules; this file is the film of
- * them: the player's blows on a post, the men who run to answer them, their own blows, and the way from place to place.
+ * A bandits' den stormed in turns, seen from behind the army. The rules are the shared package's (`den.ts`); this file
+ * is the film of them: the player's blows on a post, the men who run to answer them, their own blows, and the way from
+ * place to place. Every turn is written down as an order: with those the server fights the same raid again.
  */
 import Phaser from 'phaser';
+import { soldiers } from '../../assault/words.ts';
 import { arDigits } from '../../digits.ts';
+import { gameNow } from '../../season/gameClock.ts';
 import { loadGameArt } from '../../ui/gameArt.ts';
 import { COLORS, kitText, prepareKit, setKitText } from '../../ui/kit/index.ts';
 import { play, prepare, setBattleMusic, setMusicPace } from '../../ui/sound.ts';
 import { beastArt } from '../beastLayer.ts';
 import { inCubic, linear } from '../turns/clock.ts';
-import { DUEL, judge, lockAfter, seeded, SQUADS, type Grade, type Rng, type Squad } from '../turns/duel.ts';
+import { SQUADS, type Grade, type Squad } from '../turns/duel.ts';
 import { Effects, FX, FX_KEY, makeTextures } from '../turns/fx.ts';
 import { Men } from '../turns/men.ts';
-import { charge, healing, icon, type Body, type Point } from '../turns/moves.ts';
-import { askOpinion } from '../turns/opinion.ts';
+import { charge, healing, icon, type Body, type Lore, type Point } from '../turns/moves.ts';
 import type { PadState } from '../turns/pad.ts';
 import { near, Theatre, WIDTH } from '../turns/theatre.ts';
 import { ACTS, NAMES } from '../turns/words.ts';
@@ -23,48 +25,48 @@ import { Camp, cutEmpty, foeArt, FOES, kindArt, KINDS } from './camp.ts';
 import {
   advance,
   answer,
+  blow,
   burnTick,
+  burstAt,
   calls,
-  canAct,
-  banditsFor,
   DEN,
-  denOf,
   endAttack,
   endRound,
   fits,
   frontOf,
-  newRaid,
+  HAND,
+  judge,
+  lockAfter,
+  mayAct,
   nextAttacks,
   nurse,
   outcome,
+  price,
   pelt,
   placeOf,
   post,
-  redraw,
-  share,
+  replay,
   standing,
   stands,
-  strike,
   takeBlow,
   tend,
   through,
+  thrown,
   total,
   troop,
   type Attack,
   type Blow,
-  type Aim,
   type End,
-  type Muster,
+  type Order,
   type Part,
   type Place,
   type Raid,
-  type Shape,
+  type Setup,
   type Spot,
   type Struck,
 } from './den.ts';
-import { chooseLand, type March } from './lands.ts';
-import { chooseArmy } from './muster.ts';
-import { DOES, ENDS, FALLS, HANDS, HELP, lookOf, PLACE_NAMES, SIGNS, SPENT } from './words.ts';
+import type { DenFight } from './fight.ts';
+import { ENDS, FALLS, HELP, PLACE_NAMES, SIGNS, SPENT } from './words.ts';
 
 /** The painted picture of what a squad does. */
 const ICONS: Record<Squad, string> = {
@@ -86,14 +88,16 @@ const PAINT = { w: 440, h: 660, ground: 0.47 };
 const sum = (list: readonly number[]) => list.reduce((n, k) => n + k, 0);
 type Guard = (blow: Blow, at: Point) => Promise<Grade>;
 
-/** In the trial everybody who plays today meets the same den; the next one comes when it has fallen. */
-const today = (): number => {
-  const asked = new URLSearchParams(location.search).get('d');
-  return asked === null ? Math.floor(Date.now() / 86_400_000) : Number(asked) || 0;
-};
+const LEARNED = 'den-learned';
+/** With so little left of the server's time the player is told. */
+const HURRY = 120_000;
 
 export class DenScene extends Theatre implements Field {
-  rng: Rng = seeded(1);
+  /** For the picture alone; what counts is rolled by the rules. */
+  readonly rng = Math.random;
+  fight!: DenFight;
+  /** What was done so far, as the server gets it. */
+  protected orders: Order[] = [];
   raid!: Raid;
   men!: Men;
   fx!: Effects;
@@ -135,27 +139,34 @@ export class DenScene extends Theatre implements Field {
   protected landed: ((at: Point) => void) | null = null;
   /** The squad whose turn it is. */
   protected acting = 0;
-  aim: Aim | null = null;
   protected stepped: Squad | null = null;
   protected slipped = false;
-  protected going: March = { lands: 0, riches: 'normal' };
-  protected army: Muster = share(['sanad', 'haddam', 'watar'], banditsFor(0));
+  /** Whom Balsam's hand has reached in this turn. */
+  protected tended: number[] = [];
   /** Life of each post as its bar shows it. */
   protected shown: [number, number, number] = [1, 1, 1];
   protected evening = 0;
   protected gleam = 0;
   protected tries = 0;
-  protected fallen = 0;
+  /** Calls the choice off: he goes home. */
+  protected away: (() => void) | null = null;
+  protected retreat!: Phaser.GameObjects.Container;
   protected stats = { blows: 0, caught: 0, early: 0, late: 0, turns: 0 };
 
+  /** He may give up and go home. */
+  protected readonly homeward: boolean = true;
   /** The light of the day's end, and how much of it lies over the place from the start. */
   protected readonly late: readonly [number, number, number] = [0x72, 0x68, 0xa8];
   protected readonly gloom: number = 0;
   /** Said when the fight is won. */
-  protected readonly triumph: string = FALLS.chief;
+  protected triumph: string = FALLS.chief;
 
   constructor(key = 'den') {
     super(key);
+  }
+
+  init(fight?: DenFight): void {
+    if (fight?.setup) this.fight = fight;
   }
 
   preload(): void {
@@ -207,21 +218,61 @@ export class DenScene extends Theatre implements Field {
     this.curtain = this.add.rectangle(0, 0, WIDTH, this.h, 0x140a06).setOrigin(0).setAlpha(0);
     this.cam.y = this.h / 2;
     this.listen(zoom);
-    this.raid = this.meet();
+    this.recall();
+    this.opened();
+  }
+
+  /** The page this fight begins with. */
+  protected opened(): void {
+    const { setup, seed, orders, title } = this.fight;
+    this.meet(setup, seed, orders);
+    const { raid } = this;
+    const on = orders.length > 0;
+    this.card(
+      title,
+      on
+        ? [`وصلت لحد ${PLACE_NAMES[placeOf(raid)]}، ومعاك ${arDigits(total(raid))} جندي. اللي عملته محفوظ.`]
+        : [
+            { icon: icon('haddam'), text: 'اكسر أي نقطة وادخل منها، لحد ما توصل للزعيم.' },
+            { icon: icon('watar'), text: 'قطاع الطرق بيتصرفوا على حسب اللي بتعمله.' },
+            { icon: icon('sanad'), text: 'اللي يضرب من قريب يقف قدام. وقدامك لحد الغروب.' },
+          ],
+      on ? 'كمّل' : 'يلا',
+    );
+  }
+
+  /** Both sides as they stand after these orders. */
+  protected meet(setup: Setup, seed: number, orders: readonly Order[] = []): void {
+    this.fight = { ...this.fight, setup, seed };
+    this.orders = [...orders];
+    this.raid = replay(setup, seed, orders);
+    const { raid, men } = this;
     this.place();
-    this.title();
+    men.enlist(raid.troops.map((t) => ({ squad: t.squad, men: t.full })));
+    for (const t of raid.troops)
+      men.lay(t.id, t.full - t.men, (m) => ({
+        x: 30 + m.nudge * (WIDTH - 60),
+        y: this.front + 90 + m.nudge * 30,
+      }));
+    men.first = orders.length ? raid.lead : null;
+    men.form(orders.length ? 520 : 150);
   }
 
-  /** Bandits on the land the army marches to. */
-  protected get size(): number {
-    return banditsFor(this.going.lands, this.going.riches);
+  /** The hand is shown how only once on this phone. */
+  protected recall(): void {
+    try {
+      const list = JSON.parse(localStorage.getItem(LEARNED) ?? '[]') as Lore[];
+      for (const l of list) this.learned.add(l);
+    } catch {
+      /* Shown again then. */
+    }
   }
-  protected meet(): Raid {
-    return newRaid(this.army, this.shape(), this.rng, this.size);
-  }
-
-  protected shape(): Shape {
-    return denOf(today() + this.fallen);
+  protected keepLearned(): void {
+    try {
+      localStorage.setItem(LEARNED, JSON.stringify([...this.learned]));
+    } catch {
+      /* Full or private. */
+    }
   }
 
   /** The painting, with the same ground upside down under it for tall phones and the same sky over it. */
@@ -238,7 +289,8 @@ export class DenScene extends Theatre implements Field {
   /** The place the army stands before now. */
   protected place(): void {
     const { raid } = this;
-    for (const im of this.backdrop) im.setTexture(`den-${this.painting()}`).setDisplaySize(PAINT.w, PAINT.h);
+    const key = this.painting();
+    for (const im of this.backdrop) im.setTexture(`den-${key}`).setDisplaySize(PAINT.w, PAINT.h);
     this.names.forEach((name, i) => {
       const p = raid.places[i];
       name.setVisible(!!p).setX(this.tabAt(i));
@@ -246,6 +298,48 @@ export class DenScene extends Theatre implements Field {
     });
     this.camp.build(raid);
     this.shown = [1, 1, 1];
+    this.target = null;
+  }
+
+  /** Home with whoever is left: asked for twice, for it is the only try. */
+  private makeRetreat(): Phaser.GameObjects.Container {
+    const g = this.add.graphics();
+    g.fillStyle(0x2a1206, 0.9).fillRoundedRect(-40, -18, 80, 36, 10);
+    g.fillStyle(0x7a4a2c, 1).fillRoundedRect(-37, -15, 74, 30, 8);
+    const words = kitText(this, 0, 0, 'انسحب', {
+      size: 16,
+      bold: true,
+      color: COLORS.cream,
+      align: 'center',
+    });
+    const hit = this.add.zone(0, 0, 92, 48).setInteractive({ useHandCursor: true });
+    hit.on('pointerdown', () => {
+      const { away } = this;
+      if (!away || !this.cards) return;
+      this.away = null;
+      play('tap');
+      const press = this.onPress;
+      this.onPress = null;
+      const veil = this.add.rectangle(0, 0, WIDTH, this.h, 0x1c0c04, 0.6).setOrigin(0).setInteractive();
+      this.card(
+        'تنسحب؟',
+        [`هتخسر ${arDigits(soldiers(price(this.raid)))} في الطريق، والإقليم يفضل معاهم.`],
+        'انسحب',
+        {
+          label: 'كمّل',
+          go: () => {
+            veil.destroy();
+            this.away = away;
+            this.onPress = press;
+          },
+        },
+        () => {
+          veil.destroy();
+          away();
+        },
+      );
+    });
+    return this.add.container(50, 92, [g, words, hit]).setVisible(false);
   }
 
   /** Which painting it is, and what the place is called. */
@@ -278,6 +372,7 @@ export class DenScene extends Theatre implements Field {
       open: tag('مكشوفين', '#2a1206'),
       flee: tag(' ', COLORS.cream),
     };
+    this.retreat = this.makeRetreat();
     this.makeGlass();
   }
 
@@ -297,7 +392,12 @@ export class DenScene extends Theatre implements Field {
     return this.raid.wounded;
   }
   tend(_: Squad, unit: number): boolean {
-    return tend(this.raid, unit);
+    if (!tend(this.raid, unit)) return false;
+    this.tended.push(unit);
+    return true;
+  }
+  get bang(): number {
+    return burstAt(this.raid);
   }
   partAt(p: Point): Part | null {
     return this.camp.partAt(post(this.raid, this.target ?? 'mid'), p);
@@ -305,7 +405,7 @@ export class DenScene extends Theatre implements Field {
   /** The rules now, the arrows after. */
   async pelt(): Promise<number> {
     const { raid, camp, men, fx, clock, acting } = this;
-    const gone = pelt(raid, acting, this.rng);
+    const gone = pelt(raid, acting);
     const left = troop(raid, acting).men;
     const crew = camp.foes.filter((f) => f.alive && f.role === 'men');
     const mine = men.of(acting);
@@ -359,14 +459,38 @@ export class DenScene extends Theatre implements Field {
     return super.look(Phaser.Math.Clamp(x, WIDTH / 2 - reach, WIDTH / 2 + reach), y, zoom, ms);
   }
 
-  /** The blow falls: the rules now, the picture when it arrives. */
+  /** One order, written down; the server hears of it once all that follows from it is over. */
+  protected note(o: Order): void {
+    this.orders.push(o);
+  }
+
+  /** A blow timed by hand, or Balsam sent to the fallen: whom she reached is known after her turn. */
   land(squad: Squad, grades: readonly Grade[]): Struck {
-    const { raid, men, acting, aim } = this;
+    const { acting: id } = this;
+    const at = this.target ?? 'mid';
+    if (squad === 'balsam') {
+      this.tended = [];
+      return this.fall(squad, { do: 'heal', id, men: this.tended });
+    }
+    return this.fall(squad, { do: 'hit', id, at, grades: [...grades] });
+  }
+  cast(squad: 'sakhr' | 'shoela', part: Part | null, held: number): { hit: Struck; grade: Grade } {
+    const { raid, acting: id } = this;
+    const ms = Math.min(60_000, held);
+    const { grade } = thrown(raid, squad, part, ms);
+    const at = this.target ?? 'mid';
+    const hit = this.fall(squad, { do: 'throw', id, at, part, ms, pelts: Math.min(40, raid.pelts) });
+    return { hit, grade };
+  }
+
+  /** The blow falls: the rules now, the picture when it arrives. */
+  protected fall(squad: Squad, order: Extract<Order, { id: number }>): Struck {
+    const { raid, men, acting } = this;
     const spot = this.target ?? 'mid';
-    const kind = post(raid, spot).kind;
+    const { kind } = post(raid, spot);
     const before = men.ahead;
-    const hit = strike(raid, acting, spot, grades, aim ?? undefined);
-    this.aim = null;
+    const hit = blow(raid, order);
+    this.note(order);
     men.first = raid.lead;
     if (men.ahead !== before) this.stepped = men.front;
     if (hit.burst) {
@@ -575,61 +699,18 @@ export class DenScene extends Theatre implements Field {
 
   /* ------------------------------------------------------------ pages */
 
-  protected title(): void {
-    this.men.enlist(this.army);
-    this.men.form(150);
-    this.card(
-      'وكر قطاع الطرق',
-      [
-        { icon: icon('haddam'), text: 'اكسر أي نقطة وادخل منها، لحد ما توصل للزعيم.' },
-        { icon: icon('watar'), text: 'قطاع الطرق بيتصرفوا على حسب اللي بتعمله.' },
-        { icon: icon('sanad'), text: 'اللي يضرب من قريب يقف قدام. وقدامك لحد الغروب.' },
-      ],
-      'يلا',
-    );
-  }
-
-  protected async prepare(): Promise<void> {
-    this.over_ = false;
-    this.going = await chooseLand(this, this.h, this.going);
-    const shape = this.shape();
-    this.army = redraw(this.army, banditsFor(this.going.lands));
-    this.raid = this.meet();
-    this.place();
-    this.men.enlist(this.army);
-    this.men.form(520);
-    const ahead = this.raid.places.map((p) => {
-      const { art, note } = lookOf(shape, p);
-      return { art: kindArt(art), name: PLACE_NAMES[p], note };
-    });
-    this.army = await chooseArmy(
-      this,
-      this.h,
-      ahead,
-      this.army,
-      this.raid.size,
-      (chosen) => {
-        this.men.enlist(chosen);
-        this.men.form(520);
-      },
-      DOES,
-      HANDS,
-    );
-    await this.fight();
+  protected prepare(): Promise<void> {
+    return this.storm();
   }
 
   /* ------------------------------------------------------------ fight */
 
-  protected async fight(): Promise<void> {
+  protected async storm(): Promise<void> {
     this.tries += 1;
-    this.rng = seeded(Date.now() + this.tries);
-    this.raid = this.meet();
+    this.over_ = false;
     this.target = this.landed = this.stepped = this.ring = null;
     this.slipped = false;
     this.stats = { blows: 0, caught: 0, early: 0, late: 0, turns: 0 };
-    this.place();
-    this.men.enlist(this.army);
-    this.men.form(260);
     setMusicPace(1);
     setBattleMusic(true);
     // Fetched now, so the first blow is not silent.
@@ -643,20 +724,31 @@ export class DenScene extends Theatre implements Field {
     this.fx.word(WIDTH / 2, this.front - 70, this.nameOf(placeOf(this.raid)), GOOD, 44, 1100);
     await this.clock.wait(900);
     while (!outcome(this.raid)) {
-      await this.myTurn();
+      if (this.raid.theirs) await this.theirTurn();
+      else await this.myTurn();
       if (outcome(this.raid)) break;
-      if (through(this.raid)) {
-        await this.march();
-        continue;
-      }
-      if (this.raid.stopped) {
-        this.fx.word(WIDTH / 2, this.front - 60, 'ضربتهم اتلغت!', GOOD, 38, 1000);
-        play('horn');
-        endRound(this.raid, this.rng);
-        await this.clock.wait(700);
-      } else await this.theirTurn();
+      if (through(this.raid)) await this.march();
+      this.check();
     }
     await this.finish(outcome(this.raid) ?? 'lost');
+  }
+
+  /** After his blow and what they did about it; and once both have struck. */
+  protected between(): Promise<void> {
+    return Promise.resolve();
+  }
+  protected closing(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  /** What the screen shows is what the server will find. */
+  protected check(): void {
+    const { setup, seed, save } = this.fight;
+    const truth = replay(setup, seed, this.orders);
+    if (JSON.stringify(truth) !== JSON.stringify(this.raid))
+      console.error('den: the screen and the orders tell two stories', truth, this.raid);
+    save?.(this.orders);
+    this.keepLearned();
   }
 
   protected async myTurn(): Promise<void> {
@@ -664,7 +756,13 @@ export class DenScene extends Theatre implements Field {
     if (!this.sunNear()) this.banner(true, 'دورك', this.front - 40);
     this.stats.turns += 1;
     this.hit = null;
-    this.acting = await this.choose();
+    const id = await this.choose();
+    if (id === null) {
+      raid.left = true;
+      this.note({ do: 'leave' });
+      return;
+    }
+    this.acting = id;
     men.acting = this.acting;
     const { squad } = troop(raid, this.acting);
     const spot = this.target ?? 'mid';
@@ -694,6 +792,18 @@ export class DenScene extends Theatre implements Field {
     if (hit?.broken) await this.topple(spot);
     if (!outcome(raid) && !through(raid) && hit && squad !== 'balsam') await this.respond(spot, hit);
     if (!outcome(raid) && !through(raid)) await this.smoulder();
+    if (!outcome(raid) && !through(raid)) await this.between();
+    if (outcome(raid) || through(raid)) return;
+    if (!raid.stopped && nextAttacks(raid).length) {
+      raid.theirs = true;
+      return;
+    }
+    const words = raid.stopped ? 'ضربتهم اتلغت!' : 'محدش فاضي يضرب!';
+    this.fx.word(WIDTH / 2, this.front - 60, words, GOOD, 38, 1000);
+    if (raid.stopped) play('horn');
+    await this.closing();
+    endRound(raid);
+    await this.clock.wait(700);
   }
 
   /** A post comes down. */
@@ -718,7 +828,7 @@ export class DenScene extends Theatre implements Field {
   protected async respond(spot: Spot, hit: Struck): Promise<void> {
     const { raid, camp, fx, clock } = this;
     const before = raid.tricked;
-    const a = answer(raid, spot, hit, this.rng);
+    const a = answer(raid, spot, hit);
     const say = (at: Spot, words: string) =>
       fx.word(near(camp.view(at).x, 90), camp.top(at) - 6, words, FOE, 28, 1500);
     if (raid.tricked > before && before === 0) {
@@ -792,9 +902,9 @@ export class DenScene extends Theatre implements Field {
     return true;
   }
 
-  protected async choose(): Promise<number> {
+  /** Which squad; null: he goes home. */
+  protected async choose(): Promise<number | null> {
     const { raid, camp } = this;
-    const idle = !raid.troops.some((t) => canAct(raid, t));
     const at = standing(raid).map((p) => p.spot);
     this.target = at.find((s) => s === this.target) ?? at.find((s) => s === raid.raised[0]) ?? at[0] ?? null;
     this.marking = true;
@@ -810,15 +920,30 @@ export class DenScene extends Theatre implements Field {
       this.target = spot;
       play('tap');
     };
-    const id = await this.deal(
-      at.length > 1 ? 'دوس على المكان، واختار فرقة' : 'اختار فرقة',
+    const left = (this.fight.closesAt ?? Infinity) - gameNow();
+    const cards = this.deal(
+      left < HURRY
+        ? 'خلّص بسرعة: وقت المعركة قرّب يخلص'
+        : at.length > 1
+          ? 'دوس على المكان، واختار فرقة'
+          : 'اختار فرقة',
       raid.troops.map((t) => {
         const { squad: s, men } = t;
         const alarm = raid.ready === s;
         const note = s === 'balsam' && raid.wounded < 1 ? 'مفيش جرحى' : alarm ? 'مستنيينه' : ACTS[s];
-        return { squad: s, men, note, alarm, off: men <= 0 || !(idle || canAct(raid, t)) };
+        return { squad: s, men, note, alarm, off: !mayAct(raid, t) };
       }),
     );
+    this.retreat.setVisible(this.homeward);
+    const home = new Promise<null>((done) => {
+      this.away = () => {
+        this.fold();
+        done(null);
+      };
+    });
+    const id = await Promise.race([cards, home]);
+    this.away = this.onPress = null;
+    this.retreat.setVisible(false);
     this.marking = false;
     return id;
   }
@@ -840,8 +965,7 @@ export class DenScene extends Theatre implements Field {
     void this.look(x, y + 40, 1.45, 1100);
     await clock.wait(500);
     await clock.tween(600, (t) => this.curtain.setAlpha(t), linear);
-    const back = advance(raid, this.rng);
-    this.target = null;
+    const back = advance(raid);
     this.place();
     for (const m of men.all) {
       if (!m.up) [m.x, m.y] = [30 + m.nudge * (WIDTH - 60), this.front + 90 + m.nudge * 30];
@@ -870,14 +994,9 @@ export class DenScene extends Theatre implements Field {
   /* ------------------------------------------------------- their turn */
 
   protected async theirTurn(): Promise<void> {
-    const { clock, raid, fx } = this;
-    const attacks = nextAttacks(raid, this.rng);
-    if (!attacks.length) {
-      fx.word(WIDTH / 2, this.line - 40, 'محدش فاضي يضرب!', GOOD, 34, 1100);
-      endRound(raid, this.rng);
-      await clock.wait(800);
-      return;
-    }
+    const { raid, fx } = this;
+    const attacks = nextAttacks(raid);
+    const grades: Grade[][] = [];
     this.banner(false, 'دورهم', 98);
     for (const [i, attack] of attacks.entries()) {
       if (i) {
@@ -885,15 +1004,17 @@ export class DenScene extends Theatre implements Field {
         fx.word(near(x, 80), this.camp.top(attack.spot) - 6, 'لسه إحنا!', FOE, 30, 1000);
         play('horn');
       }
-      await this.onslaught(attack);
-      if (outcome(raid)) return;
+      grades.push(await this.onslaught(attack));
+      if (outcome(raid)) break;
     }
-    endRound(raid, this.rng);
+    if (!outcome(raid)) await this.closing();
+    endRound(raid);
+    this.note({ do: 'guard', grades });
     await this.wide(280);
   }
 
   /** The blows of one post. */
-  protected async onslaught(attack: Attack): Promise<void> {
+  protected async onslaught(attack: Attack): Promise<Grade[]> {
     const { clock, raid, men, pad, camp, fx } = this;
     const start = clock.now;
     /** Until the first blow of each kind is shown, a touch does nothing. */
@@ -908,10 +1029,10 @@ export class DenScene extends Theatre implements Field {
       if (early || at < free || !front().length) return;
       const mine = { at, used: false };
       taps.push(mine);
-      free = at + DUEL.guard.lock;
+      free = at + HAND.guard.lock;
       men.play(front(), 'block', 1);
       play('shieldWall');
-      void clock.wait(DUEL.guard.up).then(() => {
+      void clock.wait(HAND.guard.up).then(() => {
         if (mine.used) return;
         wasted += 1;
         free = mine.at + lockAfter(wasted);
@@ -948,14 +1069,14 @@ export class DenScene extends Theatre implements Field {
           .filter((x) => x.g !== 'miss');
         return met.find((x) => x.g === 'perfect') ?? met[0];
       };
-      if (!best()) await clock.when(() => !!best() || clock.now >= when + DUEL.guard.after);
+      if (!best()) await clock.when(() => !!best() || clock.now >= when + HAND.guard.after);
       this.ring = null;
       const hit = best();
       const grade = hit?.g ?? 'miss';
       if (hit) {
         hit.t.used = true;
         wasted = 0;
-        free = clock.now + DUEL.guard.lockGood;
+        free = clock.now + HAND.guard.lockGood;
       }
       const soon = taps.some((t) => !t.used && t.at > when - 1300 && t.at < when);
       pad.flash(grade);
@@ -974,7 +1095,7 @@ export class DenScene extends Theatre implements Field {
     const lead = frontOf(raid).squad;
     const open = endAttack(raid, attack, grades);
     await this.met(attack, open);
-    if (outcome(raid)) return;
+    if (outcome(raid)) return grades;
     men.play(
       front().filter((m) => m.clip === 'block' || m.clip === 'kneel'),
       'idle',
@@ -991,6 +1112,7 @@ export class DenScene extends Theatre implements Field {
     men.form(150);
     camp.settle(raid, 190);
     await clock.wait(450);
+    return grades;
   }
 
   /** Their blow is over, and they still stand where it landed. `open`: they were held there. */
@@ -1029,7 +1151,7 @@ export class DenScene extends Theatre implements Field {
   }
 
   protected warnOf(blow: Blow, start: number, at: Point): void {
-    const { perfectBefore, braced } = DUEL.guard;
+    const { perfectBefore, braced } = HAND.guard;
     this.ring = {
       at: { x: at.x, y: at.y - 14 },
       from: start + blow.at - blow.tell,
@@ -1188,6 +1310,9 @@ export class DenScene extends Theatre implements Field {
 
   protected async finish(end: End): Promise<void> {
     const { clock, men, camp, fx } = this;
+    // Sent at once: he may close the game while he reads the result.
+    const sent = this.fight.done?.(this.orders);
+    this.keepLearned();
     this.marking = false;
     this.onPress = this.onLift = null;
     this.pad.hide();
@@ -1208,7 +1333,6 @@ export class DenScene extends Theatre implements Field {
       await clock.wait(900);
       play('win');
       men.cheer(men.standing(), 60_000);
-      this.fallen += 1;
     } else if (end === 'fled') {
       const v = camp.view('mid');
       fx.word(v.x, v.y - 110, ENDS.fled, BAD, 46, 1500);
@@ -1225,7 +1349,6 @@ export class DenScene extends Theatre implements Field {
       }
       camp.scatter();
       await clock.wait(900);
-      this.fallen += 1;
     } else if (end === 'night') {
       this.over_ = true;
       await clock.wait(900);
@@ -1242,48 +1365,35 @@ export class DenScene extends Theatre implements Field {
     setBattleMusic(false);
     setMusicPace(1);
     this.hud.setAlpha(0);
-    this.report(end);
+    this.result(end, sent);
   }
 
-  /** The card after the fight. */
-  protected report(end: End): void {
+  /** In a few lines, how it ended. */
+  protected facts(end: End): string[] {
     const { raid } = this;
-    const { shape } = raid;
-    const { caught, blows, early, late, turns } = this.stats;
-    const reached = `وصلت لحد ${PLACE_NAMES[placeOf(raid)]}`;
-    const home = `رجع معاك ${arDigits(total(raid))} جندي من ${arDigits(raid.army)}`;
-    const line = end === 'won' || end === 'fled' ? home : reached;
-    const { lands } = this.going;
-    if (end === 'won' || end === 'fled')
-      this.going = { ...this.going, lands: Math.min(DEN.held.whole, lands + 1) };
-    const opinion = async () => {
-      await askOpinion(this, this.h, {
-        trial: 'تجربة الوكر',
-        result: ENDS[end],
-        picked: SQUADS.filter((s) => raid.troops.some((t) => t.squad === s)),
-        won: end === 'won',
-        night: end === 'night',
-        end: `الجيش: ${raid.troops.map((t) => `${NAMES[t.squad]} ${arDigits(t.full)}`).join('، ')}\n${line.replace('معاك', 'معايا')}. الوكر: ${arDigits(raid.size)} (${raid.places.map((p) => lookOf(shape, p).note).join('، ')})، والأقاليم: ${arDigits(lands)}`,
-        caught,
-        blows,
-        early,
-        late,
-        tries: this.tries,
-        turns,
-      });
-      await this.prepare();
-    };
-    this.card(
+    const won = end === 'won' || end === 'fled';
+    const fell = price(raid);
+    const home = total(raid) - fell;
+    return [
+      ...(end === 'won' ? ['الإقليم بقى بتاعك.'] : []),
+      ...(end === 'fled' ? ['الإقليم بقى بتاعك، بس الزعيم نجا على ضهر حصان.'] : []),
+      ...(won ? [] : [`وصلت لحد ${PLACE_NAMES[placeOf(raid)]}`]),
+      `وقّعت ${arDigits(raid.felled)} من قطاع الطرق`,
+      ...(fell ? [`وانت راجع خسرت ${arDigits(soldiers(fell))}`] : []),
+      home ? `${won ? 'فضل' : 'رجع'} معاك ${arDigits(home)} جندي من ${arDigits(raid.army)}` : 'محدش رجع',
+    ];
+  }
+
+  protected result(end: End, sent: Promise<string> | undefined): void {
+    const { back } = this.fight;
+    const texts = this.card(
       ENDS[end],
-      [
-        ...(end === 'won' ? [`الإقليم بقى بتاعك. أقاليمك: ${arDigits(this.going.lands)}`] : []),
-        ...(end === 'fled' ? ['خدت الوكر، بس الزعيم نجا على ضهر حصان.'] : []),
-        `وقّعت ${arDigits(raid.felled)} من قطاع الطرق`,
-        `الأدوار: ${arDigits(turns)}`,
-        line,
-      ],
-      end === 'won' || end === 'fled' ? 'الوكر الجاي' : 'تاني',
-      { label: 'قول رأيك', go: () => void opinion() },
+      [...this.facts(end), 'بنبعت النتيجة…'],
+      back.label,
+      undefined,
+      back.go,
     );
+    const told = texts.at(-1);
+    void sent?.then((text) => told?.active && setKitText(told, text));
   }
 }

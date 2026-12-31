@@ -18,6 +18,7 @@ import { COLORS, kitText, Patch, type BannerColor } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { flagKey } from '../screens/roomArt.ts';
 import { dangerChip } from './buildUi.ts';
+import { denCard } from './denCard.ts';
 import type { LandmarkCard } from './landmarkCard.ts';
 import { arrivalText, type AttackOption } from './marchView.ts';
 import { buildTabBlocks, regionTabsBar, type RegionBuildUi, type RegionTab } from './regionBuildCard.ts';
@@ -316,11 +317,11 @@ export function regionCardModel(
         if (train.onFormation) {
           blocks.push({
             k: 'button',
-            label: 'رتّب تشكيلة الدفاع',
+            label: map.season.assault ? 'جهّز دفاع الأرض' : 'رتّب تشكيلة الدفاع',
             color: 'blue',
             onTap: train.onFormation,
           });
-          if (map.season.battleKit)
+          if (map.season.battleKit && !map.season.assault)
             blocks.push({
               k: 'text',
               text: 'ومن جوّه «تجهيز»: ميزة الدفاع والفخ.',
@@ -444,14 +445,16 @@ export function regionCardModel(
       ],
     });
   } else {
-    blocks.push({
-      k: 'text',
-      text: owner
-        ? 'المباني والحامية ما بيبانوش غير بالاستطلاع.'
-        : 'قطاع الطرق قوتهم على قد غنى الأرض. عددهم ما بيبانش غير بالاستطلاع.',
-      tone: 'muted',
-      size: 14,
-    });
+    if (r.den) blocks.splice(blocks.indexOf(sitesCard), 0, denCard(r.den));
+    else
+      blocks.push({
+        k: 'text',
+        text: owner
+          ? 'المباني والحامية ما بيبانوش غير بالاستطلاع.'
+          : 'قطاع الطرق قوتهم على قد غنى الأرض. عددهم ما بيبانش غير بالاستطلاع.',
+        tone: 'muted',
+        size: 14,
+      });
     if (war?.foreign && !landmark?.sealed) {
       blocks.splice(blocks.indexOf(sitesCard), 0, ...attackBlocks(war.foreign));
     }

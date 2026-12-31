@@ -166,6 +166,11 @@ export class Camp {
       for (let i = 0; i < p.men; i++) this.foes.push(this.make(this.sort(p, i), p.spot));
       if (p.kind === 'chief') this.chief = this.make('chief', p.spot);
     }
+    for (const p of d.posts) {
+      if (p.kind === 'chief') continue;
+      if (!stands(p)) this.wreck(p.spot);
+      else if (p.spent) this.empty(p.spot);
+    }
     this.settle(d, 0);
     for (const f of this.foes) this.put(f);
     const { chief } = this;

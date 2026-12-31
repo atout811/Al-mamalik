@@ -4,7 +4,6 @@ import type { FastifyInstance } from 'fastify';
 import {
   BATTLE_KIT,
   eraOpenings,
-  newExpedition,
   type CombatRanksLog,
   type RegionFormationViewRanks,
   type RegionKit,
@@ -13,7 +12,6 @@ import {
 import { buildApp } from './app.ts';
 import { setBattleSeedSource } from './services/battles.ts';
 import { createShare, getShared } from './services/share.ts';
-import { resolveExpedition } from './services/expeditions.ts';
 import { processDueEvents } from './services/events.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
@@ -49,20 +47,7 @@ const setGold = (kingdom: string, n: number) =>
     'update kingdoms set gold_amount = $2, gold_rate_per_hour = 0, gold_cap = 5000, resources_updated_at = $3 where id = $1',
     [kingdom, n, new Date(clock).toISOString()],
   );
-const setProgress = (kingdom: string, more: object) =>
-  db.query('update kingdoms set expedition = $2::jsonb where id = $1', [
-    kingdom,
-    JSON.stringify({ ...newExpedition(T0), ...more }),
-  ]);
-const defend = async (kit: RegionKit, who = B, regionId = target) =>
-  post(
-    'expedition',
-    {
-      revision: (await getMap(who)).expedition?.revision,
-      action: { kind: 'defence_kit', regionId, kit },
-    },
-    who,
-  );
+const defend = (kit: RegionKit, who = B, regionId = target) => post('region-kit', { regionId, kit }, who);
 const stored = async (regionId = target) =>
   (
     await db.query<{ k: RegionKit | null }>('select defence_kit as k from regions where id = $1', [regionId])
@@ -159,7 +144,7 @@ const war = async () => {
 };
 
 describe('battle kit in a season', () => {
-  it('is open from the first day, and nothing opens on the old relic day', async () => {
+  it('is open from the first day, and only the war and the castle open later', async () => {
     const { season } = await getMap();
     expect(season.battleKit).toBe(true);
     if (!season.eraPlan) throw new Error('no plan');
@@ -167,10 +152,6 @@ describe('battle kit in a season', () => {
     const rows = await db.query("select id from scheduled_events where type = 'era_opens'");
     expect(rows).toHaveLength(2);
     expect((await defend({ buff: 'mirror_shield', trap: TRENCH })).statusCode).toBe(200);
-    // The relic commands of older seasons are closed here.
-    expect(
-      (await post('expedition', { revision: 0, action: { kind: 'equip', relic: null } })).statusCode,
-    ).toBe(409);
   });
 
   it('charges a trap once, moves it for free, charges another kind, and refuses what is not allowed', async () => {
@@ -197,20 +178,10 @@ describe('battle kit in a season', () => {
   });
 
   it('a double send pays once', async () => {
-    const body = {
-      revision: 0,
-      action: { kind: 'defence_kit', regionId: target, kit: { buff: 'mirror_shield', trap: TRENCH } },
-    };
-    const both = await Promise.all([post('expedition', body, B), post('expedition', body, B)]);
-    expect(both.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    const send = () => defend({ buff: 'mirror_shield', trap: TRENCH });
+    const both = await Promise.all([send(), send()]);
+    expect(both.map((r) => r.statusCode)).toEqual([200, 200]);
     expect(await gold(kB)).toBeCloseTo(1000 - BATTLE_KIT.traps.fire_trench.gold, 3);
-  });
-
-  it('a free one from the ruins goes before gold', async () => {
-    await setProgress(kB, { freeKits: 1 });
-    expect((await defend({ buff: 'mirror_shield', trap: TRENCH })).statusCode).toBe(200);
-    expect(await gold(kB)).toBeCloseTo(1000, 3);
-    expect((await getMap(B)).expedition?.freeKits).toBe(0);
   });
 
   it('nobody but the owner sees the trap, the buffs or the preparation', async () => {
@@ -309,29 +280,6 @@ describe('battle kit in a season', () => {
     expect(poor.json().error).toBe('not_enough_resources');
     expect((await getMap()).armies.filter((a) => a.mine && a.status === 'marching')).toHaveLength(0);
     expect((await attack({ shieldbearer: 50 }, { buff: 'sandstorm', prep: null })).statusCode).toBe(200);
-  });
-
-  it('a ruin pays a free one on every win', async () => {
-    const win = async () =>
-      resolveExpedition(db, kA, 'phalanx_tomb', (await getMap()).expedition?.revision ?? 0, clock, async () =>
-        [100, 200, 300].map((x) => ({
-          unit: 'shieldbearer' as const,
-          level: 3,
-          count: 100,
-          rows: 10,
-          x,
-          y: 420,
-          angle: 0,
-        })),
-      );
-    await win();
-    expect((await getMap()).expedition).toMatchObject({
-      freeKits: 1,
-      unlockedRelics: [],
-      trapCharges: {},
-    });
-    await win();
-    expect((await getMap()).expedition).toMatchObject({ freeKits: 2 });
   });
 });
 

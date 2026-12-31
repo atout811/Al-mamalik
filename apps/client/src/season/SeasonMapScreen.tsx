@@ -55,6 +55,9 @@ import {
   BATTLE_KIT,
   ERA_RULES,
   fixedHoursMs,
+  assault,
+  den,
+  type AssaultView,
 } from '@mamalik/shared';
 import { api, ApiRequestError, getPlaytestClock, shareUrl, type JournalEntry } from '../api.ts';
 import { shareOrCopy } from '../share/text.ts';
@@ -79,20 +82,12 @@ import { regionCardModel, warmRegionCard, type BuildUi, type OwnRegionTabsUi } f
 import { demolishKey, type RegionTab } from './regionBuildCard.ts';
 import { bottomNavBlock, type BottomNavTab } from './bottomNav.ts';
 import { myArmiesSheet } from './myArmiesCard.ts';
-import {
-  computeExpeditionCharges,
-  eraOfSeason,
-  eraOpenings,
-  type EraOpening,
-  RUIN_DETACHMENT,
-  RUIN_LEVELS,
-  autoFormationRanks,
-  type RanksFormationSquad,
-  type ExpeditionCommand,
-  type RuinPuzzleDef,
-} from '@mamalik/shared';
+import { autoFormationRanks, eraOpenings, type EraOpening } from '@mamalik/shared';
 import { ReplayPlayerV6 } from '../replayV6/ReplayPlayerV6.tsx';
-import { ruinsSheet, ruinPlan } from './ruinsCard.ts';
+import { AssaultGame } from '../assault/AssaultGame.tsx';
+import { denResult, denSheet } from './denCard.ts';
+import { assaultSheet } from '../assault/assaultSheet.ts';
+import { useAssault } from '../assault/useAssault.ts';
 import { BeastEvent, beastCovers, type BeastPhase } from '../beast/BeastEvent.tsx';
 import { beastRow } from '../beast/beastSheet.ts';
 import { beastNew, beastSeen, markBeastSeen, omenShown } from '../beast/beastState.ts';
@@ -256,6 +251,9 @@ function safeInset(side: 'top' | 'bottom'): number {
   return Number.parseFloat(side === 'top' ? css.top : css.paddingBottom) || 0;
 }
 
+const roleIn = (b: BattleReplayView, me: string | undefined) =>
+  b.attacker.name === me ? 'attacker' : b.defender.name === me ? 'defender' : null;
+
 export function SeasonMapScreen({
   map: rawMap,
   roomId,
@@ -311,16 +309,6 @@ export function SeasonMapScreen({
   const [deadlineRetry, setDeadlineRetry] = useState(0);
   const [stockOpen, setStockOpen] = useState(false);
   const [marketOpen, setMarketOpen] = useState(false);
-  const [ruinsOpen, setRuinsOpen] = useState(false);
-  const [ruinEditor, setRuinEditor] = useState<RuinPuzzleDef | null>(null);
-  const [puzzle, setPuzzle] = useState<RuinPuzzleDef | null>(null);
-  const [ruinDraft, setRuinDraft] = useState<readonly RanksFormationSquad[]>(() =>
-    autoFormationRanks(RUIN_DETACHMENT, 'plain'),
-  );
-  const expedition = map.expedition;
-  const chargeState = expedition
-    ? computeExpeditionCharges(expedition.charges, expedition.updatedAtMs, gameNow())
-    : null;
   const [market, setMarket] = useState<MarketView | null>(null);
   const [marketQty, setMarketQty] = useState(1);
   const [arenaOpen, setArenaOpen] = useState(false);
@@ -546,31 +534,20 @@ export function SeasonMapScreen({
     }
   }
 
-  async function sendExpedition(action: ExpeditionCommand['action']) {
-    if (!expedition || politicsPending.current) return;
-    politicsPending.current = true;
-    setPoliticsBusy(true);
-    try {
-      const { battleId } = await api.expedition(roomId, { revision: expedition.revision, action });
-      if (battleId) {
-        setPuzzle(null);
-        openReplay(battleId, 'attacker');
-      } else say('اتحفظ التجهيز', 'good');
-    } catch (err) {
-      say(errorMessage(err), 'bad');
-    } finally {
-      await reload().catch(() => undefined);
-      politicsPending.current = false;
-      setPoliticsBusy(false);
-    }
-  }
-
+  /** Set on every render below, where the map and the navigation are known. */
+  const assaultRef = useRef<{
+    open: (assaultId: string) => void;
+    watch: (battle: BattleReplayView, role: 'attacker' | 'defender' | null) => void;
+    defend: (regionId: string) => void;
+    practise: (army: assault.Army) => void;
+  } | null>(null);
   const openReplay = useCallback(
     (battleId: string, viewer?: SimSideId, why = false) => {
       api
         .replay(battleId)
         .then(({ battle }) => {
           const me = initialMap.kingdoms.find((k) => k.id === initialMap.myKingdomId)?.name;
+          if (assault.isAssaultLog(battle.log)) return assaultRef.current?.watch(battle, roleIn(battle, me));
           setReplay({
             battle,
             viewer:
@@ -591,6 +568,7 @@ export function SeasonMapScreen({
         .sharedReplay(token)
         .then(({ battle }) => {
           const me = initialMap.kingdoms.find((k) => k.id === initialMap.myKingdomId)?.name;
+          if (assault.isAssaultLog(battle.log)) return assaultRef.current?.watch(battle, roleIn(battle, me));
           setReplay({
             battle,
             viewer:
@@ -618,6 +596,14 @@ export function SeasonMapScreen({
       const q = params.toString();
       history.replaceState(history.state, '', `${location.pathname}${q ? `?${q}` : ''}${location.hash}`);
       openJournal.current();
+    }
+    // An army that arrived opens "/?assault=<id>".
+    const waits = params.get('assault');
+    if (waits) {
+      params.delete('assault');
+      const q = params.toString();
+      history.replaceState(history.state, '', `${location.pathname}${q ? `?${q}` : ''}${location.hash}`);
+      assaultRef.current?.open(waits);
     }
     // A message push opens "/?chat=<kingdom>".
     const chatWith = params.get('chat');
@@ -1638,6 +1624,58 @@ export function SeasonMapScreen({
     };
   }, [kid]);
   // What opened since the last visit: one card, after the away card and never over another sheet.
+  const quietSay = useCallback((text: string, kind?: Toast['kind']) => say(text, kind, false), [say]);
+  /** The battle that waits, on its sheet; the battle itself and the defence editor are `assaults.shown`. */
+  const [assaultId, setAssaultId] = useState<string | null>(null);
+  const assaults = useAssault({
+    roomId,
+    map,
+    say: quietSay,
+    reload,
+    opened: () => {
+      if (nav.top() !== 'assault') nav.open('assault');
+    },
+    closed: (tried) => {
+      // Training was opened from the sheet, which is still there.
+      if (tried && assaultId) return;
+      setAssaultId(null);
+      nav.close('assault');
+    },
+  });
+  const openAssault = (id: string) => {
+    if (!mapRef.current.assaults?.some((a) => a.id === id && a.role === 'attacker'))
+      return say('المعركة دي خلصت.', 'info');
+    setAssaultId(id);
+    nav.open('assault');
+  };
+  assaultRef.current = {
+    open: openAssault,
+    watch: assaults.watch,
+    defend: (id) => void assaults.defend(id),
+    practise: assaults.practise,
+  };
+  const assaultView = map.assaults?.find((a) => a.id === assaultId && a.role === 'attacker');
+  const waitingSheet = (view: AssaultView) => {
+    const both = {
+      map,
+      now,
+      busy: assaults.busy,
+      onStart: () => void assaults.start(view.id),
+      onClose: () => {
+        setAssaultId(null);
+        nav.close('assault');
+      },
+    };
+    return view.den
+      ? denSheet({ ...both, view: { ...view, den: view.den } })
+      : assaultSheet({ ...both, view, onPractise: assaults.practise });
+  };
+  // It was fought meanwhile (the hour passed): the sheet has nothing to open.
+  useEffect(() => {
+    if (!assaultId || assaultView || assaults.shown) return;
+    setAssaultId(null);
+    nav.close('assault');
+  }, [assaultId, assaultView, assaults.shown, nav]);
   const beastSay = useCallback((text: string, kind?: Toast['kind']) => say(text, kind, false), [say]);
   const openBeast = (phase: BeastPhase) => {
     setBeastPhase(phase);
@@ -1690,14 +1728,15 @@ export function SeasonMapScreen({
   const closeEditor = () => {
     editorBack.current = null;
     setFormationFor(null);
-    setRuinEditor(null);
     setAttackEdit(null);
     nav.close('editor');
   };
   const openEditor = (regionId: string) => {
     // Seasons without the board of plans have no lesson on the board itself: opening it is enough.
     const g = guideRef.current;
-    if (!mapRef.current.season.battlePlan && g.intro === 'yes' && !g.done) markGuide({ defended: true });
+    const { battlePlan, assault: byHand } = mapRef.current.season;
+    if ((!battlePlan || byHand) && g.intro === 'yes' && !g.done) markGuide({ defended: true });
+    if (byHand) return assaultRef.current?.defend(regionId);
     setFormationFor(regionId);
     nav.open('editor');
   };
@@ -1737,6 +1776,17 @@ export function SeasonMapScreen({
       case 'market':
         setMarketOpen(false);
         return true;
+      case 'assault': {
+        const { shown } = assaults;
+        // A battle is left by its own button, never by a slip of the thumb.
+        if (shown && 'fight' in shown && shown.fight.mode === 'play') return false;
+        if (!shown) setAssaultId(null);
+        else {
+          assaults.close();
+          return !assaultId;
+        }
+        return true;
+      }
       case 'beast':
         // Back from the squads or the fight is her sheet; nothing goes back into Sanad's news.
         if (beastPhase === 'pick' || beastCovers(beastPhase)) {
@@ -1745,13 +1795,6 @@ export function SeasonMapScreen({
         }
         if (beastPhase === 'telling') beastWasSeen();
         setBeastPhase(null);
-        return true;
-      case 'ruins':
-        if (puzzle) {
-          setPuzzle(null);
-          return false;
-        }
-        setRuinsOpen(false);
         return true;
       case 'menu':
         setMenuOpen(false);
@@ -1830,7 +1873,6 @@ export function SeasonMapScreen({
         const ask = editorBack.current;
         if (ask && !ask()) return false;
         editorBack.current = null;
-        setRuinEditor(null);
         setFormationFor(null);
         setAttackEdit(null);
         return true;
@@ -2224,25 +2266,6 @@ export function SeasonMapScreen({
     };
   }
 
-  if (ruinEditor) {
-    attackSourceV6 = {
-      combat: 'v6',
-      title: ruinEditor.nameAr,
-      terrain: ruinEditor.terrain,
-      armyId: null,
-      practiceLevels: RUIN_LEVELS,
-      templates: [],
-      enemyPreview: {
-        squads: ruinEditor.guardianSquads,
-        ...(ruinEditor.trap ? { trap: ruinEditor.trap } : {}),
-      },
-      load: async () => ({ units: ruinEditor.playerRoster, squads: ruinDraft }),
-      save: async (squads) => {
-        setRuinDraft([...squads]);
-        return squads;
-      },
-    };
-  }
   const attackSource = attackSourceV6;
 
   const liveAid = (map.aid ?? []).filter((aid) => aid.status !== 'requested' || (aid.expiresAt ?? 0) > now);
@@ -2627,6 +2650,7 @@ export function SeasonMapScreen({
         )
       : undefined;
   const canScout =
+    !selRegion?.den &&
     !!map.myKingdomId &&
     map.roads.some(([a, b]) => {
       const other = a === selected ? b : b === selected ? a : null;
@@ -3021,6 +3045,10 @@ export function SeasonMapScreen({
             if (loc) scene.current?.focusRegion(loc);
           }
         },
+        onAssault: (id) => {
+          closeArmies();
+          openAssault(id);
+        },
         onFocusRegion: (rid, tab) => {
           closeArmies();
           scene.current?.focusRegion(rid);
@@ -3059,22 +3087,6 @@ export function SeasonMapScreen({
                   onTap: () => {
                     closeMenu();
                     beastTap.current();
-                  },
-                },
-              ]
-            : []),
-          ...(chargeState && !map.finalStandings
-            ? [
-                {
-                  k: 'row' as const,
-                  title: 'الأطلال والعصور',
-                  subtitle: `${eraOfSeason(map.season, gameNow()).era.nameAr} · شحنات ${arDigits(chargeState.charges)} / 2`,
-                  value: '‹',
-                  h: 64,
-                  onTap: () => {
-                    closeMenu();
-                    setRuinsOpen(true);
-                    nav.open('ruins');
                   },
                 },
               ]
@@ -3183,6 +3195,7 @@ export function SeasonMapScreen({
     formationFor ||
     replay ||
     arenaOpen ||
+    assaults.shown ||
     beastCovers(beastPhase)
   );
   mapCoveredRef.current = mapCovered;
@@ -3211,6 +3224,8 @@ export function SeasonMapScreen({
     warningModel ||
     attackSource ||
     replay ||
+    assaultId ||
+    assaults.shown ||
     beastPhase ||
     armyOrder
   );
@@ -3223,7 +3238,6 @@ export function SeasonMapScreen({
     menuOpen ||
     stockOpen ||
     marketOpen ||
-    ruinsOpen ||
     shieldOpen ||
     decreeOpen ||
     pushMode ||
@@ -3299,7 +3313,10 @@ export function SeasonMapScreen({
     const result = guideResult(inbox, guide);
     if (result) markGuide({ result });
   }, [inbox, guide, markGuide]);
-  const guideStep = useMemo<GuideStep | null>(() => computeGuideStep(map, guide, now), [map, guide, now]);
+  // An army at a border waits an hour: its line comes before any lesson or tip.
+  const atBorder = rawAdvisorAction?.target.kind === 'assault' || rawAdvisorAction?.target.kind === 'defend';
+  const lesson = useMemo<GuideStep | null>(() => computeGuideStep(map, guide, now), [map, guide, now]);
+  const guideStep = atBorder ? null : lesson;
   // After the steps: one tip a visit, and never in the visit the steps were part of. The castle's power and a kingdom
   // still without an army come first.
   useEffect(() => {
@@ -3308,6 +3325,7 @@ export function SeasonMapScreen({
   const tip = useMemo<Tip | null>(
     () =>
       tipSpent ||
+      atBorder ||
       guideStep ||
       !awaySettled ||
       /^(castle|onboard:(barracks|train)$)/.test(rawAdvisorAction?.id ?? '')
@@ -3315,10 +3333,9 @@ export function SeasonMapScreen({
         : nextTip(map, guide, {
             clock: seasonClock(),
             now,
-            charges: chargeState?.charges ?? 0,
             only: visitTip,
           }),
-    [tipSpent, guideStep, awaySettled, rawAdvisorAction, map, guide, now, chargeState?.charges, visitTip],
+    [tipSpent, atBorder, guideStep, awaySettled, rawAdvisorAction, map, guide, now, visitTip],
   );
   const advisorVisible =
     !mapCovered && !anyModalOpen && !introVisible && !!(guideStep || tip || rawAdvisorAction);
@@ -3359,7 +3376,7 @@ export function SeasonMapScreen({
   }, [guideRegion]);
   // Nothing left to teach: the guide says goodbye once and the usual advisor takes over.
   const guideFinished =
-    guide.intro === 'yes' && !guide.done && !guideStep && guide.defended && !!economy && !map.finalStandings;
+    guide.intro === 'yes' && !guide.done && !lesson && guide.defended && !!economy && !map.finalStandings;
   useEffect(() => {
     if (!guideFinished) return;
     markGuide({ done: true });
@@ -3375,7 +3392,6 @@ export function SeasonMapScreen({
     menuOpen ||
     stockOpen ||
     marketOpen ||
-    ruinsOpen ||
     shieldOpen ||
     decreeOpen ||
     pushMode ||
@@ -3475,6 +3491,8 @@ export function SeasonMapScreen({
     if (!act) return;
     const tg = act.target;
     scene.current?.focusRegion(tg.regionId);
+    if (tg.kind === 'assault') return assaultRef.current?.open(tg.assaultId);
+    if (tg.kind === 'defend') return assaultRef.current?.defend(tg.regionId);
     if (tg.kind === 'region') {
       open(tg.regionId, {
         tab: tg.tab,
@@ -3496,9 +3514,14 @@ export function SeasonMapScreen({
   const guideStepRef = useRef(guideStep);
   guideStepRef.current = guideStep;
   const openTraining = useCallback(() => {
+    if (mapRef.current.season.assault) {
+      markGuide({ battle: true });
+      assaultRef.current?.practise(assault.ARMY);
+      return;
+    }
     setArenaOpen(true);
     nav.open('arena');
-  }, [nav]);
+  }, [nav, markGuide]);
   const onGuideTap = useCallback(() => {
     const step = guideStepRef.current;
     if (!step) return;
@@ -3552,10 +3575,7 @@ export function SeasonMapScreen({
     onTipClose();
     setTipFollowed(t);
     if (t.id === 'market') openMarketRef.current();
-    else if (t.id === 'ruins') {
-      setRuinsOpen(true);
-      nav.open('ruins');
-    } else if (t.id === 'shield') {
+    else if (t.id === 'shield') {
       setShieldOpen(true);
       nav.open('shield');
     } else if (t.regionId) {
@@ -3805,7 +3825,28 @@ export function SeasonMapScreen({
               onBarracks={closeEditor}
             />
           )}
-          {replay && (
+          {assaults.shown ? (
+            <AssaultGame shown={assaults.shown} />
+          ) : (
+            assaultView && (
+              <PanelCanvas
+                mode="modal"
+                label="المعركة"
+                model={{
+                  ...waitingSheet(assaultView),
+                  ...(toast ? { toast } : {}),
+                }}
+              />
+            )
+          )}
+          {replay && den.isDenLog(replay.battle.log) ? (
+            <PanelCanvas
+              mode="modal"
+              label="نتيجة الاقتحام"
+              model={denResult(replay.battle, replay.battle.log, { label: 'تمام', go: closeReplay })}
+            />
+          ) : null}
+          {replay && !assault.isAssaultLog(replay.battle.log) && !den.isDenLog(replay.battle.log) && (
             <ReplayPlayerV6
               battle={replay.battle}
               log={replay.battle.log}
@@ -3819,28 +3860,13 @@ export function SeasonMapScreen({
               regionId={formationFor}
               battlePlan={!!map.season.battlePlan}
               color={mine?.color ?? 0}
-              {...(expedition && map.season.battleKit
+              {...(map.season.battleKit
                 ? {
                     defenceKit: {
                       gold: () => goldInStock(map, gameNow()),
-                      free: expedition.freeKits ?? 0,
                       onSave: async (rId: string, kit: RegionKit) => {
-                        await api.expedition(roomId, {
-                          revision: mapRef.current.expedition?.revision ?? expedition.revision,
-                          action: { kind: 'defence_kit', regionId: rId, kit },
-                        });
+                        await api.regionKit(roomId, { regionId: rId, kit });
                         await reload().catch(() => undefined);
-                      },
-                    },
-                  }
-                : {})}
-              {...(expedition && !map.season.battleKit
-                ? {
-                    defenceTrap: {
-                      open: eraOfSeason(map.season, gameNow()).era.trapsAndRelicsOpen,
-                      charges: expedition.trapCharges,
-                      onPlace: async (rId, trap) => {
-                        await sendExpedition({ kind: 'place_trap', regionId: rId, trap });
                       },
                     },
                   }
@@ -4314,46 +4340,6 @@ export function SeasonMapScreen({
             reload={reload}
             {...(toast ? { toast } : {})}
           />
-          {ruinsOpen && !card && !replay && !ruinEditor && expedition && chargeState && (
-            <PanelCanvas
-              mode="modal"
-              label="الأطلال والعصور"
-              model={{
-                ...(puzzle
-                  ? ruinPlan(
-                      puzzle,
-                      ruinDraft,
-                      () => {
-                        setRuinEditor(puzzle);
-                        nav.open('editor');
-                      },
-                      () =>
-                        void sendExpedition({ kind: 'fight', puzzleId: puzzle.id, squads: [...ruinDraft] }),
-                      () => setPuzzle(null),
-                      politicsBusy || !chargeState.charges,
-                      map.season.battleKit,
-                    )
-                  : ruinsSheet({
-                      eraState: eraOfSeason(map.season, gameNow()),
-                      ...(map.season.battleKit ? { kit: { free: expedition.freeKits ?? 0 } } : {}),
-                      charges: chargeState,
-                      unlockedRelics: expedition.unlockedRelics,
-                      selectedRelic: expedition.selectedRelic,
-                      clearedRuins: expedition.clearedRuins,
-                      onSelectRelic: (relic) => void sendExpedition({ kind: 'equip', relic }),
-                      onAttackRuin: (p) => {
-                        setPuzzle(p);
-                        setRuinDraft(autoFormationRanks(p.playerRoster, p.terrain));
-                      },
-                      onClose: () => {
-                        setRuinsOpen(false);
-                        nav.close('ruins');
-                      },
-                    })),
-                ...(toast ? { toast } : {}),
-              }}
-            />
-          )}
           {economy && marketOpen && !card && (
             <PanelCanvas
               mode="modal"

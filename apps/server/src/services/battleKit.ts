@@ -23,20 +23,22 @@ import {
   validKitTrap,
   type BattleKit,
   type CombatRanksLog,
-  type ExpeditionProgress,
   type MarchAmbush,
   type MarchKit,
   type RanksFormationSquad,
   type SideAmbush,
   type RegionKit,
+  type RegionKitCommand,
   type TerrainId,
   type UtcMillis,
   type V6xTerrain,
 } from '@mamalik/shared';
-import type { Queryable } from '../db.ts';
+import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { lockStock, writeStock } from './build.ts';
 import { readUnitLevels } from './unitLevels.ts';
+import { kingdomHasAssault } from './assaultHold.ts';
+import { lockCommandSeason } from './seasonCommand.ts';
 import { scheduleDesertion } from './upkeep.ts';
 
 export async function kingdomHasBattleKit(q: Queryable, kingdomId: string): Promise<boolean> {
@@ -111,20 +113,8 @@ export function marchKitFrom(raw: unknown): MarchKit {
   return parsed.success ? parsed.data : DEFAULT_MARCH_KIT;
 }
 
-/** A free one won in the ruins goes first, then gold. Changes `progress`; the caller saves it. */
-export async function payForKit(
-  tx: Queryable,
-  kingdomId: string,
-  progress: ExpeditionProgress,
-  gold: number,
-  now: UtcMillis,
-): Promise<void> {
+async function payForKit(tx: Queryable, kingdomId: string, gold: number, now: UtcMillis): Promise<void> {
   if (gold <= 0) return;
-  const free = progress.freeKits ?? 0;
-  if (free > 0) {
-    progress.freeKits = free - 1;
-    return;
-  }
   const stock = await lockStock(tx, kingdomId);
   const have = stockAt(stock, now).gold;
   if (have < gold)
@@ -134,29 +124,33 @@ export async function payForKit(
   await scheduleDesertion(tx, kingdomId, paid, now);
 }
 
-/** Sets what a region defends with and pays for a new trap. Changes `progress`; the caller saves it. */
+/** Sets what a region defends with and pays for a new trap. The same one sent twice is paid once. */
 export async function setRegionKit(
-  tx: Queryable,
+  db: Db,
   kingdomId: string,
-  progress: ExpeditionProgress,
-  regionId: string,
-  next: RegionKit,
+  { regionId, kit: next }: RegionKitCommand,
   now: UtcMillis,
-): Promise<void> {
-  const [region] = await tx.query<{
-    owner_kingdom_id: string | null;
-    terrain: TerrainId;
-    defence_kit: unknown;
-  }>('select owner_kingdom_id, terrain, defence_kit from regions where id = $1 for update', [regionId]);
-  if (!region) throw new ApiError(404, 'region_not_found');
-  if (region.owner_kingdom_id !== kingdomId) throw new ApiError(403, 'not_your_region');
-  if (next.trap && !validKitTrap(next.trap, v6BattleTerrain(region.terrain)))
-    throw new ApiError(409, 'formation_bad_cell');
-  await payForKit(tx, kingdomId, progress, trapPrice(regionKitFrom(region.defence_kit).trap, next.trap), now);
-  await tx.query('update regions set defence_kit = $2::jsonb where id = $1', [
-    regionId,
-    JSON.stringify(next),
-  ]);
+): Promise<{ readonly kit: RegionKit }> {
+  return db.transaction(async (tx) => {
+    await lockCommandSeason(tx, kingdomId, now);
+    if (!(await kingdomHasBattleKit(tx, kingdomId))) throw new ApiError(409, 'unit_unavailable');
+    const [region] = await tx.query<{
+      owner_kingdom_id: string | null;
+      terrain: TerrainId;
+      defence_kit: unknown;
+    }>('select owner_kingdom_id, terrain, defence_kit from regions where id = $1 for update', [regionId]);
+    if (!region) throw new ApiError(404, 'region_not_found');
+    if (region.owner_kingdom_id !== kingdomId) throw new ApiError(403, 'not_your_region');
+    if (next.trap && (await kingdomHasAssault(tx, kingdomId))) throw new ApiError(409, 'unit_unavailable');
+    if (next.trap && !validKitTrap(next.trap, v6BattleTerrain(region.terrain)))
+      throw new ApiError(409, 'formation_bad_cell');
+    await payForKit(tx, kingdomId, trapPrice(regionKitFrom(region.defence_kit).trap, next.trap), now);
+    await tx.query('update regions set defence_kit = $2::jsonb where id = $1', [
+      regionId,
+      JSON.stringify(next),
+    ]);
+    return { kit: next };
+  });
 }
 
 /** Fixes what the army carries as it leaves, and takes the price of its preparation. */
@@ -165,17 +159,17 @@ export async function departWithKit(
   kingdomId: string,
   armyId: string,
   kit: MarchKit | undefined,
-  progress: ExpeditionProgress,
   now: UtcMillis,
-): Promise<{ readonly paid: boolean }> {
-  const chosen = kit ?? DEFAULT_MARCH_KIT;
-  const gold = marchKitPrice(chosen);
-  await payForKit(tx, kingdomId, progress, gold, now);
-  await tx.query(
-    'update armies set march_kit = $3::jsonb, march_relic = null where id = $1 and kingdom_id = $2',
-    [armyId, kingdomId, JSON.stringify(chosen)],
-  );
-  return { paid: gold > 0 };
+): Promise<void> {
+  if (!(await kingdomHasBattleKit(tx, kingdomId))) return;
+  // An assault uses none of it, so nothing is sold.
+  const chosen = (await kingdomHasAssault(tx, kingdomId)) ? DEFAULT_MARCH_KIT : (kit ?? DEFAULT_MARCH_KIT);
+  await payForKit(tx, kingdomId, marchKitPrice(chosen), now);
+  await tx.query('update armies set march_kit = $3::jsonb where id = $1 and kingdom_id = $2', [
+    armyId,
+    kingdomId,
+    JSON.stringify(chosen),
+  ]);
 }
 
 export async function withLevel(q: Queryable, kingdomId: string, hidden: MarchAmbush): Promise<SideAmbush> {

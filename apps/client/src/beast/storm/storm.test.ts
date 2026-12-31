@@ -1,5 +1,6 @@
+import { den } from '@mamalik/shared';
 import { describe, expect, it } from 'vitest';
-import { crew, frontOf, outcome, post, share, stands, total, worth, type Raid } from '../den/den.ts';
+import { crew, frontOf, outcome, post, share, stands, total, type Raid } from '../den/den.ts';
 import { HANDS } from '../turns/bots.ts';
 import {
   coatsOf,
@@ -25,28 +26,31 @@ import {
   lit,
   newBeast,
   newStage,
+  ownStorm,
+  shy,
   STORM,
   unleash,
+  wave,
 } from './storm.ts';
 
 const TRIO: Squad[] = ['sanad', 'haddam', 'watar'];
 const EVEN = share(TRIO, STORM.army);
 const THREE: Grade[] = ['perfect', 'perfect', 'perfect'];
-const stage = (): Raid => newStage(EVEN, seeded(3));
+const stage = (n = 0): Raid => newStage(EVEN, n, 3);
 const duel = () => newBeast(EVEN, coatsOf(0), seeded(3));
 
 describe('the first stage of the storm path', () => {
   it('lights the thickest crowd, theirs or mine', () => {
     const d = stage();
     expect(frontOf(d).men).toBe(34);
-    expect(lit(d)).toBe('row');
+    expect(lit(d)).toEqual(['row']);
     // Men who run to the middle take the light with them.
     post(d, 'left').men -= 7;
     post(d, 'mid').men += 7;
-    expect(lit(d)).toBe('mid');
+    expect(lit(d)).toEqual(['mid']);
     post(d, 'mid').men = 2;
     frontOf(d).men = 5;
-    expect(lit(d)).toBe('right');
+    expect(lit(d)).toEqual(['right']);
   });
 
   it('takes most of a crowd on a post, and that post does not strike', () => {
@@ -85,12 +89,12 @@ describe('the first stage of the storm path', () => {
   });
 
   it('takes an army of any make: a small squad hides from the sky, a large one strikes harder', () => {
-    const many = newStage(share(SQUADS, STORM.army), seeded(3));
+    const many = newStage(share(SQUADS, STORM.army), 0, 3);
     expect(many.troops).toHaveLength(7);
     expect(total(many)).toBe(100);
-    expect(lit(many)).toBe('mid');
+    expect(lit(many)).toEqual(['mid']);
     const d = stage();
-    expect(worth(d, 1, 'mid', 1).damage).toBeGreaterThan(worth(many, 2, 'mid', 1).damage * 1.4);
+    expect(den.worth(d, 1, 'mid', 1).damage).toBeGreaterThan(den.worth(many, 2, 'mid', 1).damage * 1.4);
     expect(fair(FIRST)).toBe(true);
     expect(fair(share(['sanad', 'sanad'], 100))).toBe(false);
     expect(fair(share(TRIO, 60))).toBe(false);
@@ -104,7 +108,7 @@ describe('the first stage of the storm path', () => {
 
   it('is won by whoever watches the sky, not by habit', () => {
     const won = (mind: Mind) =>
-      Array.from({ length: 40 }, (_, i) => stageFight(EVEN, HANDS.average, mind, 1 + i * 7919)).filter(
+      Array.from({ length: 40 }, (_, i) => stageFight(EVEN, 0, den.HANDS.average, mind, 1 + i * 7919)).filter(
         (f) => f.won,
       ).length / 40;
     const watches = won('watches');
@@ -122,11 +126,77 @@ describe('the first stage of the storm path', () => {
     ];
     for (const army of armies) {
       const won = (mind: Mind) =>
-        Array.from({ length: 24 }, (_, i) => stageFight(army, HANDS.average, mind, 1 + i * 7919)).filter(
-          (f) => f.won,
-        ).length / 24;
+        Array.from({ length: 24 }, (_, i) =>
+          stageFight(army, 0, den.HANDS.average, mind, 1 + i * 7919),
+        ).filter((f) => f.won).length / 24;
       expect(won('watches')).toBeGreaterThan(0.4);
       expect(won('blind')).toBeLessThan(0.3);
+    }
+  });
+});
+
+describe('the stages after it', () => {
+  it('brings more of them after every round, and is won by how many have fallen', () => {
+    const d = stage(1);
+    const men = d.posts.map((p) => p.men);
+    post(d, 'mid').men = 3;
+    expect(wave(d, 22)).toBe('mid');
+    expect(post(d, 'mid').men).toBe(25);
+    expect(post(d, 'left').men).toBe(men[0]);
+    d.felled = (d.cull ?? 0) - 1;
+    expect(outcome(d)).toBeNull();
+    boltOnPost(d, 'mid');
+    expect(outcome(d)).toBe('won');
+  });
+
+  it('sends half of the lit ones to where there are fewest', () => {
+    const d = stage(2);
+    frontOf(d).men = 5;
+    post(d, 'right').men = 9;
+    expect(shy(d)).toEqual({ from: 'mid', to: 'right', men: 13 });
+    expect(post(d, 'mid').men).toBe(13);
+    expect(lit(d)).toEqual(['left']);
+    // The row does not run.
+    frontOf(d).men = 60;
+    expect(shy(d)).toBeNull();
+  });
+
+  it('lets the chief ride away while his horses stand', () => {
+    const d = stage(2);
+    d.flee = 0;
+    expect(outcome(d)).toBe('fled');
+  });
+
+  it('strikes the two thickest crowds at its heart', () => {
+    expect(lit(stage(3), 2)).toEqual(['row', 'mid']);
+  });
+
+  it('gives him one storm of his own: a post that is about to strike does not', () => {
+    const d = stage(3);
+    d.raised = ['mid'];
+    const b = ownStorm(d, 'mid', THREE);
+    expect(b.foes).toBe(Math.ceil(31 * STORM.stage.fells));
+    expect(d.stopped).toBe(true);
+    const e = stage(3);
+    e.raised = ['mid'];
+    expect(ownStorm(e, 'mid', ['miss', 'miss', 'miss']).foes).toBe(0);
+    expect(e.stopped).toBe(false);
+  });
+
+  it('is won more often by whoever watches the sky, at every step', () => {
+    for (const n of [1, 2, 3]) {
+      const won = (mind: Mind) =>
+        [FIRST, share(['sanad', 'sakhr', 'haddam', 'watar'], 100)].reduce(
+          (sum, army) =>
+            sum +
+            Array.from({ length: 16 }, (_, i) =>
+              stageFight(army, n, den.HANDS.average, mind, 1 + i * 7919),
+            ).filter((f) => f.won).length,
+          0,
+        ) / 32;
+      expect(won('watches')).toBeGreaterThan(0.5);
+      expect(won('watches')).toBeGreaterThan(won('blind') + 0.2);
+      expect(won('random')).toBeLessThan(0.3);
     }
   });
 });

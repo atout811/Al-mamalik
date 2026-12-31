@@ -538,6 +538,15 @@ details[open] > summary {
 .replay-overlay > .world-map {
   inset: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
 }
+.assault-overlay {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #1c120b;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  touch-action: none;
+  user-select: none;
+}
 .replay-overlay > .panel-modal {
   inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
     env(safe-area-inset-left);

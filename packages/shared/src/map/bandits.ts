@@ -6,6 +6,7 @@ export const BANDIT_V6_ID: Readonly<Record<string, string>> = {
   archer: 'archer',
   healer: 'hakim',
   cavalry: 'cavalry',
+  // Retired unit, never a bandit: old seasons' stored garrisons and scout reports may still hold the id.
   catapult: 'sapper',
 };
 

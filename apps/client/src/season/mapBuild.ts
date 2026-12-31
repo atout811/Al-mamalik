@@ -31,6 +31,7 @@ import {
   type BuildTarget,
   type RingOption,
 } from './buildRing.ts';
+import { seasonByHand } from './seasonClock.ts';
 import {
   buildTrayModel,
   SLOT_SHORT_ROLE,
@@ -401,7 +402,7 @@ export class MapBuild {
     tray.add(this.makeRoundClose(g.closeBtn, () => this.closeRing()));
     if (model.mode === 'overview') {
       tray.add(
-        this.makePillBtn(g.formBtn, 'تشكيلة', 'blue', () => {
+        this.makePillBtn(g.formBtn, seasonByHand() ? 'الدفاع' : 'تشكيلة', 'blue', () => {
           this.closeRing();
           this.on.onFormation?.(regionId);
         }),

@@ -55,7 +55,6 @@ function installStub(garrison: CountsV6, terrain: TerrainV6) {
     source: 'saved',
     templateId: null,
     templates,
-    trap: null,
   });
   const json = (o: unknown, status = 200) =>
     new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });

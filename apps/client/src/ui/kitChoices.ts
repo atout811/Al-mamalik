@@ -59,9 +59,9 @@ function buffChoice<Id extends BattleBuffId>(id: Id): KitChoice<Id> {
 export const attackBuffChoices = () => ATTACK_BUFF_IDS.map((id) => buffChoice(id));
 export const defenceBuffChoices = () => DEFENCE_BUFF_IDS.map((id) => buffChoice(id));
 
-const price = (gold: number, free: number) => (free > 0 ? 'ببلاش' : `${gold} دهب`);
+const price = (gold: number) => `${gold} دهب`;
 
-export const prepChoices = (free = 0): KitChoice<AttackPrepId>[] =>
+export const prepChoices = (): KitChoice<AttackPrepId>[] =>
   ATTACK_PREP_IDS.map((id) => {
     const def = BATTLE_KIT.preps[id];
     return {
@@ -70,13 +70,13 @@ export const prepChoices = (free = 0): KitChoice<AttackPrepId>[] =>
       name: def.nameAr,
       effect: def.summaryAr,
       drawback: def.drawbackAr,
-      price: price(def.gold, free),
+      price: price(def.gold),
     };
   });
 
 /** The preparations of a season with a battle plan: the side ambush too, where the ground has a way round. */
-export const planPrepChoices = (free: number, ground: V6xTerrain): KitChoice<PrepChoice>[] => [
-  ...prepChoices(free),
+export const planPrepChoices = (ground: V6xTerrain): KitChoice<PrepChoice>[] => [
+  ...prepChoices(),
   ...(ambushClosedOn(ground)
     ? []
     : [
@@ -86,13 +86,13 @@ export const planPrepChoices = (free: number, ground: V6xTerrain): KitChoice<Pre
           name: BATTLE_KIT.ambush.nameAr,
           effect: BATTLE_KIT.ambush.summaryAr,
           drawback: BATTLE_KIT.ambush.drawbackAr,
-          price: price(BATTLE_KIT.ambush.gold, free),
+          price: price(BATTLE_KIT.ambush.gold),
         },
       ]),
 ];
 
 /** `placed`: the trap already paid for in this land has no price. */
-export const trapChoices = (free = 0, placed: KitTrapId | null = null): KitChoice<KitTrapId>[] =>
+export const trapChoices = (placed: KitTrapId | null = null): KitChoice<KitTrapId>[] =>
   KIT_TRAP_IDS.map((id) => {
     const def = BATTLE_KIT.traps[id];
     return {
@@ -101,10 +101,9 @@ export const trapChoices = (free = 0, placed: KitTrapId | null = null): KitChoic
       name: def.nameAr,
       effect: def.summaryAr,
       drawback: def.drawbackAr,
-      ...(id === placed ? {} : { price: price(def.gold, free) }),
+      ...(id === placed ? {} : { price: price(def.gold) }),
     };
   });
 
 /** What the player can pay with, beside the heading. */
-export const purseText = (gold: number, free: number): string =>
-  arDigits(`معاك ${Math.floor(gold)} دهب${free > 0 ? ` و${free} ببلاش` : ''}`);
+export const purseText = (gold: number): string => arDigits(`معاك ${Math.floor(gold)} دهب`);

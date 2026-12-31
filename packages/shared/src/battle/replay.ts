@@ -4,6 +4,8 @@
  */
 import type { BattleAlly } from '../aid.ts';
 import { DUMMY_IDS, type DummyId } from '../config/arena.ts';
+import type { AssaultLog } from './assault/orders.ts';
+import type { DenLog } from './den/orders.ts';
 import type { CombatHexLog } from './hex/types.ts';
 import type { CombatRanksLog } from './ranks/types.ts';
 
@@ -53,7 +55,7 @@ export interface BattleReplayView {
   readonly goal: 'occupy' | 'raid' | null;
   readonly effect: ReplayEffectView;
   readonly foughtAt: number;
-  readonly log: CombatHexLog | CombatRanksLog;
+  readonly log: CombatHexLog | CombatRanksLog | AssaultLog | DenLog;
   /** Objective points this battle paid the viewer. */
   readonly objectives?: readonly ReplayObjectiveView[];
 }
@@ -92,3 +94,6 @@ export function publicEffect(raw: unknown): ReplayEffectView {
     out.dummy = e.dummy as DummyId;
   return out;
 }
+
+/** A battle that was fought and drawn on this phone: always today's ranks. */
+export type RanksReplayView = BattleReplayView & { readonly log: CombatRanksLog };

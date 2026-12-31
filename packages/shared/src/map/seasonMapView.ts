@@ -6,6 +6,8 @@
  * Sites, stars and owner are public for any seen region; building levels and garrisons only for your own.
  * Every capital's place and owner is public (the far zoom is the politics view).
  */
+import type { AssaultView } from '../season/assault.ts';
+import type { DenView } from '../season/den.ts';
 import type { EraPlan } from '../season/eras.ts';
 import type { MarchKit } from '../season/battleKit.ts';
 import type { MapDistricts, MapIslands } from './mapgenV2.ts';
@@ -21,7 +23,6 @@ import type { PublicPact, ScoutReport } from '../season/politics.ts';
 import type { FinalStanding, NextSeasonVotes } from '../season/finalStandings.ts';
 
 import type { BeastEventView } from '../season/beastEvent.ts';
-import type { ExpeditionView } from '../season/expeditions.ts';
 import type { ScoreV6View } from '../season/scoreV6.ts';
 
 export type MapFog = 'visible' | 'remembered' | 'unseen';
@@ -70,6 +71,8 @@ export interface MapViewRegion {
   economy: { supplied: boolean; production: StockAmounts } | null;
   /** Neutral land only this kingdom may take (its two starting lands). Public. */
   reservedFor?: string;
+  /** Free land in sight, in seasons with dens: what holds it against this kingdom today. */
+  den?: DenView;
   /** Own regions only, with `season.warRules`: soldiers do not walk in from inside on their own. */
   refillOff?: true;
   /** Own regions only: after an occupation the region makes half until this moment (UTC ms). */
@@ -93,7 +96,6 @@ export interface MapViewKingdom {
 }
 
 export interface SeasonMapView {
-  expedition?: ExpeditionView;
   finalStandings?: readonly FinalStanding[];
   /** Set with `finalStandings`: the season story and who is ready for the next season. */
   finalStory?: readonly string[];
@@ -108,14 +110,18 @@ export interface SeasonMapView {
     /** New-season daily clash cadence; absent for legacy travel schedules. */
     dailyClash?: boolean;
     arabianDawn?: boolean;
-    /** When the war, the traps and the castle open; absent in seasons from before the 2026-12-23 eras. */
+    /** When the war and the castle open; absent in seasons from before the 2026-12-23 eras. */
     eraPlan?: EraPlan;
-    /** Buffs, paid traps and preparations instead of relics (seasons started since that decision, 2026-12-23). */
+    /** Buffs, paid traps and preparations (seasons started since that decision, 2026-12-23). */
     battleKit?: true;
     /** Targets, the newer cues, the side ambush and the scout's report in words. */
     battlePlan?: true;
     /** Slower training, returning wounded, one army per target, the siege and the refill from inside (2026-12-29). */
     warRules?: true;
+    /** Battles are played by hand on land its owner prepared; the old battle kit is not used (2026-12-31). */
+    assault?: true;
+    /** With `assault`: free land is taken by storming the den that holds it, in turns. */
+    den?: true;
     /** Prototype "kingdoms and passes" map: headlands and bays; `walls` = touching regions split by mountains. */
     kingdomsMap?: {
       walls: [string, string][];
@@ -139,6 +145,8 @@ export interface SeasonMapView {
   armies: MapArmyView[];
   /** Armies heading for your regions that you have been warned about (GDD §3). */
   warnings: MapWarningView[];
+  /** Armies that stand at a border, yours and those at yours. */
+  assaults?: readonly AssaultView[];
   /** Your standing by the journal's score (same `JOURNAL_SCORE`); null without a kingdom. */
   rank?: { rank: number; points: number; total: number } | null;
   /** Combat V6 seasons: the score breakdown, today's objectives and the leaderboard. */

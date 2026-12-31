@@ -10,10 +10,6 @@ export interface SeasonEraDef {
   readonly startFraction: number;
   /** Units unlocked by this era (cumulative). */
   readonly unlockedUnits: readonly V6xType[];
-  readonly ruinsOpen: boolean;
-  readonly trapsAndRelicsOpen: boolean;
-  /** Bottom-half players get +1 banked expedition charge when entering this era (Rule 4 comeback). */
-  readonly comebackBonusCharge: number;
 }
 
 /**
@@ -39,22 +35,16 @@ export const SEASON_ERAS: readonly [SeasonEraDef, SeasonEraDef, SeasonEraDef] = 
   {
     id: 1,
     nameAr: 'عصر التأسيس',
-    subtitleAr: 'التوسع، الأطلال الأولى، وخمس شخصيات أساسية',
+    subtitleAr: 'التوسع، وخمس شخصيات أساسية',
     startFraction: 0,
     unlockedUnits: ERA1_STARTER_UNITS,
-    ruinsOpen: true,
-    trapsAndRelicsOpen: false,
-    comebackBonusCharge: 0,
   },
   {
     id: 2,
     nameAr: 'عصر الأسرار',
-    subtitleAr: 'فتح هدّام وبلسم + الفخاخ والآثار',
+    subtitleAr: 'فتح هدّام وبلسم',
     startFraction: 2 / 7,
     unlockedUnits: ALL_V6_ERA_UNITS,
-    ruinsOpen: true,
-    trapsAndRelicsOpen: true,
-    comebackBonusCharge: 1,
   },
   {
     id: 3,
@@ -62,9 +52,6 @@ export const SEASON_ERAS: readonly [SeasonEraDef, SeasonEraDef, SeasonEraDef] = 
     subtitleAr: 'آخر أيام الموسم، ونقط آخر ليلة بالضعف',
     startFraction: 5 / 7,
     unlockedUnits: ALL_V6_ERA_UNITS,
-    ruinsOpen: true,
-    trapsAndRelicsOpen: true,
-    comebackBonusCharge: 1,
   },
 ] as const;
 
@@ -104,8 +91,6 @@ export const ERA_RULES = {
   ],
   /** The castle era is always the last days of the season, whatever its length. */
   castleDays: 3,
-  /** Traps and relics open this many days after the war. */
-  secretsAfterDays: 1,
   /** First era: points for each of the first neutral lands a kingdom takes. */
   landRace: { points: 3, lands: 3 },
   /** Second era: a day kept in a defensive or full alliance (a plain non-aggression pact stays at the base). */

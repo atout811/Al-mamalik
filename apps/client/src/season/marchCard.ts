@@ -8,7 +8,6 @@
 import {
   BATTLE_KIT,
   FORMATION_V6,
-  homeGuardSize,
   MARCH_RULES,
   NIGHT_TRUCE,
   realHoursMs,
@@ -37,7 +36,7 @@ import {
   type PrepChoice,
 } from '../ui/kitChoices.ts';
 import { kitPicker } from '../ui/kitPicker.ts';
-import { seasonClock } from './seasonClock.ts';
+import { seasonByHand, seasonClock } from './seasonClock.ts';
 import { arDigits } from '../digits.ts';
 import { isCombatV6, rosterUnits } from '../rules.ts';
 import { COLORS, kitText, setKitText, WORLD } from '../ui/kit/index.ts';
@@ -58,6 +57,7 @@ import {
   v6OutcomeHint,
   WARNING_SHEET_MAX_HEIGHT,
 } from './marchView.ts';
+import { denCard } from './denCard.ts';
 import { SITE_NAME, TERRAIN_NAME } from './siteArt.ts';
 import { countTotal, UNIT_PLURAL } from './trainView.ts';
 import { unitsLine } from './armyCard.ts';
@@ -190,30 +190,29 @@ function roadCard(d: MarchDraft, map: SeasonMapView): Block | null {
 /** The buff the army carries (free, one) and the preparation bought for this attack (one or none). */
 function kitBlocks(ui: MarchUi): Block[] {
   const { map, draft: d } = ui;
-  if (!d.kit || !map.season.battleKit) return [];
+  if (!d.kit || !map.season.battleKit || map.season.assault) return [];
   const { kit } = d;
   const ambush = !!d.ambush;
   const picked: PrepChoice | null = ambush ? 'side_ambush' : kit.prep;
   const seen = d.kitSeen ?? { buff: kit.buff, prep: picked ?? 'war_drums' };
   const ground = v6BattleTerrain(map.regions.find((r) => r.id === d.target)?.terrain);
-  const free = map.expedition?.freeKits ?? 0;
   const gold = goldInStock(map, ui.now);
   return [
     { k: 'heading', text: 'ميزة الهجوم' },
     ...kitPicker('attack', attackBuffChoices(), seen.buff, kit.buff, (c) =>
       ui.onKit?.({ ...kit, buff: c.id }, { ...seen, buff: c.id }, ambush),
     ),
-    { k: 'heading', text: `التجهيزة · ${purseText(gold, free)}` },
+    { k: 'heading', text: `التجهيزة · ${purseText(gold)}` },
     ...kitPicker(
       'prep',
-      map.season.battlePlan ? planPrepChoices(free, ground) : (prepChoices(free) as KitChoice<PrepChoice>[]),
+      map.season.battlePlan ? planPrepChoices(ground) : (prepChoices() as KitChoice<PrepChoice>[]),
       seen.prep,
       picked,
       (c) => {
         const next = { ...seen, prep: c.id };
         const bare: MarchKit = { buff: kit.buff, prep: null };
         if (picked === c.id) return ui.onKit?.(bare, next, false);
-        if (!free && prepGold(c.id) > gold) {
+        if (prepGold(c.id) > gold) {
           ui.onKit?.(kit, next, ambush);
           ui.onExplain('دهبك مش مكفّي التجهيزة دي');
           return;
@@ -234,7 +233,7 @@ function kitBlocks(ui: MarchUi): Block[] {
     {
       k: 'text',
       text: picked
-        ? `${free ? 'التجهيزة دي ببلاش من الأطلال' : `هتدفع ${arDigits(prepGold(picked))} دهب لما الجيش يطلع`}، ومش هترجع حتى لو رجّعته.`
+        ? `هتدفع ${arDigits(prepGold(picked))} دهب لما الجيش يطلع، ومش هترجع حتى لو رجّعته.`
         : 'التجهيزة اختيارية، وبتخلص مع الهجمة.',
       size: 14,
       tone: picked ? 'gold' : 'muted',
@@ -249,6 +248,35 @@ export const ambushText = (a: MarchAmbush): string =>
 
 export const goldInStock = (map: SeasonMapView, now: number): number =>
   map.economy ? (stockNow(map.economy, now).find((s) => s.id === 'gold')?.amount ?? 0) : 0;
+
+/** Which formation the army fights in, in seasons whose battles run by themselves. */
+function formationBlocks(ui: MarchUi): Block[] {
+  const { draft: d } = ui;
+  const attack = ui.templates.filter((t) => t.kind === 'attack');
+  return [
+    { k: 'heading', text: 'التشكيلة' },
+    {
+      k: 'chips',
+      items: [
+        {
+          label: ui.army ? 'تشكيلة الجيش' : 'تلقائي',
+          on: d.formation.kind === 'auto',
+          onTap: () => ui.onFormation({ kind: 'auto' }),
+        },
+        ...attack.map((t) => ({
+          label: t.name,
+          on: d.formation.kind === 'template' && d.formation.id === t.id,
+          onTap: () => ui.onFormation({ kind: 'template', id: t.id }),
+        })),
+        {
+          label: d.formation.kind === 'squads' ? 'بإيدك ✓' : 'رتّبها بإيدك',
+          on: d.formation.kind === 'squads',
+          onTap: () => ui.onEditFormation(),
+        },
+      ],
+    },
+  ];
+}
 
 /** The setup sheet, opened once a target is picked on the map. */
 export function marchSheet(ui: MarchUi): PanelModel {
@@ -340,42 +368,38 @@ export function marchSheet(ui: MarchUi): PanelModel {
   const emptied = !ui.army && any && leavesEmpty(garrison, d.counts);
   if (any && !ui.army) {
     const left = stayingHome(garrison, d.counts);
-    const guard = homeGuardSize(from?.slots?.find((s) => s.building === 'fort')?.level ?? 0);
     blocks.push({
       k: 'text',
       liveKey: 'march-home',
       text: emptied
-        ? `⚠ هيفضل في البيت ${arDigits(0)}: الإقليم هيدافع عنه الحرس المجاني بس (${arDigits(guard)} حشد). أي حد يهجم عليه ممكن ياخده.`
+        ? `⚠ هيفضل في البيت ${arDigits(0)}: لو حد هجم على الإقليم مش هيلاقي جنود تدافع عنه.`
         : `هيفضل في البيت ${arDigits(left)}`,
       size: 14,
       tone: emptied ? 'bad' : 'muted',
     });
   }
 
-  const attack = ui.templates.filter((t) => t.kind === 'attack');
-  blocks.push(
-    { k: 'heading', text: 'التشكيلة' },
-    {
-      k: 'chips',
-      items: [
-        {
-          label: ui.army ? 'تشكيلة الجيش' : 'تلقائي',
-          on: d.formation.kind === 'auto',
-          onTap: () => ui.onFormation({ kind: 'auto' }),
-        },
-        ...attack.map((t) => ({
-          label: t.name,
-          on: d.formation.kind === 'template' && d.formation.id === t.id,
-          onTap: () => ui.onFormation({ kind: 'template', id: t.id }),
-        })),
-        {
-          label: d.formation.kind === 'squads' ? 'بإيدك ✓' : 'رتّبها بإيدك',
-          on: d.formation.kind === 'squads',
-          onTap: () => ui.onEditFormation(),
-        },
-      ],
-    },
-  );
+  if (target?.den)
+    blocks.push(
+      denCard(target.den, true),
+      {
+        k: 'text',
+        text: 'كل نوع جنود بيدخل الوكر كفرقة واحدة، ولكل فرقة ضربتها. نوّع جيشك.',
+        size: 15,
+      },
+      {
+        k: 'text',
+        text: 'لما الجيش يوصل هيستناك على الباب ساعة: ادخل اقتحم بإيدك، ولو اتأخرت هيهجم لوحده.',
+        size: 15,
+      },
+    );
+  else if (map.season.assault)
+    blocks.push({
+      k: 'text',
+      text: 'لما الجيش يوصل هيستناك على الباب ساعة: ادخل اهجم بإيدك، ولو اتأخرت هيهجم لوحده.',
+      size: 15,
+    });
+  else blocks.push(...formationBlocks(ui));
 
   blocks.push(...kitBlocks(ui));
 
@@ -596,7 +620,9 @@ export function armySheet(ui: ArmySheetUi): PanelModel {
     if (warned.has(a.id))
       blocks.push({
         k: 'text',
-        text: 'جاي عليك. عدّل تشكيلة الإقليم أو ابعت جنود زيادة قبل ما يوصل.',
+        text: seasonByHand()
+          ? 'جاي عليك. جهّز دفاع الأرض أو ابعت جنود زيادة قبل ما يوصل.'
+          : 'جاي عليك. عدّل تشكيلة الإقليم أو ابعت جنود زيادة قبل ما يوصل.',
         size: 14,
         tone: 'bad',
       });
@@ -612,7 +638,7 @@ export function armySheet(ui: ArmySheetUi): PanelModel {
       blocks.push({
         k: 'buttons',
         items: [
-          { label: 'عدّل التشكيلة', onTap: () => !ui.busy && ui.onFormation(a) },
+          ...(seasonByHand() ? [] : [{ label: 'عدّل التشكيلة', onTap: () => !ui.busy && ui.onFormation(a) }]),
           {
             label: ui.confirmRecall === a.id ? 'أكيد؟ رجّعه' : 'رجّع الجيش',
             color: 'red',

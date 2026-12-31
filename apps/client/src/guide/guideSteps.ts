@@ -275,7 +275,9 @@ export function computeGuideStep(map: SeasonMapView, g: GuideState, now: number)
     return {
       id: 'defence',
       n: 5,
-      text: 'رتّب تشكيلة الدفاع. بتحارب لوحدها لو حد هجم وانت مش موجود.',
+      text: map.season.assault
+        ? 'جهّز دفاعك: السور والفخاخ وأماكن الجنود. بيحارب لوحده لو حد هجم وانت مش موجود.'
+        : 'رتّب تشكيلة الدفاع. بتحارب لوحدها لو حد هجم وانت مش موجود.',
       regionId: base.id,
     };
   }

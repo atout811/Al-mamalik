@@ -4,6 +4,8 @@ import type { Db, Queryable } from '../db.ts';
 import { AGREEMENT_EVENT, completeAgreementEvent } from './agreements.ts';
 import { AID_ARRIVAL, AID_RETURN, completeAidArrival, completeAidReturn } from './aid.ts';
 import { BEAST_EVENT, completeBeastEvent } from './beastEvent.ts';
+import { completeAssault } from './assault.ts';
+import { ASSAULT_EVENT } from './assaultHold.ts';
 import { ApiError } from '../errors.ts';
 import { ARMY_MOVE_EVENT, completeArmyMove } from './freeArmies.ts';
 import { BUILD_COMPLETE_EVENT, completeBuild } from './build.ts';
@@ -84,7 +86,10 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   [ARMY_BORDER_EVENT]: completeArmyBorder,
   [ARMY_MOVE_EVENT]: completeArmyMove,
   [ARMY_WARNING_EVENT]: completeWarning,
-  [ARMY_ARRIVES_EVENT]: (tx, payload, at) => completeArrival(tx, payload, at),
+  [ARMY_ARRIVES_EVENT]: async (tx, payload, at) => {
+    await completeArrival(tx, payload, at);
+  },
+  [ASSAULT_EVENT]: completeAssault,
   [ARMY_RETURNS_EVENT]: completeReturn,
   [REGION_STABILIZED_EVENT]: completeStabilized,
   [ERA_OPENS_EVENT]: completeEraOpening,

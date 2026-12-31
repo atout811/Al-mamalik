@@ -13,7 +13,6 @@ import {
   toStoredSquadRanks,
   validateFormationRanks,
   validateTemplateRanks,
-  validateTrapPlacementRanks,
   type RanksFormationSquad,
 } from './formationRanks.ts';
 import { totalV6 } from './formationV6.ts';
@@ -78,7 +77,7 @@ describe('Tactical Ranks formations (1–8 squads, <= 100 fighting, 150 cap, min
     ).toBeNull();
   });
 
-  it('round-trips templates and stored jsonb cells and validates trap coordinates', () => {
+  it('round-trips templates and stored jsonb cells', () => {
     const roster = { shieldbearer: 40, halberdier: 10, cavalry: 20, archer: 30 };
     const squads = autoFormationRanks(roster, 'river', 'flank');
     const tpl = templateFromSquadsRanks(squads);
@@ -105,9 +104,6 @@ describe('Tactical Ranks formations (1–8 squads, <= 100 fighting, 150 cap, min
     const other = fromStoredSquadsRanks(cells.map((c) => ({ ...c, cue: 'someday' })) as never);
     expect(other).toHaveLength(planned.length);
     expect(other.some((s) => s.cue)).toBe(false);
-
-    expect(validateTrapPlacementRanks({ id: 'quicksand_sigil', x: 200, y: 250 }, 'mountain')).toBe(true);
-    expect(validateTrapPlacementRanks({ id: 'quicksand_sigil', x: 30, y: 250 }, 'mountain')).toBe(false);
   });
 
   it('keeps >= 5 soldiers for small unit types when garrison overflows 100 (fixes formation_bad_size on save)', () => {

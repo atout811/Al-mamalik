@@ -93,6 +93,7 @@ describe('bottomNav & myArmiesSheet', () => {
       onFocusArmy: vi.fn(),
       onFocusRegion,
       onFocusWarning: vi.fn(),
+      onAssault: vi.fn(),
       onClose: vi.fn(),
     });
     const btn = sheet.blocks.find((b) => b.k === 'button');
@@ -112,6 +113,7 @@ describe('bottomNav & myArmiesSheet', () => {
       onFocusArmy: vi.fn(),
       onFocusRegion,
       onFocusWarning: vi.fn(),
+      onAssault: vi.fn(),
       onClose: vi.fn(),
     });
     const rows = sheet.blocks.filter((b) => b.k === 'row');
@@ -157,8 +159,7 @@ describe('bottomNav & myArmiesSheet', () => {
           spearman: 33,
           cavalry: 17,
           archer: 18,
-          catapult: 11,
-          healer: 1,
+          healer: 12,
         },
       },
     ];
@@ -169,6 +170,7 @@ describe('bottomNav & myArmiesSheet', () => {
       onFocusArmy,
       onFocusRegion: vi.fn(),
       onFocusWarning: vi.fn(),
+      onAssault: vi.fn(),
       onClose: vi.fn(),
     });
     const rows = sheet.blocks.filter((b) => b.k === 'row');

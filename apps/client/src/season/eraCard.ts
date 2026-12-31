@@ -24,7 +24,6 @@ const RULES: Readonly<Record<EraOpening, readonly string[]>> = {
     'هدّام وبلسم بقوا يتدرّبوا في الثكنة.',
     `كل يوم تحافظ فيه على تحالف دفاعي أو كامل بـ ${ERA_RULES.allianceKeepPoints} نقط بدل 5، لحد ما القلعة تفتح.`,
   ],
-  secrets: ['جيشك يقدر يشيل أثر واحد، وكل أرض تقدر تحط فيها فخ واحد. بتكسبهم من الأطلال.'],
   castle: [
     `اللي ماسكها الساعة 10 بالليل ياخد ${LANDMARKS.points.castle} نقطة ويختار قوة من قواها.`,
     'صاحبها واحد بس. لو حليفك قاعد فيها، يا تسيبهاله يا تخونه.',
@@ -92,7 +91,6 @@ export function nextOpening(plan: EraPlan | undefined, now: number): { kind: Era
 
 const SOON: Readonly<Record<EraOpening, string>> = {
   war: 'الحرب بتفتح',
-  secrets: 'الفخاخ والآثار بتفتح',
   castle: 'القلعة بتفتح',
 };
 

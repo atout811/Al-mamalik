@@ -83,11 +83,11 @@ const pact = (a: number, b: number, kind: string) =>
   );
 
 describe('season eras', () => {
-  it('schedules the three openings and keeps the castle shut until its era', async () => {
+  it('schedules both openings and keeps the castle shut until its era', async () => {
     const rows = await db.query<{ fires_at: Date }>(
       `select fires_at from scheduled_events where type = 'era_opens' order by fires_at`,
     );
-    expect(rows.map((r) => r.fires_at.getTime())).toEqual([plan().warAt, plan().secretsAt, plan().castleAt]);
+    expect(rows.map((r) => r.fires_at.getTime())).toEqual([plan().warAt, plan().castleAt]);
     const castle = async () => (await getMap()).landmarks?.places.find((p) => p.kind === 'castle')?.opensAt;
     clock = plan().castleAt - 1;
     expect(await castle()).toBe(plan().castleAt);
@@ -145,40 +145,12 @@ describe('season eras', () => {
     await pact(0, 1, 'nonAggression');
     await pact(1, 2, 'defensive');
     const seasonId = map.season.id;
-    await completeEraOpening(db, { seasonId, kind: 'castle' }, plan().castleAt);
+    await completeEraOpening(db, { seasonId, kind: 'castle' });
     await completeJournal(db, { seasonId }, plan().castleAt);
     const pushes = await db.query<{ title: string }>('select title from push_outbox');
     expect(pushes.map((p) => p.title)).toEqual(Array(4).fill('القلعة اتفتحت'));
     const [entry] = await db.query<{ data: JournalData }>('select data from chronicle_entries');
     expect(entry?.data.era).toEqual({ opened: ['castle'], alliances: [{ a: 'لاعب1', b: 'لاعب2' }] });
     expect(formatGroupJournal(entry?.data as JournalData, '')).toContain('الأحلاف: لاعب1 مع لاعب2');
-  });
-
-  it('gives the lower half one ruin charge back when an era opens', async () => {
-    const spent = {
-      revision: 3,
-      charges: 0,
-      updatedAtMs: plan().warAt,
-      clearedRuins: [],
-      unlockedRelics: [],
-      selectedRelic: null,
-      trapCharges: {},
-    };
-    await db.query('update kingdoms set expedition = $1::jsonb', [JSON.stringify(spent)]);
-    await awardLandRace(db, map.season.id, kingdom(0), map.regions[0]?.id ?? '', T0);
-    await awardLandRace(db, map.season.id, kingdom(1), map.regions[1]?.id ?? '', T0);
-    await completeEraOpening(db, { seasonId: map.season.id, kind: 'war' }, plan().warAt);
-    const charges = await Promise.all(
-      kingdoms.map(
-        async (k) =>
-          (
-            await db.query<{ c: number }>(
-              `select (expedition->>'charges')::int as c from kingdoms where id = $1`,
-              [k],
-            )
-          )[0]?.c,
-      ),
-    );
-    expect(charges).toEqual([0, 0, 1, 1]);
   });
 });

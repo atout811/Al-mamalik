@@ -64,6 +64,7 @@ export const ENDS: Record<End, string> = {
   fled: 'الزعيم هرب!',
   night: 'الشمس غابت',
   lost: 'الجيش اتكسر',
+  left: 'الجيش انسحب',
 };
 export const LANDS: Record<Riches, string> = { poor: 'إقليم فقير', normal: 'إقليم عادي', rich: 'إقليم غني' };
 /** What a den of one, two and three places looks like from outside. */

@@ -62,6 +62,7 @@ describe('schema v2', () => {
       'allied_aid',
       'armies',
       'army_units',
+      'assaults',
       'battle_shares',
       'battles',
       'beast_fights',
@@ -202,7 +203,7 @@ describe('schema v2', () => {
     expect(await formation([...fineCells, { unit: 'archer', size: 3, x: 0, y: 4 }])).toBe(true);
     expect(await formation(fineCells, kingdom(1).capitalRegionId)).toBe(false);
     expect(await formation([], null)).toBe(true); // neither region nor army
-    // A reserve squad has no position; catapult and cavalry are allowed by the Combat V2/V3 unit checks.
+    // A reserve squad has no position; cavalry is allowed by the Combat V3 unit check.
     expect(
       await formation([
         squad(0, 0),

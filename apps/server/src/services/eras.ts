@@ -3,7 +3,6 @@
  * season starts and live in `seasons.config.eraPlan`; a season without a plan keeps the older rules.
  */
 import {
-  computeExpeditionCharges,
   ERA_OPENING_AR,
   ERA_RULES,
   eraOpenings,
@@ -11,13 +10,12 @@ import {
   eraPlanFrom,
   type EraOpening,
   type EraPlan,
-  type ExpeditionProgress,
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { enqueuePush } from './push.ts';
-import { awardObjective, rankingV6 } from './scoreV6.ts';
+import { awardObjective } from './scoreV6.ts';
 
 export const ERA_OPENS_EVENT = 'era_opens';
 const iso = (t: UtcMillis) => new Date(t).toISOString();
@@ -57,39 +55,18 @@ export async function scheduleEras(q: Queryable, seasonId: string, plan: EraPlan
     );
 }
 
-/** Worker handler: tells everyone what opened, and gives the lower half one more ruin charge when an era starts. */
-export async function completeEraOpening(
-  tx: Queryable,
-  payload: Record<string, unknown>,
-  firesAt: UtcMillis,
-): Promise<void> {
+/** Worker handler: tells everyone what opened. */
+export async function completeEraOpening(tx: Queryable, payload: Record<string, unknown>): Promise<void> {
   const seasonId = typeof payload.seasonId === 'string' ? payload.seasonId : null;
   const kind = payload.kind as EraOpening;
   const text = ERA_OPENING_AR[kind];
   if (!seasonId || !text) throw new Error('era_opens: bad payload');
-  const kingdoms = await tx.query<{ id: string; player_id: string; expedition: ExpeditionProgress | null }>(
-    'select id, player_id, expedition from kingdoms where season_id = $1 order by id for update',
+  const kingdoms = await tx.query<{ player_id: string }>(
+    'select player_id from kingdoms where season_id = $1 order by id',
     [seasonId],
   );
   for (const k of kingdoms)
     await enqueuePush(tx, k.player_id, { kind: 'era', title: text.title, body: text.line, url: '/' });
-  if (kind === 'secrets') return;
-  const ranking = await rankingV6(tx, seasonId, firesAt);
-  for (const r of ranking) {
-    // An unused stock of charges is already full, so only a saved progress can gain one.
-    const saved = kingdoms.find((k) => k.id === r.kingdomId)?.expedition;
-    if (!saved || r.rank <= ranking.length / 2) continue;
-    const now = computeExpeditionCharges(saved.charges, saved.updatedAtMs, firesAt);
-    const next: ExpeditionProgress = {
-      ...saved,
-      charges: Math.min(now.cap, now.charges + 1),
-      updatedAtMs: now.updatedAtMs,
-    };
-    await tx.query('update kingdoms set expedition = $2::jsonb where id = $1', [
-      r.kingdomId,
-      JSON.stringify(next),
-    ]);
-  }
 }
 
 /** First era: each of a kingdom's first neutral lands pays a few points. */

@@ -1,6 +1,6 @@
 /**
  * v2 training, garrison and upkeep (GDD §5, §7). First-pass balance values; logic lives in `training/*.ts`.
- * Units are the five of the v2 sim (`SIM_UNITS`) plus Combat V2 `catapult` and Combat V3 `cavalry` (`ALL_SIM_UNITS`).
+ * Units are the five of the v2 sim (`SIM_UNITS`) plus Combat V3 `cavalry` (`ALL_SIM_UNITS`).
  */
 import type { SimUnit } from './battleSim.ts';
 import type { StockAmounts, StockCost } from './economy.ts';
@@ -63,19 +63,6 @@ export const TRAIN_UNITS: Readonly<Record<SimUnit, TrainUnitDef>> = {
     seconds: 50,
     unlockLevel: 1,
     upkeep: { food: 0.6, gold: 0.15 },
-  },
-  /**
-   * Combat V2+ seasons only (`planTrain` refuses it elsewhere). A squad is 5 men (`FORMATION.squadMaxByUnit`);
-   * 5 catapults cost food 175, wood 300, iron 90, gold 50 and take 750 s at barracks L1.
-   */
-  catapult: {
-    id: 'catapult',
-    nameAr: 'منجنيق',
-    pluralAr: 'مجانيق',
-    cost: { food: 35, wood: 60, iron: 18, gold: 10 },
-    seconds: 150,
-    unlockLevel: 2,
-    upkeep: { food: 1.8, gold: 0.45 },
   },
   healer: {
     id: 'healer',
@@ -144,8 +131,5 @@ export const STARVATION_HOURLY_LOSS = 0.05;
 export const DESERTION_HOURLY_LOSS = 0.02;
 /** The player is warned (inbox + push) this long before gold is projected to hit 0. */
 export const GOLD_WARNING_HOURS = 3;
-
-/** GDD §8: a free militia of levy stands in every owned region whose garrison is smaller. It costs no upkeep and never marches. */
-export const HOME_GUARD = { base: 40, perFortLevel: 12 } as const;
 
 export type UpkeepPerHour = Pick<StockAmounts, 'food' | 'gold'>;

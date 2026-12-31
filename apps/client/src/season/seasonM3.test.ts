@@ -469,11 +469,6 @@ vi.mock('./siteArt.ts', () => ({
   ensureSiteTextures: vi.fn(),
 }));
 
-vi.mock('../ui/catapultArt.ts', () => ({
-  CATAPULT_W: 40,
-  catapultIconKey: () => 'cat',
-  ensureCatapultArt: vi.fn(),
-}));
 vi.mock('../ui/cavalryArt.ts', () => ({
   CAVALRY_W: 40,
   cavalryIconKey: () => 'cav',

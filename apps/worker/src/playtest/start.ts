@@ -30,7 +30,7 @@ const { values } = parseArgs({
     players: { type: 'string' },
     speed: { type: 'string' },
     reset: { type: 'boolean' },
-    /** Seed the new season with the opt-in Combat V2 ruleset (M2 cohesion + catapult). */
+    /** Seed the new season with the opt-in Combat V2 ruleset (M2 cohesion). */
     'combat-v2': { type: 'boolean' },
     /** Seed the new season with the Combat V3 ruleset (cavalry, abilities, synergies). */
     'combat-v3': { type: 'boolean' },
@@ -49,6 +49,10 @@ const { values } = parseArgs({
     /** With --kit: targets, newer cues, the side ambush and the scout in words. */
     plan: { type: 'boolean' },
     war: { type: 'boolean' },
+    /** Battles over land led by hand: an army waits an hour at the border. */
+    assault: { type: 'boolean' },
+    /** With --assault: free land is held by dens stormed in turns. */
+    den: { type: 'boolean' },
     /** Scorpion event, with --landmarks: the storm rises this many minutes after the season starts. */
     beast: { type: 'string' },
     'starts-at': { type: 'string' },
@@ -165,6 +169,8 @@ try {
       values.kit ?? false,
       values.plan ?? false,
       values.war ?? false,
+      values.assault ?? false,
+      values.den ?? false,
     );
     seasonId = started.season?.id;
     if (!seasonId) throw new Error('season did not start');

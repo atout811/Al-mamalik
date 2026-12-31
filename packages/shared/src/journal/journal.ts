@@ -13,7 +13,7 @@ import { MS_PER_HOUR, type UtcMillis } from '../resources/currentAmount.ts';
 import { addLocalDays, fromLocal, toLocal } from '../time/zoned.ts';
 import type { FinalStanding } from '../season/finalStandings.ts';
 
-const ERA_ICON: Readonly<Record<EraOpening, string>> = { war: '⚔️', secrets: '🏺', castle: '🏰' };
+const ERA_ICON: Readonly<Record<EraOpening, string>> = { war: '⚔️', castle: '🏰' };
 
 export const JOURNAL_KIND = 'daily';
 export const FINAL_JOURNAL_KIND = 'season_end';

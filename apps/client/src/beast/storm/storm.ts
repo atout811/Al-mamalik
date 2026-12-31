@@ -38,36 +38,98 @@ import {
   type Struck,
 } from '../turns/duel.ts';
 
+export interface StageRow {
+  readonly goal: 'door' | 'cull' | 'chief';
+  /** What their blows cost, against a full den. */
+  readonly harm: number;
+  readonly sunset: number;
+  /** Who holds which side: what stands there, how they strike, how many, and what it takes. */
+  readonly posts: readonly (readonly [Kind, Onset, number, number])[];
+  /** So many of them have to fall; and so many more come after each round. */
+  readonly cull?: number;
+  readonly wave?: number;
+  readonly flee?: number;
+  readonly shy?: boolean;
+  readonly bolts?: 1 | 2;
+  readonly power?: boolean;
+}
+
 export const STORM = {
   /** As many as go down the path, of any kinds and in any numbers: one squad of each kind. */
   army: 100,
   /** What an even army of three has in a squad: a larger one strikes harder, a smaller one hides from the sky. */
   squad: 33,
   stage: {
-    size: 75,
     /** What the size of a squad tells here. */
     grow: 0.6,
-    /** What their blows cost, against a full den. */
-    harm: 0.75,
     /** Bandits on a post against one of the den, and how many more fall to a blow. */
     crew: 1.67,
     deadly: 1.9,
     /** It rains here: fire is worth this much. */
     rain: 0.35,
-    sunset: 7,
-    /** Who holds which side; the way on is shut by the one in the middle. */
-    posts: [
-      ['ledge', 'rocks', 22, 60],
-      ['barricade', 'charge', 31, 320],
-      ['tower', 'arrows', 22, 60],
-    ] as readonly (readonly [Kind, Onset, number, number])[],
     /** Share of the men on a post who fall to a bolt, and what it takes off the post itself. */
     fells: 0.8,
     cracks: 0.3,
     /** Share of the squad in front, and the bandits who are held there when it falls. */
     row: 0.5,
     held: 0.8,
+    /** The player's own storm on a post, against a bolt from the sky. */
+    own: { perfect: 1, ok: 0.6, miss: 0 },
+    /** Share of a lit post that runs from the light. */
+    runs: 0.5,
   },
+  /** One rule more at each step; the thickest crowd draws the bolt in all of them. */
+  stages: [
+    {
+      goal: 'door',
+      harm: 0.75,
+      sunset: 7,
+      posts: [
+        ['ledge', 'rocks', 22, 60],
+        ['barricade', 'charge', 31, 320],
+        ['tower', 'arrows', 22, 60],
+      ],
+    },
+    {
+      /** More of them come after every round: posts matter little here, crowds do. */
+      goal: 'cull',
+      harm: 1,
+      sunset: 6,
+      cull: 145,
+      wave: 22,
+      posts: [
+        ['barricade', 'charge', 20, 400],
+        ['tower', 'arrows', 20, 400],
+        ['barricade', 'charge', 20, 400],
+      ],
+    },
+    {
+      /** They run from the light, and their chief is about to ride away. */
+      goal: 'chief',
+      harm: 1.1,
+      sunset: 9,
+      flee: 7,
+      shy: true,
+      posts: [
+        ['tent', 'arrows', 22, 60],
+        ['chief', 'charge', 26, 315],
+        ['pen', 'charge', 22, 60],
+      ],
+    },
+    {
+      /** Two bolts, on the two thickest crowds. One storm is his own. */
+      goal: 'chief',
+      harm: 1.3,
+      sunset: 9,
+      bolts: 2,
+      power: true,
+      posts: [
+        ['tower', 'arrows', 27, 90],
+        ['chief', 'charge', 31, 540],
+        ['wall', 'rocks', 27, 90],
+      ],
+    },
+  ] as readonly StageRow[],
   beast: {
     grow: 0.75,
     /** Struck from close by on the limb she holds up: the bolt runs back into her. */
@@ -87,17 +149,22 @@ export const STORM = {
 
 /** `row` is the player's own front line. */
 export type Lit = Spot | 'row';
-/** The first stage: three posts in the narrow pass; it is won when the one in the middle breaks. */
-export function newStage(muster: Muster, rng: Rng): Raid {
-  const { size, harm, sunset, posts, crew, grow, deadly, rain } = STORM.stage;
+export const stageOf = (n: number): StageRow => STORM.stages[n] as StageRow;
+/** Step `n` of the path: three posts in one place. */
+export function newStage(muster: Muster, n: number, seed: number): Raid {
+  const { crew, grow, deadly, rain } = STORM.stage;
+  const { harm, sunset, posts, cull, flee } = stageOf(n);
   const d: Raid = {
-    ...newRaid(muster, { road: 'pass', entry: 'gate', yard: 'ring' }, rng, size),
+    ...newRaid(muster, { road: 'pass', entry: 'gate', yard: 'ring' }, seed),
+    size: posts.reduce((sum, [, , men]) => sum + men, 0),
     places: ['yard'],
     crew,
     harm,
     grow,
     deadly,
     rain,
+    ...(cull === undefined ? {} : { cull }),
+    flee: flee ?? null,
     sunset,
     posts: posts.map(([kind, onset, men, full], i): Post => ({
       spot: SPOTS[i] as Spot,
@@ -113,17 +180,51 @@ export function newStage(muster: Muster, rng: Rng): Raid {
     })),
   };
   d.struck = null;
-  raise(d, rng);
+  raise(d);
   return d;
 }
 
 /**
- * Where the bolt would fall now: on the thickest crowd of all, theirs or the player's front row. Men who run change it,
+ * Where the bolts would fall now: on the thickest crowds of all, theirs or the player's front row. Men who run change it,
  * and so does another squad in front.
  */
-export function lit(d: Raid): Lit {
-  const [p] = [...standing(d)].sort((a, b) => crew(b) - crew(a));
-  return p && crew(p) >= frontOf(d).men ? p.spot : 'row';
+export function lit(d: Raid, bolts = 1): Lit[] {
+  const all: { at: Lit; men: number }[] = [
+    ...standing(d).map((p) => ({ at: p.spot, men: crew(p) })),
+    { at: 'row', men: frontOf(d).men },
+  ];
+  return all
+    .filter((c) => c.men > 0)
+    .sort((a, b) => b.men - a.men || (a.at === 'row' ? 1 : b.at === 'row' ? -1 : 0))
+    .slice(0, bolts)
+    .map((c) => c.at);
+}
+
+export interface Flight {
+  readonly from: Spot;
+  readonly to: Spot;
+  readonly men: number;
+}
+/** The ones in the light run to where there are fewest, and the light may well run after them. */
+export function shy(d: Raid): Flight | null {
+  const [at] = lit(d);
+  if (!at || at === 'row') return null;
+  const from = post(d, at);
+  const [to] = standing(d)
+    .filter((p) => p !== from)
+    .sort((a, b) => crew(a) - crew(b));
+  const men = Math.floor(from.men * STORM.stage.runs);
+  if (!to || men < 1) return null;
+  from.men -= men;
+  to.men += men;
+  return { from: at, to: to.spot, men };
+}
+/** More of them, to the post that has the fewest. */
+export function wave(d: Raid, men: number): Spot | null {
+  const [to] = standing(d).sort((a, b) => crew(a) - crew(b));
+  if (!to) return null;
+  to.men += men;
+  return to.spot;
 }
 
 function fell(d: Raid, p: Post, n: number): number {
@@ -147,21 +248,24 @@ export interface Bolt {
   readonly squad: number;
 }
 /** On a post. Those who are left do not strike this turn. */
-export function boltOnPost(d: Raid, spot: Spot): Bolt {
+export function boltOnPost(d: Raid, spot: Spot, force = 1): Bolt {
   const { fells, cracks } = STORM.stage;
   const p = post(d, spot);
   const none = { foes: 0, damage: 0, mine: 0, squad: 0 };
   if (!stands(p)) return none;
-  const foes = fell(d, p, Math.ceil(crew(p) * fells));
-  const damage = Math.min(p.life, Math.round(p.full * cracks));
+  const foes = fell(d, p, Math.ceil(crew(p) * fells * force));
+  const damage = Math.min(p.life, Math.round(p.full * cracks * force));
   p.life -= damage;
-  if (d.raised.includes(spot)) {
+  if (force >= 0.6 && d.raised.includes(spot)) {
     d.raised = d.raised.filter((s) => s !== spot);
     d.stopped = !d.raised.length;
   }
   if (!stands(p)) leave(d, p);
   return { ...none, foes, damage };
 }
+/** The player's own storm on a post: three bolts called down by hand. */
+export const ownStorm = (d: Raid, spot: Spot, grades: readonly Grade[]): Bolt =>
+  boltOnPost(d, spot, grades.reduce((n, g) => n + STORM.stage.own[g], 0) / Math.max(1, grades.length));
 /** On the front row: the bandits of `held`, if a charge was stopped there, else the squad in front. */
 export function boltOnRow(d: Raid, held: Spot | null): Bolt {
   const { row, held: share } = STORM.stage;

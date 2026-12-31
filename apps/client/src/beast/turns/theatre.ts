@@ -44,7 +44,7 @@ export abstract class Theatre extends Phaser.Scene {
   /** The touch a lesson waits for. */
   private awaited: { on: 'press' | 'lift'; from: number; done: () => void } | null = null;
 
-  /** The page before a fight; the button of a card leads here. */
+  /** The page before a fight; the button of a card leads here, unless told otherwise. */
   protected abstract prepare(): Promise<void>;
 
   /** Fingers reach the fight, unless a lesson waits for another touch. */
@@ -187,7 +187,8 @@ export abstract class Theatre extends Phaser.Scene {
     lines: readonly (string | { icon: string; text: string })[],
     button: string,
     more?: { label: string; go: () => void },
-  ): void {
+    go: () => void = () => void this.prepare(),
+  ): Phaser.GameObjects.Text[] {
     const w = 330;
     const texts = lines.map((l) =>
       kitText(this, WIDTH / 2 - (typeof l === 'string' ? 0 : 32), 0, typeof l === 'string' ? l : l.text, {
@@ -196,7 +197,8 @@ export abstract class Theatre extends Phaser.Scene {
         color: COLORS.ink,
         align: 'center',
         width: w - (typeof l === 'string' ? 64 : 140),
-      }),
+        // Room for the dots under the last letters.
+      }).setPadding(0, 0, 0, 5),
     );
     const tall = (i: number) =>
       Math.max((texts[i] as { height: number }).height, typeof lines[i] === 'string' ? 0 : 58);
@@ -222,7 +224,7 @@ export abstract class Theatre extends Phaser.Scene {
       y += tall(i) + 12;
     });
     let used = false;
-    const add = (at: number, label: string, color: 'red' | 'blue', go: () => void) =>
+    const add = (at: number, label: string, color: 'red' | 'blue', then: () => void) =>
       box.add(
         kitButton(this, {
           x: WIDTH / 2,
@@ -234,14 +236,21 @@ export abstract class Theatre extends Phaser.Scene {
             if (used) return;
             used = true;
             this.tweens.add({ targets: box, alpha: 0, duration: 180, onComplete: () => box.destroy() });
-            go();
+            then();
           },
         }),
       );
     if (more) add(top + h - 150, more.label, 'blue', more.go);
-    add(top + h - 66, button, 'red', () => void this.prepare());
+    add(top + h - 66, button, 'red', go);
     box.setAlpha(0);
     this.tweens.add({ targets: box, alpha: 1, duration: 260 });
+    return texts;
+  }
+
+  /** Takes the cards away: nobody is chosen. */
+  protected fold(): void {
+    this.cards?.destroy();
+    this.cards = null;
   }
 
   /** The squads as cards at the bottom, small ones in two rows when there are many; tells which was touched. */
@@ -258,13 +267,15 @@ export abstract class Theatre extends Phaser.Scene {
       this.cards = box;
       const n = hand.length;
       const rows = n > 4 ? 2 : 1;
-      const [w, tall] = n < 4 ? [118, 146] : [91, rows > 1 ? 74 : 146];
       const perRow = rows > 1 ? Math.ceil(n / 2) : n;
+      // Nine of them, with an ally's, stand five in a row.
+      const tight = perRow > 4;
+      const [w, tall] = n < 4 ? [118, 146] : [tight ? 73 : 91, rows > 1 ? 74 : 146];
       hand.forEach(({ squad, men, note, alarm, off }, i) => {
         const row = Math.floor(i / perRow);
         const inRow = row ? n - perRow : perRow;
         const c = this.add.container(
-          WIDTH / 2 + ((inRow - 1) / 2 - (i % perRow)) * (n < 4 ? 125 : 95),
+          WIDTH / 2 + ((inRow - 1) / 2 - (i % perRow)) * (n < 4 ? 125 : tight ? 76 : 95),
           this.h - 158 + row * 78,
         );
         const rim = w / 2 - (n < 4 ? 20 : 17);
@@ -286,11 +297,11 @@ export abstract class Theatre extends Phaser.Scene {
           back.fillStyle(0xf4e4c4, 1).fillRoundedRect(-w / 2 + 5, 5, w - 10, tall - 10, 7);
           c.add([
             back,
-            front.setPosition(-19, 64).setDisplaySize(66, 66),
+            front.setPosition(tight ? -16 : -19, 64).setDisplaySize(tight ? 58 : 66, tight ? 58 : 66),
             count,
             text(17, arDigits(men), 16, COLORS.cream).setX(rim),
-            text(45, NAMES[squad], 17, COLORS.ink, true).setX(20),
-            ...(alarm || off ? [text(62, note, 11, '#a32a20').setX(16)] : []),
+            text(45, NAMES[squad], tight ? 15 : 17, COLORS.ink, true).setX(tight ? 14 : 20),
+            ...(alarm || off ? [text(62, note, 11, '#a32a20').setX(tight ? 10 : 16)] : []),
           ]);
         } else
           c.add([

@@ -3,7 +3,6 @@ import { BEAST, FORMATION_V6, type ApiErrorCode, type RefusalDetails } from '@ma
 const hints: Record<RefusalDetails['code'], string> = {
   unauthorized: 'Sign in again.',
   forbidden: 'Ask a season admin to start it.',
-  expedition_changed: 'Expedition changed. Refresh and try again.',
   bad_request: 'Check the required fields and their values.',
   not_found: 'Refresh and select an available item.',
   profile_required: 'Set your profile name before joining.',
@@ -111,6 +110,9 @@ const hints: Record<RefusalDetails['code'], string> = {
   era_peace: 'Kingdoms cannot attack each other in the first era',
   landmark_sealed: 'The castle opens later in the season',
   beast_gone: 'The scorpion is not here',
+  assault_over: 'This battle is over.',
+  assault_truce: 'The night truce holds. The army waits until it ends.',
+  assault_changed: 'Go on from the orders that were already sent.',
   beast_wait: `You attacked her less than ${BEAST.event.everyHours === 1 ? 'an hour' : `${BEAST.event.everyHours} hours`} ago`,
   landmark_power_unavailable: 'No castle power to choose now',
   market_price_changed: 'The price rose since it was shown. Check the new price and try again.',

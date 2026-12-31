@@ -6,11 +6,9 @@
 import type Phaser from 'phaser';
 import {
   BATTLE_SIM_RANKS,
-  LOADOUT_V12,
   inTreesRanks,
   inWaterRanks,
   squadDepthRanks,
-  type CombatRanksTrapPlacement,
   type RanksCue,
   type RanksOrder,
   type RanksTarget,
@@ -237,53 +235,6 @@ export function drawUnitIcon(
     c.lineTo(4, 0);
     c.stroke();
   }
-  c.restore();
-}
-
-export function drawTrapMarker(
-  c: CanvasRenderingContext2D,
-  trap: CombatRanksTrapPlacement,
-  x: number,
-  y: number,
-  active: boolean,
-  enemyStyle = false,
-): void {
-  const def = LOADOUT_V12.traps[trap.id];
-  const color = enemyStyle ? '#ff7c66' : active ? '#ffe27a' : '#f2c14e';
-  const fill = enemyStyle ? 'rgba(180,53,37,0.22)' : 'rgba(242,193,78,0.22)';
-  c.save();
-  c.fillStyle = fill;
-  c.strokeStyle = color;
-  c.lineWidth = active ? 2.4 : 1.6;
-  c.setLineDash([4, 3]);
-  c.beginPath();
-  c.arc(x, y, 22, 0, Math.PI * 2);
-  c.fill();
-  c.stroke();
-  c.setLineDash([]);
-  c.fillStyle = '#241710';
-  c.strokeStyle = color;
-  c.lineWidth = 1.6;
-  c.beginPath();
-  c.arc(x, y, 10, 0, Math.PI * 2);
-  c.fill();
-  c.stroke();
-  c.fillStyle = color;
-  c.font = 'bold 11px Cairo, sans-serif';
-  c.textAlign = 'center';
-  c.textBaseline = 'middle';
-  c.fillText('◆', x, y + 0.5);
-
-  c.direction = 'rtl';
-  c.font = 'bold 10px Cairo, sans-serif';
-  const label = def.nameAr;
-  const tw = c.measureText(label).width + 10;
-  c.fillStyle = 'rgba(28,18,12,0.88)';
-  c.beginPath();
-  c.roundRect(x - tw / 2, y + 14, tw, 15, 4);
-  c.fill();
-  c.fillStyle = color;
-  c.fillText(label, x, y + 22);
   c.restore();
 }
 

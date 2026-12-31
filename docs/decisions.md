@@ -20,6 +20,17 @@ Next season's decisions live in [al-mamalik-version-2.md](al-mamalik-version-2.m
 - 2026-12-23 · Three eras: land, pacts, castle. The older ones opened nothing at the end and could open at night.
 - 2026-12-23 · New rules apply to new seasons only. A running season keeps the rules it started with, unless Hesham says otherwise.
 
+- 2026-12-31 · Next season's resources come mostly from playing: passive production drops to about half, and saved-up tries (12), an
+  expedition, looting and a monster twice a season bring the rest. Resources that come by themselves made every reward worthless.
+- 2026-12-31 · Side quests are always played: no "work it out for me" button there. Their long goal is a kingdom power at the end of a
+  branching path of stages with a boss.
+- 2026-12-31 · If the season monster wins, whoever never attacked loses half of the taken lands, and the loss shrinks with the damage
+  done. Some players never attacked while others carried the fight.
+- 2026-12-31 · The reaper power raises fallen enemies for that battle only; they vanish after it. Soldiers who stayed would invite
+  easy fights picked for free men.
+- 2026-12-31 · Bandit dens grow with the attacker's kingdom, small for the first lands. One fixed size of 100 would leave an evening
+  player, with about 23 soldiers after day one, without land. The powers and their paths are built on the new hand-led battles.
+
 ## Map and land
 
 - 2026-12-06 · Soldiers belong to the region they stand in. No named armies, no separate reserve pool, no army limit: players got stuck.
@@ -47,6 +58,19 @@ Next season's decisions live in [al-mamalik-version-2.md](al-mamalik-version-2.m
   the capital, so nobody is lost. With the war rules the overflow never goes into a besieged region.
 - 2026-12-29 · Slow training, half the defender's fallen return, one army per target, siege, and refill from inner regions. Cheap
   armies made repeated attacks on absent players too easy. A soldier cap and automatic training were rejected.
+- 2026-12-31 · Repeated attacks on one region are answered only by "one army per target". The fort is a separate problem and must not be
+  mixed with it.
+- 2026-12-31 · The fort's morale benefit goes: players found it useless. The direction is a tower that shoots by itself, with an answer
+  for the attacker. New seasons also drop the defender's free 8% damage of 2026-12-21. Neither is built into `main` yet.
+- 2026-12-31 · Battles over land are led by hand: the assault. The three-lane battle and the slingshot were dropped. The owner makes his
+  own paths with a limited number of wall pieces on set places, and places his traps and tower himself; not a design for every region.
+  An army that arrives waits one hour for its player, then attacks by itself. For new seasons only, and not switched on yet.
+- 2026-12-31 · Going home from an assault or a den without the land costs half of the soldiers who still stand.
+- 2026-12-31 · The ruins are gone, from the game and from the code, with the relics, charges and free traps that were won there. Old
+  replays still show a relic by its name.
+- 2026-12-31 · Free land is held by a bandits' den, stormed in turns and led by hand. Bandits answer each blow, the den changes, and it grows
+  with the attacker's kingdom. Merged behind a flag; no season starts until everything is finished. Holding a gate shut with the thumb and
+  a target that sways were turned down.
 - 2026-12-26 · The scorpion event ran in the trial season with one attack an hour. It is not a rule of every season.
 
 ## Politics and score
@@ -72,7 +96,7 @@ Next season's decisions live in [al-mamalik-version-2.md](al-mamalik-version-2.m
 - 2026-12-31 · The top bar shows a green arrow while a resource grows, and a red one with the net loss per hour while it shrinks.
   Nothing when it is still or full. Players asked for it.
 - 2026-12-24 · The new-player guide gives no gifts and changes no rule. One tip a visit at most.
-- 2026-12-23 · Player text says «إقليم» and «الأطلال», never «طلل».
+- 2026-12-23 · Player text says «إقليم», never «طلل».
 
 ## How we work
 

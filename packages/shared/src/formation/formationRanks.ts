@@ -14,16 +14,9 @@ import { BATTLE_SIM_RANKS, terrainBoundsRanks } from '../config/battleSimRanks.t
 import { RANKS_TARGETS } from '../config/battleBrain.ts';
 import { FORMATION, FORMATION_V6 } from '../config/formation.ts';
 import type { RegionKit } from '../season/battleKit.ts';
-import { ALL_TRAP_IDS, LOADOUT_V12 } from '../config/loadoutV12.ts';
 import { V6_LEVELS, V6_START_LEVEL, V6_UNITS, isV6Unit, type V6Unit } from '../config/v6Units.ts';
 import { ranksSquadDepth, ranksSquadWidth } from '../battle/ranks/sim.ts';
-import type {
-  CombatRanksSquadInput,
-  CombatRanksTrapPlacement,
-  RanksCue,
-  RanksTarget,
-  RanksOrder,
-} from '../battle/ranks/types.ts';
+import type { CombatRanksSquadInput, RanksCue, RanksTarget, RanksOrder } from '../battle/ranks/types.ts';
 import {
   LinkTemplateCommand,
   cleanCountsV6,
@@ -437,23 +430,6 @@ export function validateFormationRanks(input: ValidateInputRanks): RanksFormatio
   }
 
   return null;
-}
-
-export function validateTrapPlacementRanks(
-  trap: CombatRanksTrapPlacement,
-  terrain: V6xTerrain = 'plain',
-): boolean {
-  if (!(ALL_TRAP_IDS as readonly string[]).includes(trap.id)) return false;
-  const { xMin, xMax } = terrainBoundsRanks(terrain);
-  const z = LOADOUT_V12.trapZoneRanks;
-  return (
-    Number.isInteger(trap.x) &&
-    Number.isInteger(trap.y) &&
-    trap.x >= Math.max(z.xMin, xMin + 10) &&
-    trap.x <= Math.min(z.xMax, xMax - 10) &&
-    trap.y >= z.yMin &&
-    trap.y <= z.yMax
-  );
 }
 
 // ------------------------------------------------------------------------------------------- auto-deploy & quick plans
@@ -1183,12 +1159,6 @@ export const FormationSquadRanksSchema = z.strictObject({
   pincer: z.literal(true).optional(),
 });
 
-export const TrapPlacementRanksSchema = z.strictObject({
-  id: z.enum(ALL_TRAP_IDS),
-  x: z.number().int().min(LOADOUT_V12.trapZoneRanks.xMin).max(LOADOUT_V12.trapZoneRanks.xMax),
-  y: z.number().int().min(LOADOUT_V12.trapZoneRanks.yMin).max(LOADOUT_V12.trapZoneRanks.yMax),
-});
-
 export const SetFormationCommandRanks = z.strictObject({
   squads: z.array(FormationSquadRanksSchema).max(FORMATION_V6.maxSquads),
 });
@@ -1246,7 +1216,6 @@ export interface RegionFormationViewRanks {
   readonly source: 'saved' | 'template' | 'auto';
   readonly templateId: string | null;
   readonly templates: readonly FormationTemplateViewRanks[];
-  readonly trap?: CombatRanksTrapPlacement | null;
   /** Seasons with a battle kit: the region's defence buff and trap. */
   readonly kit?: RegionKit;
 }
