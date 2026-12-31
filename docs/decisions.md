@@ -20,6 +20,13 @@ Next season's decisions live in [al-mamalik-version-2.md](al-mamalik-version-2.m
 - 2026-12-23 · Three eras: land, pacts, castle. The older ones opened nothing at the end and could open at night.
 - 2026-12-23 · New rules apply to new seasons only. A running season keeps the rules it started with, unless Hesham says otherwise.
 
+- 2026-12-31 · Next season's resources come mostly from playing: passive production drops to about half, and saved-up tries (12), an
+  expedition, looting and a monster twice a season bring the rest. Resources that come by themselves made every reward worthless.
+- 2026-12-31 · Side quests are always played: no "work it out for me" button there. Their long goal is a kingdom power at the end of a
+  branching path of stages with a boss.
+- 2026-12-31 · If the season monster wins, whoever never attacked loses half of the taken lands, and the loss shrinks with the damage
+  done. Some players never attacked while others carried the fight.
+
 ## Map and land
 
 - 2026-12-06 · Soldiers belong to the region they stand in. No named armies, no separate reserve pool, no army limit: players got stuck.
