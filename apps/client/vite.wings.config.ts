@@ -1,9 +1,9 @@
-/** Builds one trial page alone (`TRIAL=wings`, `turns` or `bandits`) into `dist/<name>`, to be opened from any folder. */
+/** Builds one trial page alone (`TRIAL=wings`, `turns`, `bandits` or `den`) into `dist/<name>`, to be opened from any folder. */
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-const name = ['turns', 'bandits'].find((t) => t === process.env.TRIAL) ?? 'wings';
+const name = ['turns', 'bandits', 'den'].find((t) => t === process.env.TRIAL) ?? 'wings';
 
 export default defineConfig({
   base: './',

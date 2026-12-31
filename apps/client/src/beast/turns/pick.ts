@@ -3,11 +3,10 @@ import type Phaser from 'phaser';
 import { arDigits } from '../../digits.ts';
 import { COLORS, kitButton, kitPanel, kitText, setKitText } from '../../ui/kit/index.ts';
 import { play } from '../../ui/sound.ts';
-import { LIMBS, PICKS, SQUADS, type Coat, type Limb, type Squad } from './duel.ts';
+import { PICKS, SQUADS, type Squad } from './duel.ts';
 import { icon } from './moves.ts';
 import { Hand, type Gesture } from './pad.ts';
-import { coatArt } from './rig.ts';
-import { COAT_NAMES, LIMB_NAMES, NAMES } from './words.ts';
+import { NAMES } from './words.ts';
 
 const ABOUT: Record<Squad, { what: string; how: string; hand: Gesture }> = {
   sanad: { what: 'بيضرب بالدروع، وبيقوّم شوية جرحى.', how: 'دوس لما الدايرة تقفل', hand: 'tap' },
@@ -21,14 +20,22 @@ const ABOUT: Record<Squad, { what: string; how: string; hand: Gesture }> = {
 const WIDTH = 390;
 const CARD = { w: 88, h: 122, gap: 5 };
 
+export interface Ahead {
+  readonly art: string;
+  readonly name: string;
+  readonly note: string;
+}
+
 export function choosePicks(
   scene: Phaser.Scene,
   h: number,
-  /** What she wears this season. */
-  coats: Readonly<Record<Limb, Coat>>,
+  /** What awaits them, in three pictures. */
+  ahead: readonly Ahead[],
   before: readonly Squad[],
   /** The army behind the page follows the choice. */
   onChange: (chosen: readonly Squad[]) => void,
+  /** What a squad does, where it is not the scorpion it fights. */
+  does: Partial<Record<Squad, string>> = {},
 ): Promise<Squad[]> {
   return new Promise((done) => {
     const chosen = new Set<Squad>(before);
@@ -59,12 +66,13 @@ export function choosePicks(
 
     const strip = top + 24;
     box.add(kitPanel(scene, 12, strip, WIDTH - 24, worn - 4, 'paper'));
-    LIMBS.forEach((limb, i) => {
+    ahead.forEach(({ art, name, note }, i) => {
       const x = WIDTH / 2 + (1 - i) * 116;
+      const im = scene.add.image(x + 35, strip + 35, art);
       box.add([
-        scene.add.image(x + 32, strip + 35, coatArt(coats[limb])).setDisplaySize(44, 44),
-        text(x - 20, strip + 25, LIMB_NAMES[limb], 16, COLORS.ink),
-        text(x - 20, strip + 46, COAT_NAMES[coats[limb]], 15, '#a32a20'),
+        im.setScale(42 / Math.max(im.width, im.height)),
+        text(x - 20, strip + 25, name, 16, COLORS.ink),
+        text(x - 20, strip + 46, note, 15, '#a32a20'),
       ]);
     });
 
@@ -92,7 +100,7 @@ export function choosePicks(
         scene.add.image(72, aboutTop + 70, 'turn-medal').setDisplaySize(84, 84),
         scene.add.image(72, aboutTop + 70, icon(squad)).setDisplaySize(54, 54),
         text(mid, aboutTop + 30, NAMES[squad], 25, COLORS.ink, { display: true }),
-        text(mid, aboutTop + 68, what, 16, COLORS.ink, { width: 214 }),
+        text(mid, aboutTop + 68, does[squad] ?? what, 16, COLORS.ink, { width: 214 }),
         text(mid, aboutTop + 116, how, 15, '#14716a', { width: 214 }),
       ]);
       hand.box.setPosition(82, aboutTop + 82);

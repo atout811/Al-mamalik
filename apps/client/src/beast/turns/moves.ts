@@ -6,17 +6,7 @@ import Phaser from 'phaser';
 import { arDigits } from '../../digits.ts';
 import { play } from '../../ui/sound.ts';
 import { inCubic, inOut, linear, type Clock } from './clock.ts';
-import {
-  DUEL,
-  raging,
-  tend,
-  type Duel,
-  type Grade,
-  type Limb,
-  type Rng,
-  type Squad,
-  type Struck,
-} from './duel.ts';
+import { beat, DUEL, type Grade, type Rng, type Squad } from './duel.ts';
 import { FX, FX_KEY, type Effects } from './fx.ts';
 import type { Man, Men } from './men.ts';
 import type { Gesture, Pad } from './pad.ts';
@@ -24,7 +14,20 @@ import type { Rig } from './rig.ts';
 
 export type Point = { x: number; y: number };
 /** What is shown once, the first time it comes up. */
-export type Lore = 'sting' | 'claw' | 'dive' | 'feint' | 'beat' | 'bow' | 'spear' | 'pot' | 'ride' | 'tend';
+export type Lore =
+  | 'arrows'
+  | 'rocks'
+  | 'charge'
+  | 'sting'
+  | 'claw'
+  | 'dive'
+  | 'feint'
+  | 'beat'
+  | 'bow'
+  | 'spear'
+  | 'pot'
+  | 'ride'
+  | 'tend';
 
 /** A ring that closes on a place and is shut at `when`; gold from `gold` before that. */
 export interface Ring {
@@ -34,11 +37,40 @@ export interface Ring {
   readonly gold: number;
 }
 
+/** Whatever is struck. */
+export interface Body {
+  x: number;
+  y: number;
+  readonly size: number;
+  readonly strike: number;
+  tip: Point;
+  tipAt(): Point;
+  toLocal(p: Point): Point;
+  /** Whether this place is on it. */
+  holds(p: Point): boolean;
+}
+const SAYS = {
+  ridden: 'دهستها!',
+  lit: 'ولّعت فيها!',
+  moved: 'اتحركت! اسبقها',
+  singed: 'مسكت فيها',
+  ahead: 'اسبق حركتها وسيب',
+};
+type Says = typeof SAYS;
+
 export interface Stage {
   readonly clock: Clock;
-  readonly duel: Duel;
+  /** Moves faster: hurt and angry. */
+  readonly wild: boolean;
+  /** Caught, so it cannot get out of the way as well. */
+  readonly held: boolean;
+  readonly wounded: number;
+  /** A hand on one fallen man; false when he is past help. */
+  tend(squad: Squad): boolean;
   readonly rng: Rng;
-  readonly rig: Rig;
+  readonly rig: Body;
+  /** Said when a blow lands. */
+  readonly says?: Partial<Says>;
   readonly men: Men;
   readonly fx: Effects;
   readonly pad: Pad;
@@ -52,19 +84,21 @@ export interface Stage {
   onMove: ((p: Point) => void) | null;
   onLift: ((at: number) => void) | null;
   look(x: number, y: number, zoom: number, ms: number): Promise<void>;
+  /** What is struck shakes. */
+  jar(much: number): void;
   boom(shake: number, freeze: number, flash?: number, color?: number): void;
   hurt(damage: number, grade: Grade, word?: string | null, at?: Point): Promise<void>;
   onGlass(p: Point): Point;
   onField(p: Point): Point;
   teach(lore: Lore, spot: Point & { r: number }, big: string, small: string, how: Gesture): Promise<void>;
-  /** The limb the player chose to strike, and where it is now. */
-  readonly target: Limb | null;
+  /** What the player chose to strike, and where it is now. */
+  readonly target: string | null;
   mark(): Point;
   /** Brings that limb down to whoever strikes from close by, and tells where they must stand. */
   lower(): Promise<void>;
   foot(): Point;
   /** The blow falls: the rules, the pieces that fly off her, and who stands in front from now on. */
-  land(squad: Squad, grades: readonly Grade[]): Struck;
+  land(squad: Squad, grades: readonly Grade[]): { readonly damage: number; readonly swatted: number };
   /** Her body leaves these marks for the rest of the fight. */
   stick(im: Phaser.GameObjects.Image, at: Point): void;
 }
@@ -82,9 +116,9 @@ const free = (s: Stage) => (s.onPress = s.onMove = s.onLift = null);
 function pacing(s: Stage, reach: number, period: number): () => void {
   const from = s.clock.now;
   const { rig } = s;
-  const wide = s.duel.open === null ? reach : reach * 0.6;
+  const wide = s.held ? reach * 0.6 : reach;
   const tip = rig.strike > 0.8 ? rig.tipAt() : null;
-  const beat = (raging(s.duel) ? period * 0.78 : period) / (Math.PI * 2);
+  const beat = (s.wild ? period * 0.78 : period) / (Math.PI * 2);
   const way = s.rng() < 0.5 ? -1 : 1;
   return () => {
     rig.x = s.home.x + Math.sin((s.clock.now - from) / beat) * wide * way;
@@ -381,7 +415,7 @@ export async function charge(s: Stage): Promise<void> {
   for (const m of riders) m.pace = 1;
   const word =
     grade === 'perfect'
-      ? 'دهستها!'
+      ? (s.says?.ridden ?? SAYS.ridden)
       : grade0 === 'miss'
         ? 'الخيل بطيئة!'
         : hit !== 'perfect'
@@ -470,7 +504,10 @@ export async function pots(s: Stage): Promise<void> {
       g.lineStyle(7, DARK, 0.7).strokeEllipse(at.x, at.y, 62 + beat, 36 + beat);
       g.lineStyle(3.5, color, 1).strokeEllipse(at.x, at.y, 62 + beat, 36 + beat);
       pad.state = sure ? 'go' : 'ready';
-      pad.tell(sure ? 'سيب!' : lesson ? 'هات النار على الدايرة' : 'اسبق حركتها وسيب', sure ? 'lift' : null);
+      pad.tell(
+        sure ? 'سيب!' : lesson ? 'هات النار على الدايرة' : (s.says?.ahead ?? SAYS.ahead),
+        sure ? 'lift' : null,
+      );
       if (clock.now > since + pot.tired && !lesson) thrown = true;
     } else pad.state = 'ready';
     return thrown;
@@ -527,10 +564,10 @@ export async function pots(s: Stage): Promise<void> {
     grade === 'miss'
       ? 'في الرمل!'
       : grade === 'perfect'
-        ? 'ولّعت فيها!'
+        ? (s.says?.lit ?? SAYS.lit)
         : aimed
-          ? 'اتحركت! اسبقها'
-          : 'مسكت فيها';
+          ? (s.says?.moved ?? SAYS.moved)
+          : (s.says?.singed ?? SAYS.singed);
   await s.hurt(result.damage, grade, word, to);
   men.play(throwers, 'idle');
 }
@@ -539,11 +576,11 @@ export async function pots(s: Stage): Promise<void> {
 
 /** Balsam: the wounded call one after another, each for a moment; whoever is touched in time gets up. */
 export async function healing(s: Stage): Promise<void> {
-  const { clock, men, pad, over: g, duel } = s;
+  const { clock, men, pad, over: g } = s;
   const { tend: rule } = DUEL;
   const healers = men.of('balsam');
   s.land('balsam', []);
-  const many = Math.min(rule.most, Math.floor(duel.wounded));
+  const many = Math.min(rule.most, Math.floor(s.wounded));
   const waiting = men.all
     .filter((m) => !m.up && !m.flying)
     .sort((a, b) => a.nudge - b.nudge)
@@ -585,7 +622,7 @@ export async function healing(s: Stage): Promise<void> {
       const k = len ? clamp(((at.x - a.x) * run.x + (at.y - a.y) * run.y) / len, 0, 1) : 0;
       if (gap(at, { x: a.x + run.x * k, y: a.y + run.y * k }) > 25) continue;
       waiting.splice(waiting.indexOf(m), 1);
-      if (!tend(duel, m.squad)) continue;
+      if (!s.tend(m.squad)) continue;
       men.lift([m]);
       healed += 1;
       play(healed % 3 === 1 ? 'heal' : 'tap');
@@ -646,7 +683,7 @@ export async function healing(s: Stage): Promise<void> {
 }
 
 /** Her blow is broken off: she goes down on one side, and the limb lies open. */
-export async function topple(s: Stage, side: -1 | 1): Promise<void> {
+export async function topple(s: Stage & { readonly rig: Rig }, side: -1 | 1): Promise<void> {
   const { clock, rig, fx, home } = s;
   void s.look(home.x, home.y + 60, 1.2, 260);
   const claws = [rig.left, rig.right] as const;
@@ -675,4 +712,59 @@ export async function topple(s: Stage, side: -1 | 1): Promise<void> {
   fx.dust(home.x + side * 60, home.y + 110, 14, 130, 80);
   fx.word(home.x, home.y - 70, 'وقّفتها!', '#ffe27a', 48, 900);
   await clock.wait(600);
+}
+
+/** Three beats told by a ring that closes on the button; a tap belongs to the next one still open. */
+export async function beats(
+  s: Stage,
+  onRest: (b: number) => void,
+  onLift: (b: number) => void,
+  onLand: (b: number, grade: Grade) => void,
+): Promise<Grade[]> {
+  const { clock, pad } = s;
+  const lead = 640;
+  const lesson = !s.learned.has('beat');
+  const times: number[] = [];
+  let t = clock.now + 650;
+  for (let b = 0; b < 3; b++) {
+    times.push(t);
+    t += 620 + s.rng() * 400;
+  }
+  const taps: (number | null)[] = [null, null, null];
+  pad.beats(3);
+  let next = 0;
+  s.onPress = (tap) => {
+    if (lesson && !s.learned.has('beat')) return;
+    const b = times.findIndex((x, i) => i >= next && taps[i] === null && Math.abs(tap - x) < 430);
+    if (b < 0) return;
+    const off = tap - (times[b] as number);
+    taps[b] = off;
+    const g = beat(off);
+    const word = g === 'perfect' ? 'مظبوط' : off < 0 ? 'بدري' : 'متأخر';
+    pad.pip(b, g);
+    pad.flash(g, word);
+  };
+  for (let b = 0; b < 3; b++) {
+    const when = times[b] as number;
+    await clock.until(when - lead);
+    onRest(b);
+    void clock.tween(lead, (k) => (pad.closing = k), linear);
+    await clock.until(when - 260);
+    onLift(b);
+    await clock.until(when);
+    if (b === 0 && lesson)
+      await s.teach('beat', { x: pad.x, y: pad.y, r: 66 }, 'دوس دلوقتي!', 'الدايرة قفلت', 'tap');
+    pad.closing = null;
+    const early = taps[b] ?? null;
+    onLand(b, beat(early));
+    // A tap a little after the blow still counts for it.
+    if (early === null) await clock.when(() => taps[b] !== null || clock.now >= when + DUEL.beat.ok);
+    if (taps[b] === null) {
+      pad.pip(b, 'miss');
+      pad.flash('miss', 'فاتتك');
+    }
+    next = b + 1;
+  }
+  s.onPress = null;
+  return taps.map((x) => beat(x));
 }

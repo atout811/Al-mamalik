@@ -26,6 +26,9 @@ export const LIMB_NAMES: Record<Limb, string> = { tail: 'ديلها', claws: 'ك
 export const COAT_NAMES: Record<Coat, string> = { stone: 'حجر', fur: 'شعر', thorn: 'شوك' };
 
 export interface Played {
+  /** Which trial, and how it ended, when it was not the scorpion. */
+  readonly trial?: string;
+  readonly result?: string;
   readonly picked: readonly Squad[];
   readonly won: boolean;
   /** The sun went down on her still alive. */
@@ -44,7 +47,7 @@ export interface Played {
 
 export const message = (p: Played, said: readonly (readonly [string, string])[]): string =>
   [
-    `تجربة العقرب: ${p.won ? 'كسبت' : p.night ? 'الشمس غابت' : 'خسرت'} (المحاولة ${arDigits(p.tries)})`,
+    `${p.trial ?? 'تجربة العقرب'}: ${p.result ?? (p.won ? 'كسبت' : p.night ? 'الشمس غابت' : 'خسرت')} (المحاولة ${arDigits(p.tries)})`,
     `فرقي: ${p.picked.map((s) => NAMES[s]).join('، ')}`,
     `الأدوار: ${arDigits(p.turns)}`,
     p.end,
