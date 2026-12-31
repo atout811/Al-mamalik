@@ -95,14 +95,14 @@ export class TurnScene extends Theatre implements Stage {
   rig!: Rig;
   men!: Men;
   fx!: Effects;
-  private ground!: Phaser.GameObjects.Graphics;
-  private menBox!: Phaser.GameObjects.Container;
-  private hud!: Phaser.GameObjects.Container;
-  private bar!: Phaser.GameObjects.Graphics;
+  protected ground!: Phaser.GameObjects.Graphics;
+  protected menBox!: Phaser.GameObjects.Container;
+  protected hud!: Phaser.GameObjects.Container;
+  protected bar!: Phaser.GameObjects.Graphics;
   /** The limb the player means to strike. */
   target: Limb | null = null;
   /** He is choosing: her limbs show what they are up to. */
-  private marking = false;
+  protected marking = false;
   jar(much: number): void {
     this.rig.jolt = much;
   }
@@ -120,38 +120,42 @@ export class TurnScene extends Theatre implements Stage {
   tend(squad: Squad): boolean {
     return tend(this.duel, squad);
   }
-  private marks!: Phaser.GameObjects.Graphics;
-  private tags!: Record<'raised' | 'open', Phaser.GameObjects.Text>;
+  protected marks!: Phaser.GameObjects.Graphics;
+  protected tags!: Record<'raised' | 'open', Phaser.GameObjects.Text>;
   /** What the player's blow does to her, once it has arrived. */
-  private landed: ((at: Point) => void) | null = null;
+  protected landed: ((at: Point) => void) | null = null;
   /** Who has just come to stand in front. */
-  private stepped: Squad | null = null;
+  protected stepped: Squad | null = null;
   /** Her tail is held where it struck. */
-  private pinnedTail = false;
+  protected pinnedTail = false;
   /** The last thing said about a front line that could not hold her. */
-  private slipped = false;
-  private picks: readonly Squad[] = [];
-  private smoulder = 0;
-  private arrows: Phaser.GameObjects.Image[] = [];
+  protected slipped = false;
+  protected picks: readonly Squad[] = [];
+  protected smoulder = 0;
+  protected arrows: Phaser.GameObjects.Image[] = [];
   /** Her health as the bar shows it: the pale part runs after the real one. */
-  private shown = { now: 1, trail: 1 };
-  private shades: { x: number; y: number; r: number; dark: number }[] = [];
-  private mound: Point | null = null;
-  private crack = 0;
+  protected shown = { now: 1, trail: 1 };
+  protected shades: { x: number; y: number; r: number; dark: number }[] = [];
+  protected mound: Point | null = null;
+  protected crack = 0;
   /** 0: her sunset. 1: she rages, the sky is red and the storm is up. */
-  private dusk = 0;
+  protected dusk = 0;
   /** 0: broad day. 1: the sun is down. */
-  private evening = 0;
-  private night = false;
-  private backdrop: Phaser.GameObjects.Image[] = [];
-  private twisters: Phaser.GameObjects.Image[] = [];
-  private air!: Phaser.GameObjects.Container;
-  private gust = 0;
-  private tries = 0;
-  private stats = { blows: 0, caught: 0, early: 0, late: 0, turns: 0 };
+  protected evening = 0;
+  protected night = false;
+  protected backdrop: Phaser.GameObjects.Image[] = [];
+  protected twisters: Phaser.GameObjects.Image[] = [];
+  protected air!: Phaser.GameObjects.Container;
+  protected gust = 0;
+  protected tries = 0;
+  protected stats = { blows: 0, caught: 0, early: 0, late: 0, turns: 0 };
 
-  constructor() {
-    super('turns');
+  /** The light of the day's end. */
+  protected readonly late: number = 0x7d6a9c;
+  protected readonly called: string = 'أم العقارب';
+
+  constructor(key = 'turns') {
+    super(key);
   }
 
   preload(): void {
@@ -200,7 +204,7 @@ export class TurnScene extends Theatre implements Stage {
   }
 
   /** The painted place, and under it the same sand upside down for tall phones. */
-  private stage(): void {
+  protected stage(): void {
     const w = 440;
     const h = w * 1.5;
     const top = -26 + Math.max(0, this.h - 640) * 0.1;
@@ -229,11 +233,11 @@ export class TurnScene extends Theatre implements Stage {
   }
 
   /** Red light over everything but her, pillars of sand behind her, sand flying across the sky. */
-  private drawStorm(dt: number): void {
+  protected drawStorm(dt: number): void {
     const { dusk } = this;
     // The day goes, slowly at first.
     this.evening += (this.day() ** 1.6 - this.evening) * Math.min(1, dt / 900);
-    const late = Phaser.Display.Color.IntegerToRGB(0x7d6a9c);
+    const late = Phaser.Display.Color.IntegerToRGB(this.late);
     const tint = (to: number) => {
       const c = Phaser.Display.Color.IntegerToRGB(to);
       const part = (v: number, w: number) =>
@@ -263,19 +267,19 @@ export class TurnScene extends Theatre implements Stage {
     );
   }
 
-  private day(): number {
+  protected day(): number {
     return this.night ? 1 : (0.8 * this.duel.turn) / DUEL.sunset;
   }
 
-  private place(): void {
+  protected place(): void {
     this.rig.x = this.home.x;
     this.rig.y = this.home.y;
   }
 
-  private makeHud(): void {
+  protected makeHud(): void {
     this.hud = this.add.container(0, 0);
     this.bar = this.add.graphics();
-    const name = kitText(this, WIDTH / 2, 20, 'أم العقارب', {
+    const name = kitText(this, WIDTH / 2, 20, this.called, {
       size: 22,
       font: 'display',
       color: COLORS.cream,
@@ -297,7 +301,7 @@ export class TurnScene extends Theatre implements Stage {
   }
 
   /** While the player chooses: what she will strike with, what lies open, and which of them he means to hit. */
-  private drawMarks(): void {
+  protected drawMarks(): void {
     const g = this.marks.clear();
     const { raised, open } = this.tags;
     raised.setVisible(false);
@@ -353,7 +357,7 @@ export class TurnScene extends Theatre implements Stage {
   }
 
   /** Fire that stays on her licks at her shell. */
-  private burn(dt: number): void {
+  protected burn(dt: number): void {
     const { rig, duel } = this;
     if (duel.burn.turns <= 0 || rig.up < 0.6) return;
     this.smoulder += dt;
@@ -367,7 +371,7 @@ export class TurnScene extends Theatre implements Stage {
       this.fx.put(FX.smoke, x, y - 20, { size: 34, grow: 1.9, life: 900, vy: -60, alpha: 0.5 });
   }
 
-  private drawGround(): void {
+  protected drawGround(): void {
     const g = this.ground.clear();
     const { rig } = this;
     if (rig.up > 0.05) {
@@ -401,7 +405,7 @@ export class TurnScene extends Theatre implements Stage {
     }
   }
 
-  private drawBar(delta: number): void {
+  protected drawBar(delta: number): void {
     const s = this.shown;
     const real = this.duel.health / DUEL.health;
     s.now = Math.max(real, s.now - delta / 500);
@@ -437,16 +441,16 @@ export class TurnScene extends Theatre implements Stage {
   /* ------------------------------------------------------------ camera */
 
   /** Her tail lies behind her, or over the soldiers when it comes down. */
-  private tailOver(over: boolean): void {
+  protected tailOver(over: boolean): void {
     if (over) this.world.moveAbove(this.rig.tail, this.menBox);
     else this.world.moveBelow(this.rig.tail, this.rig.body);
   }
-  private clawsOver(over: boolean): void {
+  protected clawsOver(over: boolean): void {
     if (over) this.world.moveAbove(this.rig.arms, this.menBox);
     else this.world.moveBelow(this.rig.arms, this.menBox);
   }
   /** All of her in front of the soldiers, or behind them again. */
-  private herOver(over: boolean): void {
+  protected herOver(over: boolean): void {
     this.clawsOver(over);
     if (over) {
       this.world.moveAbove(this.rig.body, this.menBox);
@@ -459,7 +463,7 @@ export class TurnScene extends Theatre implements Stage {
 
   /* ------------------------------------------------------------- pages */
 
-  private title(): void {
+  protected title(): void {
     this.rig.up = 0;
     this.men.enlist(['sanad', 'haddam', 'watar']);
     this.men.form(150);
@@ -487,15 +491,19 @@ export class TurnScene extends Theatre implements Stage {
   }
 
   /** Which limb wears what, told before the choice. */
-  private worn() {
+  protected worn() {
     const coats = coatsOf(season());
     return LIMBS.map((l) => ({ art: coatArt(coats[l]), name: LIMB_NAMES[l], note: COAT_NAMES[coats[l]] }));
   }
 
-  private async fight(): Promise<void> {
+  protected meet(): Duel {
+    return newDuel(this.picks, coatsOf(season()), this.rng);
+  }
+
+  protected async fight(): Promise<void> {
     this.tries += 1;
     this.rng = seeded(Date.now() + this.tries);
-    this.duel = newDuel(this.picks, coatsOf(season()), this.rng);
+    this.duel = this.meet();
     this.target = this.landed = this.stepped = null;
     this.pinnedTail = this.slipped = this.night = false;
     this.evening = 0;
@@ -538,7 +546,7 @@ export class TurnScene extends Theatre implements Stage {
   }
 
   /** She comes up out of the sand. */
-  private async enter(): Promise<void> {
+  protected async enter(): Promise<void> {
     const { rig, home, clock } = this;
     void this.look(home.x, home.y + 60, 1.25, 700);
     play('sandPit');
@@ -555,7 +563,7 @@ export class TurnScene extends Theatre implements Stage {
     await this.wide(500);
   }
 
-  private async roar(): Promise<void> {
+  protected async roar(): Promise<void> {
     const { rig, clock } = this;
     play('beastRoar');
     play('breach');
@@ -576,7 +584,7 @@ export class TurnScene extends Theatre implements Stage {
     await this.claws(WIDE, REST, 260);
   }
 
-  private claws(from: Readonly<ClawPose>, to: Readonly<ClawPose>, ms: number): Promise<void> {
+  protected claws(from: Readonly<ClawPose>, to: Readonly<ClawPose>, ms: number): Promise<void> {
     return this.clock.tween(ms, (t) => {
       this.rig.left = mixClaw(from, to, t);
       this.rig.right = mixClaw(from, to, t);
@@ -585,7 +593,7 @@ export class TurnScene extends Theatre implements Stage {
 
   /* ----------------------------------------------------------- my turn */
 
-  private async myTurn(): Promise<void> {
+  protected async myTurn(): Promise<void> {
     if (!this.sunNear()) this.banner(true, 'دورك', this.front - 62);
     this.stats.turns += 1;
     // Her tail hangs over the right one.
@@ -606,7 +614,7 @@ export class TurnScene extends Theatre implements Stage {
   }
 
   /** Balsam's people reach a few of the fallen while the others fight. */
-  private async nursed(): Promise<void> {
+  protected async nursed(): Promise<void> {
     const up = nurse(this.duel);
     const back = SQUADS.reduce((n, s) => n + up[s], 0);
     if (!back) return;
@@ -617,7 +625,7 @@ export class TurnScene extends Theatre implements Stage {
   }
 
   /** The last turns before dark are called out, in place of whose turn it is. */
-  private sunNear(): boolean {
+  protected sunNear(): boolean {
     const left = DUEL.sunset - this.duel.turn;
     if (left > 3) return false;
     const words = ['آخر دور قبل الغروب!', 'فاضل دورين على الغروب', `فاضل ${arDigits(3)} أدوار على الغروب`];
@@ -648,7 +656,7 @@ export class TurnScene extends Theatre implements Stage {
     }
   }
 
-  private dropTail(ms: number): Promise<void> {
+  protected dropTail(ms: number): Promise<void> {
     const { rig } = this;
     const from = { ...rig.tip, strike: rig.strike };
     const to = rig.toLocal({ x: this.home.x + 98, y: this.front - 62 });
@@ -677,7 +685,7 @@ export class TurnScene extends Theatre implements Stage {
   }
 
   /** Pieces of a coat fly off her. */
-  private strip(limb: Limb, bared: Point | null): void {
+  protected strip(limb: Limb, bared: Point | null): void {
     const { rig, fx, duel } = this;
     const part = duel.parts[limb];
     const gone = rig.shed(limb, part.layers);
@@ -700,7 +708,7 @@ export class TurnScene extends Theatre implements Stage {
   }
 
   /** The fire on her takes  /** The fire on her takes its share before she moves. */
-  private async smoke(): Promise<void> {
+  protected async smoke(): Promise<void> {
     const hit = burnTick(this.duel);
     if (!hit) return;
     const { rig, fx, clock } = this;
@@ -714,7 +722,7 @@ export class TurnScene extends Theatre implements Stage {
   }
 
   /** Once, when she has lost enough: true if it was now. */
-  private async enrage(): Promise<boolean> {
+  protected async enrage(): Promise<boolean> {
     if (!raging(this.duel) || this.rig.image.texture.key === 'beast-rage') return false;
     await this.look(this.home.x, this.home.y + 40, 1.3, 260);
     this.rig.rage();
@@ -730,7 +738,7 @@ export class TurnScene extends Theatre implements Stage {
   }
 
   /** What was caught or struck closes again; what she raises next goes up, and what lies open hangs. */
-  private async stance(ms = 0): Promise<void> {
+  protected async stance(ms = 0): Promise<void> {
     const { rig, clock, home, duel } = this;
     const { open, raised, stopped } = duel;
     const up = stopped || (raised && rig.lost.has(raised)) ? null : raised;
@@ -786,7 +794,7 @@ export class TurnScene extends Theatre implements Stage {
     this.men.form(150);
   }
 
-  private async choose(): Promise<Squad> {
+  protected async choose(): Promise<Squad> {
     const { picked, wounded } = this.duel;
     // With nothing at all to do, whoever is left may still pass the turn.
     const idle = !picked.some((s) => canAct(this.duel, s));
@@ -821,7 +829,7 @@ export class TurnScene extends Theatre implements Stage {
   }
 
   /** Watar: press to draw, and let go as the ring shuts on the limb. */
-  private async volley(): Promise<void> {
+  protected async volley(): Promise<void> {
     const { clock, rig, duel, men } = this;
     const { bow } = DUEL;
     // Her belly she covers with her claws, unless it lies open; any other limb is there to be hit.
@@ -985,7 +993,7 @@ export class TurnScene extends Theatre implements Stage {
   }
 
   /** One arrow: into her, where it stays, or into the sand beside her. */
-  private async arrow(
+  protected async arrow(
     m: { x: number; y: number; nudge: number },
     target: Point,
     good: boolean,
@@ -1077,7 +1085,7 @@ export class TurnScene extends Theatre implements Stage {
    * Haddam and Sanad: they run up and strike in three waves, and a tap on each drives it in. Sanad's shields lift the
    * fallen besides, and stand tighter for her blow.
    */
-  private async melee(squad: 'haddam' | 'sanad'): Promise<void> {
+  protected async melee(squad: 'haddam' | 'sanad'): Promise<void> {
     const { clock, rig, men, fx } = this;
     const mine = men.of(squad);
     const shields = squad === 'sanad';
@@ -1142,7 +1150,7 @@ export class TurnScene extends Theatre implements Stage {
   }
 
   /** A limb comes off for good. */
-  private async tearOff(limb: Limb): Promise<void> {
+  protected async tearOff(limb: Limb): Promise<void> {
     const { rig, clock, fx } = this;
     const at = this.mark();
     clock.scale = 0.35;
@@ -1177,7 +1185,7 @@ export class TurnScene extends Theatre implements Stage {
 
   /* ---------------------------------------------------------- her turn */
 
-  private async herTurn(): Promise<void> {
+  protected async herTurn(): Promise<void> {
     const { clock, duel, men } = this;
     const attack = nextAttack(duel, this.rng);
     const { pad } = this;
@@ -1271,6 +1279,7 @@ export class TurnScene extends Theatre implements Stage {
     const was = duel.raised;
     const open = endAttack(duel, attack, grades, this.rng);
     if (open) this.strip(open, null);
+    await this.met(open);
     if (outcome(duel)) return;
     men.play(
       line().filter((m) => m.clip === 'block' || (m.clip === 'kneel' && !open)),
@@ -1306,10 +1315,19 @@ export class TurnScene extends Theatre implements Stage {
     await this.wide(280);
   }
 
+  /** Her blow is over and she still stands where it landed. `open`: the limb they hold. */
+  protected met(_open: Limb | null): Promise<void> {
+    return Promise.resolve();
+  }
+  /** Men lost to her blow. */
+  protected suffer(blow: Blow, grade: Grade): Record<Squad, number> {
+    return takeBlow(this.duel, blow, grade);
+  }
+
   /** What a blow does where it lands, by how it was met. */
-  private impact(blow: Blow, grade: Grade, at: Point, spread: number, early: boolean): void {
-    const { men, fx, duel } = this;
-    const lost = takeBlow(duel, blow, grade);
+  protected impact(blow: Blow, grade: Grade, at: Point, spread: number, early: boolean): void {
+    const { men, fx } = this;
+    const lost = this.suffer(blow, grade);
     const fallen = SQUADS.reduce((n, s) => n + lost[s], 0);
     if (grade === 'perfect') {
       men.play(men.of(men.front), 'block', 1);
@@ -1339,11 +1357,11 @@ export class TurnScene extends Theatre implements Stage {
   }
 
   /** Whether the front line holds what it has just met. */
-  private holds(kind: AttackKind, grades: readonly Grade[]): boolean {
+  protected holds(kind: AttackKind, grades: readonly Grade[]): boolean {
     return !grades.includes('miss') && fits(ranks(this.duel).front, kind) && this.duel.raised !== null;
   }
 
-  private warnOf(blow: Blow, start: number, at: Point): void {
+  protected warnOf(blow: Blow, start: number, at: Point): void {
     const { perfectBefore, braced } = DUEL.guard;
     this.ring = {
       at: { x: at.x, y: at.y - 14 },
@@ -1353,11 +1371,11 @@ export class TurnScene extends Theatre implements Stage {
     };
   }
 
-  private laneX(lane: number): number {
+  protected laneX(lane: number): number {
     return WIDTH / 2 + lane * 108;
   }
 
-  private async sting(blows: readonly Blow[], start: number, guard: Guard): Promise<void> {
+  protected async sting(blows: readonly Blow[], start: number, guard: Guard): Promise<void> {
     const { rig, clock } = this;
     void this.look(WIDTH / 2, this.h / 2 - 20, 1.06, 500);
     const go = (from: Point, to: Point, ms: number, straight: readonly [number, number], ease = inOut) =>
@@ -1417,7 +1435,7 @@ export class TurnScene extends Theatre implements Stage {
   }
 
   /** The shields hold her tail: she tugs and cannot get it out. */
-  private async pinned(at: Point): Promise<void> {
+  protected async pinned(at: Point): Promise<void> {
     const { rig, clock, men } = this;
     const holders = men.of(men.front).filter((m) => Math.abs(m.x - at.x) < 100);
     void this.look((at.x + WIDTH / 2) / 2, at.y - 70, 1.3, 260);
@@ -1445,7 +1463,7 @@ export class TurnScene extends Theatre implements Stage {
     men.play(holders, 'kneel');
   }
 
-  private async clawing(blows: readonly Blow[], start: number, guard: Guard): Promise<void> {
+  protected async clawing(blows: readonly Blow[], start: number, guard: Guard): Promise<void> {
     const { rig, clock, home } = this;
     this.clawsOver(true);
     void this.look(WIDTH / 2, this.h / 2 - 10, 1.05, 500);
@@ -1527,7 +1545,7 @@ export class TurnScene extends Theatre implements Stage {
     });
   }
 
-  private async dive(blow: Blow, start: number, guard: Guard): Promise<void> {
+  protected async dive(blow: Blow, start: number, guard: Guard): Promise<void> {
     const { rig, clock, home, fx } = this;
     const sign = start + blow.at - blow.tell;
     const at = { x: WIDTH / 2, y: this.front + 16 };
@@ -1610,7 +1628,7 @@ export class TurnScene extends Theatre implements Stage {
 
   /* --------------------------------------------------------------- end */
 
-  private async finish(): Promise<void> {
+  protected async finish(): Promise<void> {
     const { rig, clock, men, duel } = this;
     const won = outcome(duel) === 'won';
     const night = outcome(duel) === 'night';
@@ -1692,6 +1710,12 @@ export class TurnScene extends Theatre implements Stage {
     setBattleMusic(false);
     setMusicPace(1);
     this.hud.setAlpha(0);
+    this.report(won, night);
+  }
+
+  /** The card after the fight. */
+  protected report(won: boolean, night: boolean): void {
+    const { duel } = this;
     const { caught, blows, early, late, turns } = this.stats;
     const end = won
       ? `رجع معاك ${arDigits(total(duel))} جندي من ${arDigits(DUEL.men * PICKS)}`

@@ -632,11 +632,11 @@ export function strike(d: Raid, id: number, spot: Spot, grades: readonly Grade[]
   };
 }
 
-/** A post that falls in the yard: its men run to their chief. */
-function leave(d: Raid, p: Post): void {
-  const chief = d.posts.find((o) => o.kind === 'chief' && stands(o));
-  if (!chief) return;
-  chief.men += crew(p);
+/** A post that falls in the yard: its men run to the middle, where their chief is. */
+export function leave(d: Raid, p: Post): void {
+  const mid = post(d, 'mid');
+  if (placeOf(d) !== 'yard' || p === mid || !stands(mid)) return;
+  mid.men += crew(p);
   p.men = p.hidden = p.busy = 0;
 }
 

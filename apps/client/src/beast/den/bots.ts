@@ -67,7 +67,7 @@ const LONG = { sakhr: 1900, shoela: 2700 } as const;
 
 const parts = (d: Raid, squad: Squad, spot: Spot): (Part | null)[] =>
   !AIMS.has(squad) ? [null] : loaded(post(d, spot)) ? ['men', 'base', 'load'] : ['men', 'base'];
-const acts = (d: Raid): Act[] => {
+export const acts = (d: Raid): Act[] => {
   const all = d.troops
     .filter((t) => canAct(d, t))
     .flatMap((t): Act[] =>
@@ -81,7 +81,7 @@ const best = (list: readonly Act[], value: (a: Act) => number): Act =>
   list.map((a) => [value(a), a] as const).sort((a, b) => b[0] - a[0])[0]?.[1] as Act;
 const kind = (d: Raid, a: Act): Squad => troop(d, a[0]).squad;
 /** The quality a hand expects of this squad. */
-const hopes = (squad: Squad, hand: Hand): number =>
+export const hopes = (squad: Squad, hand: Hand): number =>
   squad === 'sakhr' ? steadied(LONG.sakhr) * 0.95 : squad === 'shoela' ? heated(LONG.shoela) * 0.9 : hand.q;
 
 /** How far a blow brings the player on: the way through, and in the yard the chief. */
@@ -171,7 +171,7 @@ export const rotates: Head = (d) => {
   return all[0] as Act;
 };
 /** The one who throws holds on, and is shot at or burnt meanwhile. */
-function aims(d: Raid, id: number, part: Part | null, hand: Hand, rng: Rng): Aim {
+export function aims(d: Raid, id: number, part: Part | null, hand: Hand, rng: Rng): Aim {
   const squad = troop(d, id).squad as keyof typeof LONG;
   const { off, sand } = holding(hand);
   const held = Math.max(200, LONG[squad] + bell(rng) * 2 * off);
@@ -184,7 +184,7 @@ function aims(d: Raid, id: number, part: Part | null, hand: Hand, rng: Rng): Aim
   return { q: steadied(held), part: at };
 }
 
-function guarded(d: Raid, a: Attack, hand: Hand, rng: Rng): Grade[] {
+export function guarded(d: Raid, a: Attack, hand: Hand, rng: Rng): Grade[] {
   // The hand was made for the scorpion's blows; only their times matter to it.
   const taps = hand
     .taps({ kind: 'sting', blows: a.blows.map((b) => ({ ...b, kind: 'sting', lane: 0 })) }, rng)
