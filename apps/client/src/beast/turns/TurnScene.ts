@@ -13,27 +13,35 @@ import {
   beat,
   burnTick,
   canAct,
+  coatsOf,
   DUEL,
   endAttack,
+  fits,
   judge,
   lieDown,
   lockAfter,
   newDuel,
   nextAttack,
+  nurse,
   outcome,
   PICKS,
   raging,
+  ranks,
   seeded,
   SQUADS,
   strike,
-  tailGone,
   takeBlow,
+  targets,
   total,
+  type AttackKind,
   type Blow,
+  type Coat,
   type Duel,
   type Grade,
+  type Limb,
   type Rng,
   type Squad,
+  type Struck,
 } from './duel.ts';
 import { Effects, FX, FX_KEY, makeTextures } from './fx.ts';
 import { Men } from './men.ts';
@@ -53,7 +61,7 @@ import { Lesson, Pad, type Gesture, type PadState } from './pad.ts';
 import { askOpinion } from './opinion.ts';
 import { choosePicks } from './pick.ts';
 import { ACTS, NAMES } from './words.ts';
-import { mixClaw, REST, REST_TIP, Rig, SHUT, WIDE, type ClawPose } from './rig.ts';
+import { coatArt, LIFTED, LIMP, mixClaw, REST, REST_TIP, Rig, SHUT, WIDE, type ClawPose } from './rig.ts';
 
 const WIDTH = 390;
 const SIZE = 1.45;
@@ -72,6 +80,24 @@ const FAIR = '#ffffff';
 const BAD = '#ff9a7a';
 /** Keeps words of this half width on the screen. */
 const near = (x: number, half: number) => Math.max(half, Math.min(WIDTH - half, x));
+/** What the front line says when it has caught her. */
+const CAUGHT: Record<Limb, string> = {
+  tail: 'مسكتوا ديلها!',
+  claws: 'كلّاباتها سابت!',
+  belly: 'بطنها مكشوفة!',
+};
+const BROKEN: Record<Limb, string> = {
+  tail: 'ديلها اتقطع!',
+  claws: 'كلّاباتها طارت!',
+  belly: 'بطنها اتكسرت!',
+};
+/** Her sting, up and forward: she will strike with it. */
+const HIGH_TIP = { x: 52, y: -58 } as const;
+/** In the trial the coats change every day, so all who play today meet the same scorpion. */
+const season = (): number => {
+  const asked = new URLSearchParams(location.search).get('d');
+  return asked === null ? Math.floor(Date.now() / 86_400_000) : Number(asked) || 0;
+};
 type Guard = (blow: Blow, at: Point, spread: number) => Promise<Grade>;
 
 export class TurnScene extends Phaser.Scene implements Stage {
@@ -93,12 +119,23 @@ export class TurnScene extends Phaser.Scene implements Stage {
   pad!: Pad;
   over!: Phaser.GameObjects.Graphics;
   private lesson!: Lesson;
-  private aim!: Phaser.GameObjects.Graphics;
   /** Closes on the shields before a blow, or on her when a squad must strike. */
   private warn!: Phaser.GameObjects.Graphics;
   ring: Ring | null = null;
-  /** Where the archers aim: her chest is covered, or bare. */
-  private aiming = false;
+  /** The limb the player means to strike. */
+  target: Limb | null = null;
+  /** He is choosing: her limbs show what they are up to. */
+  private marking = false;
+  private marks!: Phaser.GameObjects.Graphics;
+  private tags!: Record<'raised' | 'open', Phaser.GameObjects.Text>;
+  /** What the player's blow does to her, once it has arrived. */
+  private landed: ((at: Point) => void) | null = null;
+  /** Who has just come to stand in front. */
+  private stepped: Squad | null = null;
+  /** Her tail is held where it struck. */
+  private pinnedTail = false;
+  /** The last thing said about a front line that could not hold her. */
+  private slipped = false;
   readonly learned = new Set<Lore>();
   private picks: readonly Squad[] = [];
   private smoulder = 0;
@@ -112,6 +149,9 @@ export class TurnScene extends Phaser.Scene implements Stage {
   private crack = 0;
   /** 0: her sunset. 1: she rages, the sky is red and the storm is up. */
   private dusk = 0;
+  /** 0: broad day. 1: the sun is down. */
+  private evening = 0;
+  private night = false;
   private backdrop: Phaser.GameObjects.Image[] = [];
   private twisters: Phaser.GameObjects.Image[] = [];
   private air!: Phaser.GameObjects.Container;
@@ -122,8 +162,6 @@ export class TurnScene extends Phaser.Scene implements Stage {
   onLift: ((at: number) => void) | null = null;
   /** The touch a lesson waits for. */
   private awaited: { on: 'press' | 'lift'; from: number; done: () => void } | null = null;
-  /** The side of the leg broken last. */
-  private fell: -1 | 1 = 1;
   private tries = 0;
   private stats = { blows: 0, caught: 0, early: 0, late: 0, turns: 0 };
 
@@ -143,6 +181,8 @@ export class TurnScene extends Phaser.Scene implements Stage {
       this.load
         .atlas(`v6c:${s}`, `/assets/v6/characters/${s}.webp`, `/assets/v6/characters/${s}.json`)
         .image(icon(s), `/assets/ui/painted/battle/skills/${ICONS[s]}.webp`);
+    for (const c of ['stone', 'fur', 'thorn'] satisfies Coat[])
+      this.load.image(coatArt(c), beastArt(`coats/${c}`));
     loadGameArt(this, { groups: ['ui'] });
   }
 
@@ -216,10 +256,14 @@ export class TurnScene extends Phaser.Scene implements Stage {
   /** Red light over everything but her, pillars of sand behind her, sand flying across the sky. */
   private drawStorm(dt: number): void {
     const { dusk } = this;
+    // The day goes, slowly at first.
+    this.evening += (this.day() ** 1.6 - this.evening) * Math.min(1, dt / 900);
+    const late = Phaser.Display.Color.IntegerToRGB(0x7d6a9c);
     const tint = (to: number) => {
       const c = Phaser.Display.Color.IntegerToRGB(to);
-      const part = (v: number) => Math.round(255 + (v - 255) * dusk);
-      return Phaser.Display.Color.GetColor(part(c.r), part(c.g), part(c.b));
+      const part = (v: number, w: number) =>
+        Math.round((255 + (v - 255) * dusk) * (1 + (w / 255 - 1) * this.evening));
+      return Phaser.Display.Color.GetColor(part(c.r, late.r), part(c.g, late.g), part(c.b, late.b));
     };
     for (const im of this.backdrop) im.setTint(tint(0xd07868));
     for (const m of this.men.all) m.im.setTint(tint(0xf0c4b4));
@@ -244,6 +288,10 @@ export class TurnScene extends Phaser.Scene implements Stage {
     );
   }
 
+  private day(): number {
+    return this.night ? 1 : (0.8 * this.duel.turn) / DUEL.sunset;
+  }
+
   private place(): void {
     this.rig.x = this.home.x;
     this.rig.y = this.home.y;
@@ -261,7 +309,15 @@ export class TurnScene extends Phaser.Scene implements Stage {
     });
     this.hud.add([this.bar, name]);
     this.hud.setAlpha(0);
-    this.aim = this.add.graphics();
+    this.marks = this.add.graphics();
+    const tag = (words: string, color: string) =>
+      kitText(this, 0, 0, words, {
+        size: 18,
+        font: 'display',
+        color,
+        align: 'center',
+      }).setVisible(false);
+    this.tags = { raised: tag('هتضرب بيه', COLORS.cream), open: tag('مكشوف', '#2a1206') };
     this.warn = this.add.graphics();
     this.over = this.add.graphics();
     this.pad = new Pad(this, WIDTH / 2, this.h - 104);
@@ -305,7 +361,8 @@ export class TurnScene extends Phaser.Scene implements Stage {
 
   /** Whose turn it is, in passing. */
   private banner(mine: boolean): void {
-    const y = 88;
+    // Clear of what her limbs say on the player's turn.
+    const y = mine ? this.front - 62 : 98;
     const band = this.add.graphics();
     const color = mine ? 0x14716a : 0xa32a20;
     band.fillStyle(0x2a1206, 0.85).fillRoundedRect(-84, -23, 168, 46, 12);
@@ -328,22 +385,43 @@ export class TurnScene extends Phaser.Scene implements Stage {
     });
   }
 
-  /** Marks on her chest while the archers wait for it. */
-  private drawAim(): void {
-    const g = this.aim.clear();
-    if (!this.aiming || this.ring) return;
-    const at = this.onGlass(this.rig.chestAt());
-    const turn = performance.now() / 1600;
-    for (const [wide, color] of [
-      [8, 0x2a1206],
-      [4.5, 0xe8dcc8],
-    ] as const) {
-      g.lineStyle(wide, color, 0.6);
-      for (let k = 0; k < 4; k++) {
-        const a = turn + (k * Math.PI) / 2;
-        g.beginPath();
-        g.arc(at.x, at.y, 50, a - 0.42, a + 0.42).strokePath();
-      }
+  /** While the player chooses: what she will strike with, what lies open, and which of them he means to hit. */
+  private drawMarks(): void {
+    const g = this.marks.clear();
+    const { raised, open } = this.tags;
+    raised.setVisible(false);
+    open.setVisible(false);
+    if (!this.marking) return;
+    const turn = performance.now() / 1300;
+    const beat = 0.5 + 0.5 * Math.sin(performance.now() / 180);
+    for (const limb of targets(this.duel)) {
+      const at = this.onGlass(this.rig.limbAt(limb));
+      const isOpen = limb === this.duel.open;
+      const color = isOpen ? 0xffd257 : 0xff5a3a;
+      const r = 36;
+      const x = near(at.x, r + 6);
+      g.fillStyle(color, 0.12 + 0.12 * beat).fillCircle(x, at.y, r + beat * 3);
+      if (limb === this.target)
+        for (const [wide, tone] of [
+          [9, 0x2a1206],
+          [5, 0xffffff],
+        ] as const) {
+          g.lineStyle(wide, tone, wide > 5 ? 0.8 : 1);
+          for (let k = 0; k < 4; k++) {
+            const a = turn + (k * Math.PI) / 2;
+            g.beginPath();
+            g.arc(x, at.y, r, a - 0.5, a + 0.5).strokePath();
+          }
+        }
+      else g.lineStyle(3, color, 0.8).strokeCircle(x, at.y, r);
+      const text = isOpen ? open : raised;
+      // Clear of her health at the top.
+      const y = at.y - r - 17 < 82 ? at.y + r + 17 : at.y - r - 17;
+      const half = isOpen ? 34 : 45;
+      const mid = near(x, half + 6);
+      g.fillStyle(0x2a1206, 0.9).fillRoundedRect(mid - half - 2, y - 15, half * 2 + 4, 30, 11);
+      g.fillStyle(isOpen ? 0xffd257 : 0xb8301f, 1).fillRoundedRect(mid - half, y - 13, half * 2, 26, 9);
+      text.setPosition(mid, y).setVisible(true);
     }
   }
 
@@ -385,7 +463,7 @@ export class TurnScene extends Phaser.Scene implements Stage {
     this.flash.setAlpha(Math.max(0, this.flash.alpha - delta / 420));
     this.drawGround();
     this.drawBar(delta);
-    this.drawAim();
+    this.drawMarks();
     this.drawWarning();
     this.pad.step(delta);
     this.lesson.step(delta);
@@ -457,6 +535,20 @@ export class TurnScene extends Phaser.Scene implements Stage {
     part(s.trail, 0xffe9c0);
     part(s.now, raging(this.duel) ? 0xff5a2a : 0xd8362e);
     g.fillStyle(0x1b0f08, 0.7).fillRect(x + w * (1 - DUEL.rageAt) - 1, y, 2, h);
+    // The day under it: one mark for each turn left, and the sun on its way down.
+    const { turn } = this.duel;
+    const step = (w - 40) / DUEL.sunset;
+    const from = x + w - 20;
+    const line = y + 27;
+    const last = DUEL.sunset - turn <= 3;
+    for (let i = turn + 1; i <= DUEL.sunset; i++)
+      g.fillStyle(0x2a1206, 0.75).fillCircle(from - i * step, line, 3.6);
+    for (let i = turn + 1; i <= DUEL.sunset; i++)
+      g.fillStyle(last ? 0xff8a5a : 0xffe9c0, 1).fillCircle(from - i * step, line, 2.2);
+    const sun = from - turn * step;
+    const glow = last ? 1.5 * Math.sin(performance.now() / 160) : 0;
+    g.fillStyle(0x2a1206, 0.8).fillCircle(sun, line, 10 + glow);
+    g.fillStyle(last ? 0xff7a3a : 0xffc93a, 1).fillCircle(sun, line, 8 + glow);
   }
 
   /* ------------------------------------------------------------ camera */
@@ -511,8 +603,9 @@ export class TurnScene extends Phaser.Scene implements Stage {
     this.card(
       'أم العقارب',
       [
-        { icon: icon('haddam'), text: 'دورك: اختار فرقة، ونفّذ ضربتها بإيدك.' },
-        { icon: icon('sanad'), text: 'دورها: صُدّ ضربتها في لحظتها.' },
+        { icon: icon('haddam'), text: 'دروعها بتتكسر، بس مش أي سلاح يكسر أي درع.' },
+        { icon: icon('sanad'), text: 'اللي يضرب من قريب يقف قدام، وضربتها الجاية تيجي فيه.' },
+        { icon: icon('watar'), text: 'بترفع اللي هتضرب بيه قبل ما تضرب. وقدامك لحد الغروب.' },
       ],
       'يلا',
     );
@@ -585,7 +678,7 @@ export class TurnScene extends Phaser.Scene implements Stage {
   private async prepare(): Promise<void> {
     this.men.enlist(this.picks);
     this.men.form(520);
-    this.picks = await choosePicks(this, this.h, this.picks, (chosen) => {
+    this.picks = await choosePicks(this, this.h, coatsOf(season()), this.picks, (chosen) => {
       this.men.enlist(chosen);
       this.men.form(520);
     });
@@ -594,8 +687,11 @@ export class TurnScene extends Phaser.Scene implements Stage {
 
   private async fight(): Promise<void> {
     this.tries += 1;
-    this.duel = newDuel(this.picks);
     this.rng = seeded(Date.now() + this.tries);
+    this.duel = newDuel(this.picks, coatsOf(season()), this.rng);
+    this.target = this.landed = this.stepped = null;
+    this.pinnedTail = this.slipped = this.night = false;
+    this.evening = 0;
     this.stats = { blows: 0, caught: 0, early: 0, late: 0, turns: 0 };
     this.dusk = 0;
     setMusicPace(1);
@@ -607,8 +703,9 @@ export class TurnScene extends Phaser.Scene implements Stage {
     this.men.form(260);
     const { rig } = this;
     rig.image.setTexture('beast-body');
-    Object.assign(rig, { up: 0, roll: 0, chest: 0, strike: 0, tailOff: false, tip: { ...REST_TIP } });
+    Object.assign(rig, { up: 0, roll: 0, chest: 0, strike: 0, tip: { ...REST_TIP } });
     [rig.left, rig.right] = [{ ...REST }, { ...REST }];
+    rig.dress(this.duel.parts);
     this.herOver(false);
     this.place();
     setBattleMusic(true);
@@ -623,13 +720,11 @@ export class TurnScene extends Phaser.Scene implements Stage {
     this.tweens.add({ targets: this.hud, alpha: 1, duration: 300 });
     while (!outcome(this.duel)) {
       await this.myTurn();
+      if (this.duel.health > 0) await this.smoke();
       if (outcome(this.duel)) break;
-      await this.smoke();
-      if (outcome(this.duel)) break;
-      if (this.duel.downed) {
-        lieDown(this.duel);
-        await topple(this, this.fell);
-        await this.wide(260);
+      if (this.duel.stopped) {
+        lieDown(this.duel, this.rng);
+        await topple(this, this.rig.side);
       } else await this.herTurn();
     }
     await this.finish();
@@ -684,26 +779,120 @@ export class TurnScene extends Phaser.Scene implements Stage {
   /* ----------------------------------------------------------- my turn */
 
   private async myTurn(): Promise<void> {
-    this.banner(true);
+    if (!this.sunNear()) this.banner(true);
     this.stats.turns += 1;
+    // Her tail hangs over the right one.
+    this.rig.side = this.duel.open === 'tail' && this.rig.tip.x < 0 ? 1 : -1;
+    await this.stance(320);
     const squad = await this.choose();
     if (squad === 'watar') await this.volley();
-    else if (squad === 'haddam') await this.axes();
-    else if (squad === 'sanad') await this.rally();
-    else if (squad === 'sakhr') {
-      const before = new Set(this.duel.legs);
-      await spears(this);
-      for (const side of this.duel.legs) if (!before.has(side)) this.fell = side;
-    } else if (squad === 'barq') await charge(this);
+    else if (squad === 'haddam' || squad === 'sanad') await this.melee(squad);
+    else if (squad === 'sakhr') await spears(this);
+    else if (squad === 'barq') await charge(this);
     else if (squad === 'shoela') await pots(this);
     else await healing(this);
     this.pad.hide();
     if (this.duel.health <= 0) return;
-    if (!(await this.enrage())) await this.recover();
-    if (!this.duel.downed) await this.wide(300);
+    if (squad !== 'balsam') await this.nursed();
+    if (!(await this.enrage())) await this.stance();
+    if (!this.duel.stopped) await this.wide(300);
   }
 
-  /** The fire on her takes its share before she moves. */
+  /** Balsam's people reach a few of the fallen while the others fight. */
+  private async nursed(): Promise<void> {
+    const up = nurse(this.duel);
+    const back = SQUADS.reduce((n, s) => n + up[s], 0);
+    if (!back) return;
+    for (const s of SQUADS) this.men.raise(s, up[s]);
+    play('heal');
+    this.fx.word(WIDTH / 2, this.front + 30, `بلسم قوّم ${arDigits(back)}`, '#9dffb0', 26, 900);
+    await this.clock.wait(300);
+  }
+
+  /** The last turns before dark are called out, in place of whose turn it is. */
+  private sunNear(): boolean {
+    const left = DUEL.sunset - this.duel.turn;
+    if (left > 3) return false;
+    const words = ['آخر دور قبل الغروب!', 'فاضل دورين على الغروب', `فاضل ${arDigits(3)} أدوار على الغروب`];
+    this.fx.word(WIDTH / 2, this.front - 56, words[left - 1] ?? '', '#ffb04a', 30, 1500);
+    return true;
+  }
+
+  /** Where the chosen limb is now; her chest when she has none left. */
+  mark(): Point {
+    return this.target ? this.rig.limbAt(this.target) : this.rig.chestAt();
+  }
+
+  /** Where they stand who strike it from close by. */
+  foot(): Point {
+    const { rig, target } = this;
+    if (target === 'tail') return { x: rig.tipAt().x, y: rig.tipAt().y - 4 };
+    return { x: rig.x + (target === 'claws' ? rig.side * 96 : 0), y: rig.y + 64 * rig.size };
+  }
+
+  /** She meets them with it: a high tail comes down, a lifted claw reaches out. */
+  async lower(): Promise<void> {
+    const { rig, clock, target } = this;
+    if (target === 'tail' && rig.strike < 0.8) await this.dropTail(320);
+    if (target === 'claws' && this.duel.open !== 'claws') {
+      const side = rig.side < 0 ? 'left' : 'right';
+      const from = rig[side];
+      await clock.tween(260, (t) => (rig[side] = mixClaw(from, { dx: -8, dy: 6, turn: 34, size: 1.1 }, t)));
+    }
+  }
+
+  private dropTail(ms: number): Promise<void> {
+    const { rig } = this;
+    const from = { ...rig.tip, strike: rig.strike };
+    const to = rig.toLocal({ x: this.home.x + 98, y: this.front - 62 });
+    this.tailOver(true);
+    return this.clock.tween(ms, (t) => {
+      rig.tip = { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
+      rig.strike = from.strike + (0.9 - from.strike) * t;
+    });
+  }
+
+  /** The blow falls: the rules, the pieces that fly off her, and who stands in front from now on. */
+  land(squad: Squad, grades: readonly Grade[]): Struck {
+    const { duel, men, target } = this;
+    const before = men.front;
+    const result = strike(duel, squad, target, grades);
+    men.lead = duel.lead;
+    if (men.front !== before) this.stepped = men.front;
+    // Seen when it lands: `hurt` comes with the arrows, the fire and the blades.
+    this.landed = (at) => {
+      if (target) this.strip(target, result.bared ? at : null);
+      if (target && result.broken) void this.tearOff(target);
+      else if (result.coated && !result.layers && squad !== 'balsam' && grades.some((g) => g !== 'miss'))
+        this.fx.word(near(at.x, 90), at.y + 60, 'الدرع زي ما هو', FAIR, 24, 1100);
+    };
+    return result;
+  }
+
+  /** Pieces of a coat fly off her. */
+  private strip(limb: Limb, bared: Point | null): void {
+    const { rig, fx, duel } = this;
+    const part = duel.parts[limb];
+    const gone = rig.shed(limb, part.layers);
+    if (!gone.length) return;
+    play('burst');
+    for (const p of gone) {
+      const away = p.x < rig.x ? -1 : 1;
+      fx.put(coatArt(part.coat), p.x, p.y, {
+        size: limb === 'belly' ? 60 : 40,
+        grow: 1,
+        life: 900,
+        vx: away * (90 + Math.random() * 140),
+        vy: -200 - Math.random() * 120,
+        fall: 760,
+        spin: away * (5 + Math.random() * 6),
+      });
+      fx.sparks(p.x, p.y, 8);
+    }
+    if (bared) fx.word(near(bared.x, 80), bared.y + 62, 'الدرع وقع!', GOOD, 30, 1200);
+  }
+
+  /** The fire on her takes  /** The fire on her takes its share before she moves. */
   private async smoke(): Promise<void> {
     const hit = burnTick(this.duel);
     if (!hit) return;
@@ -725,7 +914,7 @@ export class TurnScene extends Phaser.Scene implements Stage {
     this.fx.sparks(this.rig.x, this.rig.y, 40, 0xff7a2a);
     this.boom(16, 90, 0.35, 0xff7a2a);
     this.fx.word(this.home.x, this.home.y - 90, 'هاجت!', BAD, 46);
-    await this.recover();
+    await this.stance();
     void this.clock.tween(1500, (t) => (this.dusk = t));
     setMusicPace(1.12);
     play('storm');
@@ -733,12 +922,15 @@ export class TurnScene extends Phaser.Scene implements Stage {
     return true;
   }
 
-  /** Whatever was open on her closes again. */
-  private async recover(): Promise<void> {
-    const { rig, clock, home } = this;
+  /** What was caught or struck closes again; what she raises next goes up, and what lies open hangs. */
+  private async stance(ms = 0): Promise<void> {
+    const { rig, clock, home, duel } = this;
+    const { open, raised, stopped } = duel;
+    const up = stopped || (raised && rig.lost.has(raised)) ? null : raised;
     const from = {
       x: rig.x,
       y: rig.y,
+      size: rig.size,
       roll: rig.roll,
       strike: rig.strike,
       tip: { ...rig.tip },
@@ -746,26 +938,44 @@ export class TurnScene extends Phaser.Scene implements Stage {
       left: rig.left,
       right: rig.right,
     };
-    const caught = Math.abs(from.roll) > 12 || from.strike > 0;
-    if (caught) {
+    if (this.stepped)
+      this.fx.word(WIDTH / 2, this.front + 22, `${NAMES[this.stepped]} وقف قدام`, '#8ffbea', 28, 1300);
+    this.stepped = null;
+    const tailDown = from.strike > 0.5;
+    const keep = open === 'tail';
+    if (!keep) this.pinnedTail = false;
+    if (tailDown && !keep) {
       play('sandPit');
-      if (from.strike) this.fx.dust(rig.tipAt().x, rig.tipAt().y, 6, 50);
+      this.fx.dust(rig.tipAt().x, rig.tipAt().y, 6, 50);
       this.cam.shake = 6;
     }
-    await clock.tween(caught ? 420 : 160, (t) => {
+    const arms = open === 'claws' ? LIMP : up === 'claws' ? LIFTED : open === 'belly' ? WIDE : REST;
+    const tip = up === 'tail' ? HIGH_TIP : REST_TIP;
+    const chest = open === 'belly' ? 1 : up === 'belly' ? 0.55 : 0;
+    const roll = open === 'claws' ? 6 : open === 'belly' ? -6 : 0;
+    const size = up === 'belly' ? SIZE * 1.05 : SIZE;
+    const lift = up === 'belly' ? -12 : 0;
+    // A tail that was struck out of the air falls on the sand beside her.
+    if (keep && !tailDown) await this.dropTail(260);
+    await clock.tween(ms || (tailDown ? 420 : 260), (t) => {
       rig.x = from.x + (home.x - from.x) * t;
-      rig.y = from.y + (home.y - from.y) * t;
-      rig.roll = from.roll * (1 - t);
-      rig.strike = from.strike * (1 - t);
-      rig.chest = from.chest * (1 - t);
-      rig.tip = {
-        x: from.tip.x + (REST_TIP.x - from.tip.x) * t,
-        y: from.tip.y + (REST_TIP.y - from.tip.y) * t,
-      };
-      rig.left = mixClaw(from.left, REST, t);
-      rig.right = mixClaw(from.right, REST, t);
+      rig.y = from.y + (home.y + lift - from.y) * t;
+      rig.size = from.size + (size - from.size) * t;
+      rig.roll = from.roll + (roll - from.roll) * t;
+      rig.chest = from.chest + (chest - from.chest) * t;
+      if (!keep) {
+        rig.strike = from.strike * (1 - t);
+        rig.tip = {
+          x: from.tip.x + (tip.x - from.tip.x) * t,
+          y: from.tip.y + (tip.y - from.tip.y) * t,
+        };
+      }
+      rig.left = mixClaw(from.left, arms, t);
+      rig.right = mixClaw(from.right, arms, t);
     });
-    this.tailOver(false);
+    if (!keep) this.tailOver(false);
+    if (up === 'belly')
+      for (const side of [-1, 1]) this.fx.dust(home.x + side * 105, home.y + 100, 3, 50, 40);
     this.men.form(150);
   }
 
@@ -773,14 +983,34 @@ export class TurnScene extends Phaser.Scene implements Stage {
     const { picked, wounded } = this.duel;
     // With nothing at all to do, whoever is left may still pass the turn.
     const idle = !picked.some((s) => canAct(this.duel, s));
+    const at = targets(this.duel);
+    this.target = at.find((l) => l === this.duel.raised) ?? at[0] ?? null;
+    this.marking = true;
+    // With two places to strike, a touch on her says which.
+    this.onPress = (_, p) => {
+      const far = (l: Limb) => {
+        const q = this.onGlass(this.rig.limbAt(l));
+        return Math.hypot(p.x - q.x, p.y - q.y);
+      };
+      const [limb] = [...at].sort((a, b) => far(a) - far(b));
+      if (!limb || limb === this.target || far(limb) > 62) return;
+      this.target = limb;
+      play('tap');
+    };
     return new Promise((done) => {
-      const ask = kitText(this, WIDTH / 2, this.h - 176, 'اختار فرقة', {
-        size: 20,
-        font: 'display',
-        color: COLORS.cream,
-        align: 'center',
-        stroke: '#2a1206',
-      });
+      const ask = kitText(
+        this,
+        WIDTH / 2,
+        this.h - 176,
+        at.length > 1 ? 'دوس على المكان، واختار فرقة' : 'اختار فرقة',
+        {
+          size: 20,
+          font: 'display',
+          color: COLORS.cream,
+          align: 'center',
+          stroke: '#2a1206',
+        },
+      );
       const box = this.add.container(0, 190, [ask]);
       this.cards = box;
       const w = 118;
@@ -815,6 +1045,8 @@ export class TurnScene extends Phaser.Scene implements Stage {
         hit.on('pointerdown', () => {
           if (this.cards !== box) return;
           this.cards = null;
+          this.marking = false;
+          this.onPress = null;
           play('confirm');
           c.setScale(0.94);
           this.tweens.add({
@@ -833,18 +1065,19 @@ export class TurnScene extends Phaser.Scene implements Stage {
     });
   }
 
-  /** Watar: press to draw, and let go as the ring shuts on her chest. */
+  /** Watar: press to draw, and let go as the ring shuts on the limb. */
   private async volley(): Promise<void> {
     const { clock, rig, duel, men } = this;
     const { bow } = DUEL;
-    const open = duel.opening;
+    // Her belly she covers with her claws, unless it lies open; any other limb is there to be hit.
+    const chest = (this.target ?? 'belly') === 'belly';
+    const open = !chest || duel.open === 'belly';
     const archers = men.of('watar');
     void this.look(this.home.x, this.home.y + 90, 1.12, 500);
     const { pad } = this;
     const pull = () => pad.show(icon('watar'), 'دوس وفضّل دايس', 'hold');
     pull();
     pad.fill = 0;
-    this.aiming = true;
     await clock.wait(250);
     let drawn = -1;
     let loose = -1;
@@ -890,7 +1123,7 @@ export class TurnScene extends Phaser.Scene implements Stage {
     };
 
     // She breathes behind her claws: sometimes half open to tempt, without a ring, then bare for a moment.
-    const [baseL, baseR] = [rig.left, rig.right];
+    const baseL = rig.left;
     const closed = open ? baseL : SHUT;
     /** The moments at which the ring is shut. */
     const chances: number[] = [];
@@ -912,17 +1145,20 @@ export class TurnScene extends Phaser.Scene implements Stage {
         const from = clock.now;
         const when = from + bow.ring * (raging(duel) ? DUEL.rush : 1);
         chances.push(when);
-        this.ring = { at: rig.chestAt(), from, when, gold: bow.perfect };
+        this.ring = { at: this.mark(), from, when, gold: bow.perfect };
         await clock.until(when - 150);
         if (stop) return;
-        void clock.tween(120, (t) => (rig.chest = t));
-        await this.claws(closed, WIDE, 140);
+        if (chest) {
+          void clock.tween(120, (t) => (rig.chest = Math.max(rig.chest, t)));
+          await this.claws(closed, WIDE, 140);
+        }
         await clock.until(when + bow.late);
         if (stop) return;
         this.ring = null;
         await clock.until(when + bow.ok);
         if (stop) return;
-        void clock.tween(140, (t) => (rig.chest = 1 - t));
+        if (!chest) continue;
+        if (!open) void clock.tween(140, (t) => (rig.chest = 1 - t));
         await this.claws(WIDE, closed, 150);
       }
     };
@@ -943,7 +1179,7 @@ export class TurnScene extends Phaser.Scene implements Stage {
         lesson = false;
         void this.teach(
           'bow',
-          { ...this.onGlass(rig.chestAt()), r: 62 },
+          { ...this.onGlass(this.mark()), r: 62 },
           'سيب دلوقتي!',
           'الدايرة قفلت',
           'lift',
@@ -953,7 +1189,6 @@ export class TurnScene extends Phaser.Scene implements Stage {
       return loose >= 0;
     });
     this.onPress = this.onLift = null;
-    this.aiming = false;
     this.ring = null;
     pad.hide();
     stop = true;
@@ -973,8 +1208,9 @@ export class TurnScene extends Phaser.Scene implements Stage {
     men.play(archers, 'attack', 3);
     play('arrows');
     this.cam.shake = 3;
-    const result = strike(duel, 'watar', [grade]);
-    if (grade === 'perfect') {
+    const target = this.mark();
+    const result = this.land('watar', [grade]);
+    if (grade === 'perfect' && chest) {
       // She stays bare until the arrows are in.
       const [l, r] = [rig.left, rig.right];
       void clock.tween(170, (t) => {
@@ -983,16 +1219,14 @@ export class TurnScene extends Phaser.Scene implements Stage {
         rig.chest = Math.max(rig.chest, t);
       });
     }
-    const target = rig.chestAt();
     const hits = Math.round(archers.length * (grade === 'perfect' ? 1 : grade === 'ok' ? 0.6 : 0.3));
     const flights = archers.map((m, i) => this.arrow(m, target, i < hits, grade === 'perfect' ? 44 : 60));
     await clock.wait(400);
     play('arrowsHit');
     play(grade === 'perfect' ? 'hitHeavy' : 'hit');
     await Promise.all(flights);
-    await this.hurt(result.damage, grade, word);
+    await this.hurt(result.damage, grade, word, target);
     men.play(archers, 'idle');
-    if (open) [rig.left, rig.right] = [baseL, baseR];
   }
 
   /** One arrow: into her, where it stays, or into the sand beside her. */
@@ -1039,7 +1273,7 @@ export class TurnScene extends Phaser.Scene implements Stage {
     this.rig.jolt = Math.max(this.rig.jolt, 0.6);
     fx.put(FX.star, to.x, to.y, { size: 34, life: 200 });
     // Only some stay, so she does not grow a beard of feathers.
-    if (m.nudge < 0.25) this.stick(im, to);
+    if (m.nudge < 0.25 && this.target === 'belly') this.stick(im, to);
     else im.destroy();
   }
 
@@ -1064,9 +1298,11 @@ export class TurnScene extends Phaser.Scene implements Stage {
     damage: number,
     grade: Grade,
     word: string | null = null,
-    at: Point = this.rig.chestAt(),
+    at: Point = this.mark(),
   ): Promise<void> {
-    const big = damage >= 120;
+    this.landed?.(at);
+    this.landed = null;
+    const big = damage >= 95;
     this.rig.jolt = 1;
     this.boom(big ? 20 : 9, big ? 120 : 50, big ? 0.35 : 0);
     if (big) {
@@ -1082,126 +1318,105 @@ export class TurnScene extends Phaser.Scene implements Stage {
     await this.clock.wait(big ? 620 : 420);
   }
 
-  /** Haddam: the axes fall in three waves, and a tap on each fall drives it in. */
-  private async axes(): Promise<void> {
-    const { clock, rig, duel, men } = this;
-    const open = duel.opening;
-    const axemen = men.of('haddam');
-    const tip = rig.tipAt();
-    const target =
-      open === 'tail'
-        ? { x: tip.x, y: tip.y - 20 }
-        : { x: rig.x, y: rig.y + (open === 'back' ? 20 : 62) * rig.size };
-    const half = open === 'tail' ? 62 : 104;
-    const inRow = Math.ceil(axemen.length / 3);
-    axemen.forEach((m, i) => {
+  /**
+   * Haddam and Sanad: they run up and strike in three waves, and a tap on each drives it in. Sanad's shields lift the
+   * fallen besides, and stand tighter for her blow.
+   */
+  private async melee(squad: 'haddam' | 'sanad'): Promise<void> {
+    const { clock, rig, men, fx } = this;
+    const mine = men.of(squad);
+    const shields = squad === 'sanad';
+    this.pad.show(icon(squad), 'دوس لما الدايرة تقفل');
+    void this.lower();
+    await clock.wait(rig.strike > 0.8 ? 0 : 330);
+    const target = this.foot();
+    const half = this.target === 'belly' || !this.target ? 104 : 58;
+    const inRow = Math.ceil(mine.length / 3);
+    mine.forEach((m, i) => {
       const k = Math.floor(i / 3) - (inRow - 1) / 2;
       m.goal = {
-        x: target.x + (k / Math.max(1, inRow / 2)) * half,
+        x: near(target.x + (k / Math.max(1, inRow / 2)) * half, 16),
         y: target.y + 24 + (i % 3) * 20,
         speed: 420,
       };
     });
-    men.play(axemen, 'walk');
+    men.play(mine, 'walk');
     play('charge');
-    void this.look((target.x + WIDTH / 2) / 2, target.y - (open === 'tail' ? 60 : 0), 1.3, 700);
-    this.pad.show(icon('haddam'), 'دوس لما الدايرة تقفل');
-    await clock.wait(650);
-    const wave = (b: number) => axemen.filter((_, i) => i % 3 === b);
+    void this.look((target.x + WIDTH / 2) / 2, target.y - 10, 1.3, 700);
+    await clock.wait(500);
+    const wave = (b: number) => mine.filter((_, i) => i % 3 === b);
+    const rest = shields ? ('skill' as const) : ('attack' as const);
     const grades = await this.beats(
-      (b) => men.play(wave(b), 'attack', 0),
-      (b) => men.play(wave(b), 'attack', 1),
+      (b) => men.play(wave(b), rest, 0),
+      (b) => men.play(wave(b), rest, 1),
       (b, grade) => {
         const good = grade === 'perfect';
-        men.play(wave(b), 'attack', 2);
+        if (shields) men.play(wave(b), 'block', 1);
+        else men.play(wave(b), 'attack', 2);
         rig.jolt = 0.7;
-        play(good ? 'hitHeavy' : 'slash');
+        play(shields ? 'shieldWall' : good ? 'hitHeavy' : 'slash');
+        if (shields) play('clash');
         this.boom(good ? 12 : 5, good ? 70 : 20);
-        for (const m of wave(b)) this.fx.put(FX.slash, m.x, m.y - 40, { size: 50, life: 200, turn: -0.8 });
-        this.fx.put(FX.rocks, target.x, target.y - 14, { size: good ? 130 : 80, life: 380 });
+        for (const m of wave(b))
+          if (shields) fx.sparks(m.x, m.y - 28, 1, 0xbffff4);
+          else fx.put(FX.slash, m.x, m.y - 40, { size: 50, life: 200, turn: -0.8 });
+        if (shields) fx.ring(target.x, target.y, good ? 380 : 220, 0x8ffbea, 460, 0.35);
+        fx.put(FX.rocks, target.x, target.y - 14, { size: good ? 130 : 80, life: 380 });
       },
     );
     this.pad.hide();
-    const result = strike(duel, 'haddam', grades);
+    const result = this.land(squad, grades);
     await clock.wait(120);
     const good = grades.filter((g) => g === 'perfect').length;
-    if (result.tailOff) await this.loseTail(target);
     await this.hurt(
       result.damage,
       good === 3 ? 'perfect' : good ? 'ok' : 'miss',
       good === 3 ? 'ولا غلطة!' : null,
-      open === 'tail' ? { x: target.x, y: target.y - 40 } : undefined,
+      { x: target.x, y: target.y - 60 },
     );
-    men.play(axemen, 'idle');
-    men.form(320, 'haddam');
-    await clock.wait(250);
-  }
-
-  private async loseTail(at: Point): Promise<void> {
-    const { rig, clock, fx } = this;
-    clock.scale = 0.35;
-    play('burst');
-    this.boom(26, 160, 0.7);
-    rig.tailOff = true;
-    rig.strike = 0;
-    rig.tip = { ...REST_TIP };
-    this.tailOver(false);
-    for (let i = 0; i < 9; i++)
-      fx.put('beast-segment', at.x + (i - 4) * 9, at.y - 20 - i * 14, {
-        size: 34,
-        grow: 1,
-        life: 1000,
-        vx: (Math.random() - 0.5) * 300,
-        vy: -160 - Math.random() * 160,
-        fall: 700,
-        spin: (Math.random() - 0.5) * 14,
-      });
-    fx.put('beast-stinger', at.x, at.y - 10, {
-      size: 30,
-      grow: 1,
-      life: 1400,
-      vx: 90,
-      vy: -330,
-      fall: 700,
-      spin: 9,
-    });
-    fx.word(this.cam.x, at.y - 90, 'ديلها اتقطع!', GOOD, 32, 1100);
-    await clock.wait(330);
-    clock.scale = 1;
-  }
-
-  /** Sanad: swords on shields three times; the wounded get up and the line stands tighter. */
-  private async rally(): Promise<void> {
-    const { clock, duel, men, fx } = this;
-    const line = men.of('sanad');
-    const at = { x: WIDTH / 2, y: this.front + 14 };
-    void this.look(at.x, at.y - 30, 1.22, 450);
-    this.pad.show(icon('sanad'), 'دوس لما الدايرة تقفل');
-    await clock.wait(350);
-    const grades = await this.beats(
-      () => men.play(line, 'skill', 0),
-      () => men.play(line, 'skill', 1),
-      (_, grade) => {
-        const good = grade === 'perfect';
-        men.play(line, 'block', 1);
-        play('shieldWall');
-        play('clash');
-        this.boom(good ? 10 : 4, 30);
-        fx.ring(at.x, at.y, good ? 420 : 240, 0x8ffbea, 460, 0.35);
-        for (const m of line) if (m.nudge < 0.5) fx.sparks(m.x, m.y - 24, 1, 0xbffff4);
-      },
-    );
-    this.pad.hide();
-    const result = strike(duel, 'sanad', grades);
-    const back = SQUADS.reduce((k, s) => k + result.raised[s], 0);
+    const back = SQUADS.reduce((n, s) => n + result.raised[s], 0);
     if (back) {
       play('heal');
       for (const s of SQUADS) men.raise(s, result.raised[s]);
-      fx.word(at.x, at.y - 70, `رجع ${arDigits(back)}`, GOOD, 36);
-    } else fx.word(at.x, at.y - 70, 'الصف مسك نفسه', GOOD, 30);
-    await clock.wait(650);
-    men.play(line, 'idle');
-    men.form(150);
+      fx.word(WIDTH / 2, this.front + 10, `رجع ${arDigits(back)}`, GOOD, 32);
+    }
+    men.play(mine, 'idle');
+    men.form(320);
+    await clock.wait(back ? 450 : 250);
+  }
+
+  /** A limb comes off for good. */
+  private async tearOff(limb: Limb): Promise<void> {
+    const { rig, clock, fx } = this;
+    const at = this.mark();
+    clock.scale = 0.35;
+    play('burst');
+    this.boom(26, 160, 0.7);
+    rig.lost.add(limb);
+    const fly = (key: string, x: number, y: number, size: number) =>
+      fx.put(key, x, y, {
+        size,
+        grow: 1,
+        life: 1200,
+        vx: (Math.random() - 0.5) * 320,
+        vy: -180 - Math.random() * 160,
+        fall: 700,
+        spin: (Math.random() - 0.5) * 14,
+      });
+    if (limb === 'tail') {
+      this.pinnedTail = false;
+      rig.strike = 0;
+      rig.tip = { ...REST_TIP };
+      this.tailOver(false);
+      for (let i = 0; i < 9; i++) fly('beast-segment', at.x + (i - 4) * 9, at.y - 20 - i * 10, 34);
+      fly('beast-stinger', at.x, at.y - 10, 30);
+    } else if (limb === 'claws') {
+      fly('beast-claw_left', rig.x - 100, rig.y + 40, 90);
+      fly('beast-claw_right', rig.x + 100, rig.y + 40, 90);
+    } else for (let i = 0; i < 4; i++) fx.put(FX.rocks, at.x, at.y, { size: 120 + i * 30, life: 500 });
+    fx.word(near(at.x, 130), at.y - 84, BROKEN[limb], GOOD, 34, 1200);
+    await clock.wait(330);
+    clock.scale = 1;
   }
 
   /** Three beats told by a ring that closes on the button; a tap belongs to the next one still open. */
@@ -1338,7 +1553,7 @@ export class TurnScene extends Phaser.Scene implements Stage {
       }
       const soon = taps.some((t) => !t.used && t.at > when - 1300 && t.at < when);
       pad.flash(grade);
-      this.land(blow, grade, at, spread, soon);
+      this.impact(blow, grade, at, spread, soon);
       grades.push(grade);
       this.stats.blows += 1;
       if (grade === 'miss') this.stats[soon ? 'early' : 'late'] += 1;
@@ -1350,13 +1565,21 @@ export class TurnScene extends Phaser.Scene implements Stage {
     else await this.dive(attack.blows[0] as Blow, start, guard);
     this.onPress = null;
     pad.hide();
-    endAttack(duel, attack, grades);
+    const { front } = ranks(duel);
+    const was = duel.raised;
+    const open = endAttack(duel, attack, grades, this.rng);
+    if (open) this.strip(open, null);
     if (outcome(duel)) return;
     men.play(
-      line().filter((m) => m.clip === 'block' || (m.clip === 'kneel' && !duel.opening)),
+      line().filter((m) => m.clip === 'block' || (m.clip === 'kneel' && !open)),
       'idle',
     );
-    if (!duel.opening) {
+    if (!open) {
+      if (!grades.includes('miss') && was && !fits(front, attack.kind) && !this.slipped) {
+        // Told once: the guard was good, the squad was not the one.
+        this.slipped = true;
+        this.fx.word(WIDTH / 2, this.home.y + 130, `${NAMES[front]} معرفش يمسكها`, FAIR, 28, 1300);
+      }
       if (grades.at(-1) === 'miss') {
         const hurt = men
           .standing()
@@ -1369,9 +1592,9 @@ export class TurnScene extends Phaser.Scene implements Stage {
           ),
         );
       }
-      await this.recover();
+      await this.stance();
     } else {
-      this.fx.word(WIDTH / 2, this.home.y + 130, 'دلوقتي!', GOOD, 40, 900);
+      this.fx.word(WIDTH / 2, this.home.y + 130, CAUGHT[open], GOOD, 38, 1000);
       men.form(150);
       // Whoever does not hold her down rejoices.
       men.cheer(men.standing().filter((m) => m.clip !== 'kneel'));
@@ -1382,7 +1605,7 @@ export class TurnScene extends Phaser.Scene implements Stage {
   }
 
   /** What a blow does where it lands, by how it was met. */
-  private land(blow: Blow, grade: Grade, at: Point, spread: number, early: boolean): void {
+  private impact(blow: Blow, grade: Grade, at: Point, spread: number, early: boolean): void {
     const { men, fx, duel } = this;
     const lost = takeBlow(duel, blow, grade);
     const fallen = SQUADS.reduce((n, s) => n + lost[s], 0);
@@ -1411,6 +1634,11 @@ export class TurnScene extends Phaser.Scene implements Stage {
     }
     for (const s of SQUADS) men.fell(s, lost[s], at, grade === 'miss' ? 1.1 : 0.7);
     if (fallen) fx.word(near(at.x + 84, 40), at.y - 26, `-${arDigits(fallen)}`, BAD, 32, 1000);
+  }
+
+  /** Whether the front line holds what it has just met. */
+  private holds(kind: AttackKind, grades: readonly Grade[]): boolean {
+    return !grades.includes('miss') && fits(ranks(this.duel).front, kind) && this.duel.raised !== null;
   }
 
   private warnOf(blow: Blow, start: number, at: Point): void {
@@ -1481,7 +1709,7 @@ export class TurnScene extends Phaser.Scene implements Stage {
       const grade = await landed;
       this.shades = [];
       if (i < blows.length - 1) await clock.wait(90);
-      else if (grade === 'perfect') await this.pinned(at);
+      else if (this.holds('sting', [grade])) await this.pinned(at);
       else await clock.wait(420);
     }
   }
@@ -1491,10 +1719,10 @@ export class TurnScene extends Phaser.Scene implements Stage {
     const { rig, clock, men } = this;
     const holders = men.of(men.front).filter((m) => Math.abs(m.x - at.x) < 100);
     void this.look((at.x + WIDTH / 2) / 2, at.y - 70, 1.3, 260);
-    const { turn } = this.duel;
     const y = this.home.y;
     // Until the player's next blow is over.
-    const held = () => rig.strike === 1 && this.duel.turn <= turn + 1 && !tailGone(this.duel);
+    this.pinnedTail = true;
+    const held = () => this.pinnedTail && rig.strike === 1;
     const tug = async () => {
       while (held()) {
         await clock.tween(
@@ -1520,6 +1748,7 @@ export class TurnScene extends Phaser.Scene implements Stage {
     this.clawsOver(true);
     void this.look(WIDTH / 2, this.h / 2 - 10, 1.05, 500);
     let last: Grade = 'miss';
+    const met: Grade[] = [];
     for (const [i, blow] of blows.entries()) {
       const side = blow.right ? 'right' : 'left';
       const { tell } = blow;
@@ -1569,6 +1798,7 @@ export class TurnScene extends Phaser.Scene implements Stage {
       const landed = guard(blow, at, 120);
       await move(drawn, hit, when - clock.now, inCubic);
       last = await landed;
+      met.push(last);
       this.shades = [];
       if (last === 'perfect') void move(hit, { ...high, turn: 128 }, 180, outCubic);
       else {
@@ -1582,7 +1812,7 @@ export class TurnScene extends Phaser.Scene implements Stage {
     }
     await clock.wait(260);
     this.clawsOver(false);
-    if (last !== 'perfect') return;
+    if (!this.holds('claw', met)) return;
     // She reels, claws hanging and chest bare.
     const [l, r, lean] = [rig.left, rig.right, rig.roll];
     this.cam.shake = 7;
@@ -1637,8 +1867,8 @@ export class TurnScene extends Phaser.Scene implements Stage {
     const grade = await guard(blow, at, 170);
     this.crack = 0;
     fx.put(FX.scorch, at.x, at.y, { size: 260, life: 3600, grow: 1, alpha: 0.7 }, fx.low);
-    if (grade === 'perfect') {
-      // The shields shut over her and throw her back: she lands on her shell.
+    if (this.holds('dive', [grade])) {
+      // The spears shut over her and throw her back: she turns over in the air and lands with her belly bare.
       let behind = false;
       await clock.tween(
         620,
@@ -1646,7 +1876,7 @@ export class TurnScene extends Phaser.Scene implements Stage {
           rig.up = Math.min(1, 0.5 + t * 2);
           rig.x = from.x + (home.x - from.x) * t;
           rig.y = from.y + (home.y + 26 - from.y) * t - Math.sin(t * Math.PI) * 90;
-          rig.roll = 540 * t;
+          rig.roll = 360 * t;
           rig.size = 1.25 + (SIZE - 1.25) * t;
           if (t > 0.45 && !behind) {
             behind = true;
@@ -1655,23 +1885,11 @@ export class TurnScene extends Phaser.Scene implements Stage {
         },
         linear,
       );
-      rig.roll = 180;
-      rig.chest = 0.7;
+      rig.roll = 0;
+      rig.chest = 1;
       this.boom(22, 70);
       play('hitHeavy');
       fx.dust(home.x, home.y + 110, 14, 130, 84);
-      const lying = () => Math.abs(rig.roll - 180) < 12;
-      const wriggle = async () => {
-        while (lying())
-          await clock.tween(
-            700,
-            (t) => {
-              if (lying()) rig.roll = 180 + Math.sin(t * Math.PI * 2) * 5;
-            },
-            linear,
-          );
-      };
-      void wriggle();
       await clock.wait(400);
       return;
     }
@@ -1693,6 +1911,8 @@ export class TurnScene extends Phaser.Scene implements Stage {
   private async finish(): Promise<void> {
     const { rig, clock, men, duel } = this;
     const won = outcome(duel) === 'won';
+    const night = outcome(duel) === 'night';
+    this.marking = false;
     this.onPress = this.onLift = null;
     this.shades = [];
     this.pad.hide();
@@ -1746,6 +1966,17 @@ export class TurnScene extends Phaser.Scene implements Stage {
       play('win');
       men.cheer(men.standing(), 60_000);
       await this.wide(500);
+    } else if (night) {
+      // The light goes, and she goes with it.
+      setMusicPace(0);
+      this.night = true;
+      void this.look(rig.x, rig.y + 40, 1.12, 900);
+      await clock.wait(700);
+      await this.roar();
+      play('sandPit');
+      this.fx.dust(rig.x, rig.y + 90, 14, 130, 80);
+      await clock.tween(900, (t) => (rig.up = 1 - t), inCubic);
+      await this.wide(500);
     } else {
       setMusicPace(0);
       play('lose');
@@ -1762,12 +1993,15 @@ export class TurnScene extends Phaser.Scene implements Stage {
     const { caught, blows, early, late, turns } = this.stats;
     const end = won
       ? `رجع معاك ${arDigits(total(duel))} جندي من ${arDigits(DUEL.men * PICKS)}`
-      : `كان فاضل لها ${arDigits(Math.ceil((duel.health / DUEL.health) * 100))} في المية`;
+      : night
+        ? `شلت ${arDigits(Math.floor((1 - duel.health / DUEL.health) * 100))} في المية من صحتها`
+        : `كان فاضل لها ${arDigits(Math.ceil((duel.health / DUEL.health) * 100))} في المية`;
     const opinion = async () => {
       const mine = end.replace('معاك', 'معايا');
       await askOpinion(this, this.h, {
         picked: duel.picked,
         won,
+        night,
         end: mine,
         caught,
         blows,
@@ -1779,8 +2013,13 @@ export class TurnScene extends Phaser.Scene implements Stage {
       await this.prepare();
     };
     this.card(
-      won ? 'وقّعتها!' : 'الجيش اتكسر',
-      [`صدّات مظبوطة: ${arDigits(caught)} من ${arDigits(blows)}`, `الأدوار: ${arDigits(turns)}`, end],
+      won ? 'وقّعتها!' : night ? 'الشمس غابت' : 'الجيش اتكسر',
+      [
+        ...(night ? ['هربت تحت الرمل، بس ضربك فيها محسوب للشلة.'] : []),
+        `صدّات مظبوطة: ${arDigits(caught)} من ${arDigits(blows)}`,
+        `الأدوار: ${arDigits(turns)}`,
+        end,
+      ],
       'تاني',
       { label: 'قول رأيك', go: () => void opinion() },
     );

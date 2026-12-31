@@ -6,6 +6,7 @@ it('puts the fight and the answers in one message', () => {
     {
       picked: ['sanad', 'barq'],
       won: true,
+      night: false,
       end: 'رجع معايا جيش',
       caught: 3,
       blows: 6,

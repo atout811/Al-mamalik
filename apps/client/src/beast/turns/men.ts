@@ -72,6 +72,8 @@ export class Men {
   readonly all: Man[] = [];
   now = 0;
   private picked: readonly Squad[] = [];
+  /** Who should stand in front, while any of them can. */
+  lead: Squad | null = null;
 
   constructor(
     readonly scene: Phaser.Scene,
@@ -90,6 +92,7 @@ export class Men {
       m.shade.destroy();
     }
     this.picked = SQUADS.filter((s) => picked.includes(s));
+    this.lead = null;
     for (const squad of this.picked)
       for (let i = 0; i < count; i++) {
         const im = new Phaser.GameObjects.Image(scene, 0, 0, `v6c:${squad}`, 'back_idle_0').setOrigin(
@@ -129,8 +132,10 @@ export class Men {
     return this.all.filter((m) => m.up);
   }
 
-  /** Who stands in front: the first squad that still has men. */
+  /** Who stands in front: the leading squad, or the first that still has men. */
   get front(): Squad {
+    const { lead } = this;
+    if (lead && this.of(lead).length) return lead;
     return this.picked.find((s) => this.all.some((m) => m.squad === s && m.up)) ?? (this.picked[0] as Squad);
   }
 

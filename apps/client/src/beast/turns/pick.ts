@@ -3,19 +3,20 @@ import type Phaser from 'phaser';
 import { arDigits } from '../../digits.ts';
 import { COLORS, kitButton, kitPanel, kitText, setKitText } from '../../ui/kit/index.ts';
 import { play } from '../../ui/sound.ts';
-import { PICKS, SQUADS, type Squad } from './duel.ts';
+import { LIMBS, PICKS, SQUADS, type Coat, type Limb, type Squad } from './duel.ts';
 import { icon } from './moves.ts';
 import { Hand, type Gesture } from './pad.ts';
-import { NAMES } from './words.ts';
+import { coatArt } from './rig.ts';
+import { COAT_NAMES, LIMB_NAMES, NAMES } from './words.ts';
 
 const ABOUT: Record<Squad, { what: string; how: string; hand: Gesture }> = {
-  sanad: { what: 'أحسن واحد يصد، وبيقوّم شوية جرحى.', how: 'دوس لما الدايرة تقفل', hand: 'tap' },
-  sakhr: { what: 'لو رماحه كسرت رجلها، تقع.', how: 'اسحب ووجّه وسيب', hand: 'drag' },
-  haddam: { what: 'فؤوس تقيلة من قريب.', how: 'دوس لما الدايرة تقفل', hand: 'tap' },
+  sanad: { what: 'بيضرب بالدروع، وبيقوّم شوية جرحى.', how: 'دوس لما الدايرة تقفل', hand: 'tap' },
+  sakhr: { what: 'رماح طويلة بتطول البعيد.', how: 'اسحب ووجّه وسيب', hand: 'drag' },
+  haddam: { what: 'فؤوس تقيلة بتكسّر.', how: 'دوس لما الدايرة تقفل', hand: 'tap' },
   barq: { what: 'كل ما الخيل تسرّع، الخبطة تكبر.', how: 'دوس بسرعة وبعدين شيل إيدك', hand: 'mash' },
-  balsam: { what: 'بيقوّم الجرحى، وبيلحق منهم أكتر.', how: 'عدّي صباعك على الجرحى', hand: 'swipe' },
+  balsam: { what: 'بيقوّم الجرحى، وكل دور بيلحق شوية.', how: 'عدّي صباعك على الجرحى', hand: 'swipe' },
   shoela: { what: 'بيولّع فيها، والنار بتفضل تاكل منها.', how: 'شد لورا وسيب', hand: 'pull' },
-  watar: { what: 'سهام على صدرها وهو مكشوف.', how: 'دوس وفضّل دايس وسيب', hand: 'hold' },
+  watar: { what: 'سهام من بعيد، تعدّي من بين أي حاجة.', how: 'دوس وفضّل دايس وسيب', hand: 'hold' },
 };
 const WIDTH = 390;
 const CARD = { w: 88, h: 122, gap: 5 };
@@ -23,6 +24,8 @@ const CARD = { w: 88, h: 122, gap: 5 };
 export function choosePicks(
   scene: Phaser.Scene,
   h: number,
+  /** What she wears this season. */
+  coats: Readonly<Record<Limb, Coat>>,
   before: readonly Squad[],
   /** The army behind the page follows the choice. */
   onChange: (chosen: readonly Squad[]) => void,
@@ -31,7 +34,8 @@ export function choosePicks(
     const chosen = new Set<Squad>(before);
     const box = scene.add.container(0, 0);
     const small = Math.max(0, Math.min(1, (h - 600) / 200));
-    const top = 24 + small * 30;
+    const top = 24 + small * 16;
+    const worn = 74;
     const text = (
       x: number,
       y: number,
@@ -53,8 +57,19 @@ export function choosePicks(
       text(WIDTH / 2, top, `اختار ${arDigits(PICKS)} فرق`, 30, COLORS.cream, { display: true, stroke: true }),
     ]);
 
+    const strip = top + 24;
+    box.add(kitPanel(scene, 12, strip, WIDTH - 24, worn - 4, 'paper'));
+    LIMBS.forEach((limb, i) => {
+      const x = WIDTH / 2 + (1 - i) * 116;
+      box.add([
+        scene.add.image(x + 32, strip + 35, coatArt(coats[limb])).setDisplaySize(44, 44),
+        text(x - 20, strip + 25, LIMB_NAMES[limb], 16, COLORS.ink),
+        text(x - 20, strip + 46, COAT_NAMES[coats[limb]], 15, '#a32a20'),
+      ]);
+    });
+
     const about = scene.add.container(0, 0);
-    const aboutTop = top + 32 + (CARD.h + 8) * 2 + 4;
+    const aboutTop = top + 32 + worn + (CARD.h + 8) * 2 + 4;
     const aboutH = 150;
     const hand = new Hand(scene, 1);
     box.add([about, hand.box]);
@@ -137,7 +152,7 @@ export function choosePicks(
       const row = i < 4 ? 0 : 1;
       const [col, n] = row ? [i - 4, 3] : [i, 4];
       const x = WIDTH / 2 + ((n - 1) / 2 - col) * (CARD.w + CARD.gap);
-      const y = top + 28 + row * (CARD.h + 8);
+      const y = top + 28 + worn + row * (CARD.h + 8);
       const mark = scene.add.graphics();
       const card = scene.add.container(x, y, [
         kitPanel(scene, -CARD.w / 2, 0, CARD.w, CARD.h, 'paper'),

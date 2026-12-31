@@ -6,7 +6,17 @@ import Phaser from 'phaser';
 import { arDigits } from '../../digits.ts';
 import { play } from '../../ui/sound.ts';
 import { inCubic, inOut, linear, type Clock } from './clock.ts';
-import { DUEL, raging, strike, tend, type Duel, type Grade, type Rng, type Squad } from './duel.ts';
+import {
+  DUEL,
+  raging,
+  tend,
+  type Duel,
+  type Grade,
+  type Limb,
+  type Rng,
+  type Squad,
+  type Struck,
+} from './duel.ts';
 import { FX, FX_KEY, type Effects } from './fx.ts';
 import type { Man, Men } from './men.ts';
 import type { Gesture, Pad } from './pad.ts';
@@ -47,6 +57,14 @@ export interface Stage {
   onGlass(p: Point): Point;
   onField(p: Point): Point;
   teach(lore: Lore, spot: Point & { r: number }, big: string, small: string, how: Gesture): Promise<void>;
+  /** The limb the player chose to strike, and where it is now. */
+  readonly target: Limb | null;
+  mark(): Point;
+  /** Brings that limb down to whoever strikes from close by, and tells where they must stand. */
+  lower(): Promise<void>;
+  foot(): Point;
+  /** The blow falls: the rules, the pieces that fly off her, and who stands in front from now on. */
+  land(squad: Squad, grades: readonly Grade[]): Struck;
   /** Her body leaves these marks for the rest of the fight. */
   stick(im: Phaser.GameObjects.Image, at: Point): void;
 }
@@ -64,8 +82,8 @@ const free = (s: Stage) => (s.onPress = s.onMove = s.onLift = null);
 function pacing(s: Stage, reach: number, period: number): () => void {
   const from = s.clock.now;
   const { rig } = s;
-  const wide = s.duel.opening === null ? reach : reach * 0.6;
-  const tip = rig.strike === 1 ? rig.tipAt() : null;
+  const wide = s.duel.open === null ? reach : reach * 0.6;
+  const tip = rig.strike > 0.8 ? rig.tipAt() : null;
   const beat = (raging(s.duel) ? period * 0.78 : period) / (Math.PI * 2);
   const way = s.rng() < 0.5 ? -1 : 1;
   return () => {
@@ -85,36 +103,28 @@ function dots(g: Phaser.GameObjects.Graphics, points: readonly Point[], color: n
 
 /* --------------------------------------------------------------- sakhr */
 
-/** Sakhr: hold, bring the mark over a leg or her bare chest, let go. A leg that breaks brings her down. */
+/** Sakhr: hold, bring the mark over the limb, let go. */
 export async function spears(s: Stage): Promise<void> {
-  const { clock, rig, men, pad, over: g, duel } = s;
+  const { clock, rig, men, pad, over: g } = s;
   const line = men.of('sakhr');
   let lesson = !s.learned.has('spear');
   const walk = pacing(s, lesson ? 20 : 38, 2700);
   void s.look(s.home.x, s.home.y + 90, 1.12, 450);
   pad.show(icon('sakhr'), 'اسحب ووجّه على الدايرة', 'drag');
   men.play(line, 'skill', 0);
-  /** Her legs while she stands on them, her chest while it is bare. */
-  const bare = duel.opening === 'back' || duel.opening === 'reel';
-  const goals = (): { side: -1 | 1 | null; r: number; x: number; y: number }[] => [
-    ...(rig.over
-      ? []
-      : ([-1, 1] as const).map((side) => ({ side, r: DUEL.spear.leg, ...rig.at(side * 52, 56) }))),
-    ...(bare ? [{ side: null, r: DUEL.spear.chest, ...rig.chestAt() }] : []),
-  ];
+  const goal = () => ({ ...s.mark(), r: DUEL.spear.mark });
   await clock.wait(200);
   let mark = { x: WIDTH / 2, y: s.onGlass({ x: 0, y: s.front }).y - 40 };
   let held: { finger: Point; mark: Point; at: number } | null = null;
   let thrown = false;
-  const nearest = () => {
+  const aimed = () => {
     const at = s.onField(mark);
-    const [goal] = goals().sort((a, b) => gap(a, at) - a.r - (gap(b, at) - b.r));
-    const on = goal as ReturnType<typeof goals>[number];
-    return { on, hit: gap(on, at) <= on.r, at };
+    const far = gap(goal(), at);
+    return { at, far, hit: far <= DUEL.spear.mark };
   };
   const judged = (): Grade => {
-    const { hit, at } = nearest();
-    return hit ? 'perfect' : rig.holds(at) ? 'ok' : 'miss';
+    const { hit, at, far } = aimed();
+    return hit ? 'perfect' : rig.holds(at) || far <= DUEL.spear.mark * 2.4 ? 'ok' : 'miss';
   };
   s.onPress = (_, p) => {
     held = { finger: p, mark: { ...mark }, at: clock.now };
@@ -143,17 +153,12 @@ export async function spears(s: Stage): Promise<void> {
   await clock.when(() => {
     walk();
     g.clear();
-    const { on, hit: good } = nearest();
+    const { hit: good } = aimed();
     const zoom = s.onGlass({ x: 1, y: 0 }).x - s.onGlass({ x: 0, y: 0 }).x;
-    for (const l of goals()) {
-      // Where she can be brought down; a leg already broken is marked pale and thin.
-      const at = s.onGlass(l);
-      const broken = l.side !== null && duel.legs.has(l.side);
-      const r = (l.r + 1 + Math.sin(clock.now / 170)) * zoom;
-      const here = good && l.side === on.side;
-      g.lineStyle(9, DARK, broken ? 0.3 : 0.85).strokeCircle(at.x, at.y, r);
-      g.lineStyle(4.5, here ? GOLD : 0xffffff, broken ? 0.45 : 1).strokeCircle(at.x, at.y, r);
-    }
+    const on = s.onGlass(goal());
+    const r = (DUEL.spear.mark + 1 + Math.sin(clock.now / 170)) * zoom;
+    g.lineStyle(9, DARK, 0.85).strokeCircle(on.x, on.y, r);
+    g.lineStyle(4.5, good ? GOLD : 0xffffff, 1).strokeCircle(on.x, on.y, r);
     if (held) {
       const from = s.onGlass({ x: WIDTH / 2, y: s.front - 30 });
       const n = 9;
@@ -183,13 +188,7 @@ export async function spears(s: Stage): Promise<void> {
     if (held) pad.tell(good ? 'سيب!' : 'وجّه على الدايرة', good ? 'lift' : null);
     if (lesson && held && good) {
       lesson = false;
-      void s.teach(
-        'spear',
-        { ...s.onGlass(on), r: 54 },
-        'سيب دلوقتي!',
-        on.side ? 'الرماح على رجلها' : 'الرماح على صدرها',
-        'lift',
-      );
+      void s.teach('spear', { ...on, r: 54 }, 'سيب دلوقتي!', 'الرماح على الهدف', 'lift');
     }
     if (!lesson && held && clock.now > held.at + DUEL.spear.tired) thrown = true;
     return thrown;
@@ -198,9 +197,8 @@ export async function spears(s: Stage): Promise<void> {
   g.clear();
   pad.hide();
   const grade = judged();
-  const { on, at } = nearest();
-  const fresh = on.side !== null && !duel.legs.has(on.side);
-  const result = strike(duel, 'sakhr', [grade], on.side);
+  const { at } = aimed();
+  const result = s.land('sakhr', [grade]);
   men.play(line, 'attack', 2);
   play('arrows');
   const throws = line.filter((_, i) => i % 2 === 0);
@@ -209,15 +207,7 @@ export async function spears(s: Stage): Promise<void> {
     play('stakes');
     s.fx.put(FX.splinters, at.x, at.y, { size: 90, life: 420 });
   }
-  const broke = grade === 'perfect' && fresh;
-  if (broke) s.fx.put(FX.rocks, at.x, at.y, { size: 130, life: 480 });
-  const word = broke
-    ? 'رجلها اتكسرت!'
-    : grade === 'miss'
-      ? 'في الرمل!'
-      : grade === 'ok'
-        ? 'خبطت الدرع'
-        : null;
+  const word = grade === 'miss' ? 'في الرمل!' : grade === 'ok' ? 'جنب الهدف' : null;
   await s.hurt(result.damage, grade, word, { x: at.x, y: at.y - 20 });
   men.play(line, 'idle');
 }
@@ -243,8 +233,7 @@ async function spear(s: Stage, m: Man, to: Point, grade: Grade, i: number): Prom
     linear,
   );
   if (grade === 'miss') s.fx.put(FX.stuck, end.x, end.y, { size: 34, life: 900, grow: 1 });
-  // One stays in the leg it broke.
-  if (grade === 'perfect' && i === 0) s.stick(im, end);
+  if (grade === 'perfect' && i === 0 && s.target === 'belly') s.stick(im, end);
   else im.destroy();
 }
 
@@ -252,13 +241,14 @@ async function spear(s: Stage, m: Man, to: Point, grade: Grade, i: number): Prom
 
 /** Barq: tap fast to whip up the horses, take the hand off, and tap once more as they hit her. */
 export async function charge(s: Stage): Promise<void> {
-  const { clock, rig, men, pad, fx, duel } = s;
+  const { clock, rig, men, pad, fx } = s;
   const { ride } = DUEL;
   const riders = men.of('barq');
   const lesson = !s.learned.has('ride');
   pad.show(icon('barq'), 'دوس بسرعة ورا بعض', 'mash');
   pad.fill = 0;
-  const goal = () => ({ x: rig.x, y: rig.y + 74 * rig.size });
+  await s.lower();
+  const goal = () => s.foot();
   const start = { x: WIDTH / 2, y: s.front - 6 };
   const place = (m: Man, i: number, c: Point) => {
     m.goal = null;
@@ -375,8 +365,8 @@ export async function charge(s: Stage): Promise<void> {
   const hit = timed();
   const grade: Grade =
     hit === 'miss' || grade0 === 'miss' ? 'miss' : hit === 'ok' || grade0 === 'ok' ? 'ok' : 'perfect';
-  const result = strike(duel, 'barq', [grade]);
-  const at = { x: rig.x, y: rig.y + 40 * rig.size };
+  const result = s.land('barq', [grade]);
+  const at = { x: goal().x, y: goal().y - 40 };
   play(grade === 'miss' ? 'hit' : 'hitHeavy');
   play('clash');
   for (const m of riders)
@@ -410,7 +400,7 @@ export async function charge(s: Stage): Promise<void> {
 
 /** Shoela: pull back like a sling and let go; the pot flies the other way and she burns where it breaks. */
 export async function pots(s: Stage): Promise<void> {
-  const { clock, rig, men, pad, fx, over: g, duel } = s;
+  const { clock, rig, men, pad, fx, over: g } = s;
   const { pot } = DUEL;
   const throwers = men.of('shoela');
   let lesson = !s.learned.has('pot');
@@ -420,7 +410,7 @@ export async function pots(s: Stage): Promise<void> {
   men.play(throwers, 'skill', 1);
   const mean = (k: 'x' | 'y') => throwers.reduce((n, m) => n + m[k], 0) / Math.max(1, throwers.length);
   const from = { x: mean('x'), y: s.front + 40 };
-  const off = (p: Point) => gap(p, rig.chestAt());
+  const off = (p: Point) => gap(p, s.mark());
   await clock.wait(200);
   let finger: Point | null = null;
   let pull = { x: 0, y: 0 };
@@ -461,7 +451,7 @@ export async function pots(s: Stage): Promise<void> {
   await clock.when(() => {
     walk();
     g.clear();
-    const goal = s.onGlass(rig.chestAt());
+    const goal = s.onGlass(s.mark());
     const wide = pot.perfect + Math.sin(clock.now / 170) * 1.5;
     g.lineStyle(9, DARK, 0.85).strokeCircle(goal.x, goal.y, wide);
     g.lineStyle(4.5, 0xffffff, 1).strokeCircle(goal.x, goal.y, wide);
@@ -525,13 +515,14 @@ export async function pots(s: Stage): Promise<void> {
     fx.put(FX.smash, j.im.x, j.im.y, { size: j.dx ? 46 : 100, life: 420 });
     j.im.destroy();
   }
-  const grade: Grade = off(to) <= pot.perfect ? 'perfect' : rig.holds(to) ? 'ok' : 'miss';
+  const grade: Grade =
+    off(to) <= pot.perfect ? 'perfect' : rig.holds(to) || off(to) <= pot.perfect * 2 ? 'ok' : 'miss';
   play('potSmash');
   play('fireTrap');
   const pool = { x: to.x, y: Math.max(to.y, rig.y + 60 * rig.size) };
   fx.put(FX.pool, pool.x, pool.y, { size: 120, life: 1500, grow: 1.1 }, fx.low);
   if (grade !== 'miss') fx.put(FX.burst, to.x, to.y, { size: grade === 'perfect' ? 220 : 130, life: 420 });
-  const result = strike(duel, 'shoela', [grade]);
+  const result = s.land('shoela', [grade]);
   const word =
     grade === 'miss'
       ? 'في الرمل!'
@@ -551,7 +542,7 @@ export async function healing(s: Stage): Promise<void> {
   const { clock, men, pad, over: g, duel } = s;
   const { tend: rule } = DUEL;
   const healers = men.of('balsam');
-  strike(duel, 'balsam', []);
+  s.land('balsam', []);
   const many = Math.min(rule.most, Math.floor(duel.wounded));
   const waiting = men.all
     .filter((m) => !m.up && !m.flying)
@@ -654,7 +645,7 @@ export async function healing(s: Stage): Promise<void> {
   await clock.wait(700);
 }
 
-/** She goes down on the side of the broken leg and lies open. */
+/** Her blow is broken off: she goes down on one side, and the limb lies open. */
 export async function topple(s: Stage, side: -1 | 1): Promise<void> {
   const { clock, rig, fx, home } = s;
   void s.look(home.x, home.y + 60, 1.2, 260);
@@ -682,6 +673,6 @@ export async function topple(s: Stage, side: -1 | 1): Promise<void> {
   play('breach');
   s.boom(22, 80);
   fx.dust(home.x + side * 60, home.y + 110, 14, 130, 80);
-  fx.word(home.x, home.y - 70, 'وقعت!', '#ffe27a', 48, 900);
+  fx.word(home.x, home.y - 70, 'وقّفتها!', '#ffe27a', 48, 900);
   await clock.wait(600);
 }

@@ -1,21 +1,29 @@
 /**
- * Trial: the scorpion fought in turns. The player picks a squad and lands its blow by hand; on her turn he raises the
- * shields by hand. Only rules and numbers here: no drawing, no clock. All times are milliseconds.
+ * Trial: the scorpion fought in turns. She raises the limb she will strike with; the player picks a squad and lands its
+ * blow by hand, on that limb or on the one he caught before; then he raises the shields by hand. A coat over a limb
+ * comes off layer by layer, each kind to its own weapons, and whoever strikes from close by stands in front for her
+ * blow. At sunset she goes. Only rules and numbers here: no drawing, no clock. All times are milliseconds.
  */
 export type Squad = 'sanad' | 'sakhr' | 'haddam' | 'barq' | 'balsam' | 'shoela' | 'watar';
 export type Grade = 'perfect' | 'ok' | 'miss';
-/** What a clean guard leaves open for the player's next turn. */
-export type Opening = 'tail' | 'reel' | 'back' | null;
+/** What she strikes with, and what can be stripped and broken. */
+export type Limb = 'tail' | 'claws' | 'belly';
+export type Coat = 'stone' | 'fur' | 'thorn';
 export type Lane = -1 | 0 | 1;
 export type AttackKind = 'sting' | 'claw' | 'dive';
 
 /** All seven, the ones who would rather stand in front first. */
 export const SQUADS: readonly Squad[] = ['sanad', 'sakhr', 'haddam', 'barq', 'balsam', 'shoela', 'watar'];
+export const LIMBS: readonly Limb[] = ['tail', 'claws', 'belly'];
+/** They strike from close by, and so they stand in front afterwards. */
+export const CLOSE: ReadonlySet<Squad> = new Set(['sanad', 'sakhr', 'haddam', 'barq']);
 /** How many of them come along. */
 export const PICKS = 3;
 
 export const DUEL = {
-  health: 1100,
+  health: 700,
+  /** Her turns until the sun is down. */
+  sunset: 14,
   men: 20,
   /** Fewer than this in all: the army breaks. */
   breaks: 8,
@@ -32,43 +40,63 @@ export const DUEL = {
     lockMore: 250,
     lockMost: 1350,
     lockGood: 220,
-    /** Shields needed for a full guard. */
-    shields: 8,
     /** Extra time after the shields closed ranks. */
     braced: 60,
-    /** Share of a blow that gets through every guard when others than Sanad stand in front. */
-    bare: 0.05,
   },
   /** Men lost to one blow that nobody stopped. */
-  blow: { sting: 8, claw: 5, dive: 11 },
-  okShare: 0.4,
-  /** Share of the fallen who can still get up when the shields close ranks. */
-  wounded: 0.5,
-  /** The same while Balsam is there to reach them in time. */
-  tended: 0.8,
+  blow: { sting: 14, claw: 7, dive: 16 },
+  okShare: 0.45,
+  /** Whom each attack suits, and how much of a blow falls on whoever stands in front. */
+  front: {
+    fits: { sting: 'sanad', claw: 'haddam', dive: 'sakhr' },
+    fit: 0.4,
+    sanad: 0.7,
+    close: 1,
+    far: 1.25,
+    /** Share of it that gets through even a perfect guard when the front line is not made for it. */
+    leak: 0.2,
+  },
+  /** Share of the fallen who can still get up. */
+  wounded: 0.8,
+  /** While Balsam lives, so many get up after each of the player's turns. */
+  nurse: 4,
+  /** Layers of each coat, and what the squads take off with a perfect hand. */
+  coats: {
+    layers: { stone: 3, fur: 2, thorn: 2 },
+    off: {
+      sanad: { stone: 1, fur: 0, thorn: 0 },
+      sakhr: { stone: 1, fur: 1, thorn: 2 },
+      haddam: { stone: 3, fur: 1, thorn: 0 },
+      barq: { stone: 1, fur: 1, thorn: 0 },
+      balsam: { stone: 0, fur: 0, thorn: 0 },
+      shoela: { stone: 0, fur: 3, thorn: 1 },
+      watar: { stone: 0, fur: 1, thorn: 3 },
+    },
+    /** Share of a blow that goes through a coat, and through the coat of a limb that is held. */
+    through: 0.3,
+    held: 0.6,
+  },
+  /** What a bare limb takes before it is off for good. */
+  limb: 230,
   /** Time from the sign that a blow is coming to the blow itself: a ring closes on the shields all that while. */
   tell: { sting: 700, left: 740, right: 620, dive: 760 },
   /** What is left of it when she rages. */
   rush: 0.8,
   strike: {
-    watar: 4.8,
-    haddam: 3.8,
-    sakhr: 3.6,
-    barq: 4.4,
-    shoela: 2.8,
-    quality: { perfect: 1, ok: 0.6, miss: 0.25 },
-    opening: {
-      watar: { tail: 1.3, reel: 2, back: 1.7 },
-      haddam: { tail: 3.2, reel: 1.4, back: 2.6 },
-      sakhr: { tail: 1.4, reel: 1.4, back: 1.6 },
-      barq: { tail: 1.2, reel: 2.3, back: 1.5 },
-      shoela: { tail: 1.4, reel: 1.4, back: 1.4 },
-    },
-    /** Tail cuts it takes to have it off. */
-    tailCuts: 2,
-    rally: { perfect: 3, ok: 2, miss: 1 },
+    sanad: 3,
+    watar: 4.1,
+    haddam: 4.2,
+    sakhr: 4,
+    barq: 4.2,
+    shoela: 2.4,
+    balsam: 0,
+    quality: { perfect: 1, ok: 0.85, miss: 0.5 },
+    /** On a limb that was caught; the horses make the most of it. */
+    open: 1.6,
+    openBarq: 2,
+    rally: { perfect: 2.4, ok: 1.8, miss: 1 },
     /** Fire that stays on her: how many of her turns, and what it takes each time from a full squad. */
-    burn: { perfect: { turns: 3, hit: 38 }, ok: { turns: 2, hit: 26 } },
+    burn: { perfect: { turns: 3, hit: 22 }, ok: { turns: 2, hit: 16 } },
     /** Riders she catches when they come too slowly. */
     swatted: 2,
   },
@@ -76,7 +104,7 @@ export const DUEL = {
   /** Drawing the bow; then a ring closes on her chest, and the fingers let go as it shuts. */
   bow: { full: 800, tired: 5200, ring: 660, perfect: 110, late: 130, ok: 260 },
   /** How near the gold mark on her is a perfect throw (anywhere else on her is a fair one), and how long an arm holds. */
-  spear: { leg: 20, chest: 26, tired: 6000 },
+  spear: { mark: 24, tired: 6000 },
   pot: { perfect: 30, flight: 620, tired: 7000 },
   /** The gallop: what a tap adds, what is lost in a second, how fast is fast. Then hands off, and one tap as they hit. */
   ride: {
@@ -109,22 +137,31 @@ export interface Attack {
   readonly kind: AttackKind;
   readonly blows: readonly Blow[];
 }
+export interface Part {
+  readonly coat: Coat;
+  layers: number;
+  /** What it still takes; at zero it is off. */
+  life: number;
+}
 export interface Duel {
   health: number;
   readonly picked: readonly Squad[];
   readonly men: Record<Squad, number>;
   /** Fallen men who can still get up. */
   wounded: number;
+  /** Turns the player has taken. */
   turn: number;
-  opening: Opening;
+  readonly parts: Readonly<Record<Limb, Part>>;
+  /** What she will strike with next; null: nothing is left but her weight. */
+  raised: Limb | null;
+  /** The limb the front line caught, or that has just lost its coat. */
+  open: Limb | null;
+  /** Who stands in front. */
+  lead: Squad;
   braced: boolean;
-  tailCuts: number;
-  /** Legs broken by spears; each one brings her down once. */
-  readonly legs: Set<-1 | 1>;
-  /** She lies there and loses her turn. */
-  downed: boolean;
+  /** Her attack is broken off: she loses this turn. */
+  stopped: boolean;
   burn: { turns: number; hit: number };
-  last: AttackKind | null;
 }
 
 export type Rng = () => number;
@@ -148,74 +185,94 @@ const none = (): Record<Squad, number> => ({
   watar: 0,
 });
 
-export const newDuel = (picked: readonly Squad[] = ['sanad', 'haddam', 'watar']): Duel => ({
-  health: DUEL.health,
-  picked: SQUADS.filter((s) => picked.includes(s)),
-  men: { ...none(), ...Object.fromEntries(picked.map((s) => [s, DUEL.men])) },
-  wounded: 0,
-  turn: 0,
-  opening: null,
-  braced: false,
-  tailCuts: 0,
-  legs: new Set(),
-  downed: false,
-  burn: { turns: 0, hit: 0 },
-  last: null,
-});
+/** Which limb wears which coat: one of six ways, the same for everybody in a season. */
+export function coatsOf(season: number): Record<Limb, Coat> {
+  const ways = [
+    ['thorn', 'stone', 'fur'],
+    ['stone', 'fur', 'thorn'],
+    ['fur', 'thorn', 'stone'],
+    ['thorn', 'fur', 'stone'],
+    ['fur', 'stone', 'thorn'],
+    ['stone', 'thorn', 'fur'],
+  ] as const;
+  const [tail, claws, belly] = ways[((Math.floor(season) % 6) + 6) % 6] ?? ways[0];
+  return { tail, claws, belly };
+}
+
+export function newDuel(
+  picked: readonly Squad[] = ['sanad', 'haddam', 'watar'],
+  coats: Readonly<Record<Limb, Coat>> = coatsOf(0),
+  rng: Rng = seeded(1),
+): Duel {
+  const part = (limb: Limb): Part => ({
+    coat: coats[limb],
+    layers: DUEL.coats.layers[coats[limb]],
+    life: DUEL.limb,
+  });
+  const mine = SQUADS.filter((s) => picked.includes(s));
+  const d: Duel = {
+    health: DUEL.health,
+    picked: mine,
+    men: { ...none(), ...Object.fromEntries(picked.map((s) => [s, DUEL.men])) },
+    wounded: 0,
+    turn: 0,
+    parts: { tail: part('tail'), claws: part('claws'), belly: part('belly') },
+    raised: null,
+    open: null,
+    lead: mine[0] ?? 'sanad',
+    braced: false,
+    stopped: false,
+    burn: { turns: 0, hit: 0 },
+  };
+  raise(d, rng);
+  return d;
+}
 
 export const total = (d: Duel): number => SQUADS.reduce((n, s) => n + d.men[s], 0);
+export const off = (d: Duel, limb: Limb): boolean => d.parts[limb].life <= 0;
 /** Who stands in front now, and who behind on her left and right. */
 export function ranks(d: Duel): { front: Squad; sides: readonly Squad[] } {
-  const front = d.picked.find((s) => d.men[s] > 0) ?? (d.picked[0] as Squad);
+  const front = d.men[d.lead] > 0 ? d.lead : (d.picked.find((s) => d.men[s] > 0) ?? d.lead);
   return { front, sides: d.picked.filter((s) => s !== front) };
 }
 /** Balsam has nothing to do while nobody can be helped. */
 export const canAct = (d: Duel, s: Squad): boolean => d.men[s] > 0 && (s !== 'balsam' || d.wounded >= 1);
 export const raging = (d: Duel): boolean => d.health <= DUEL.health * DUEL.rageAt;
-export const tailGone = (d: Duel): boolean => d.tailCuts >= DUEL.strike.tailCuts;
-export const outcome = (d: Duel): 'won' | 'lost' | null =>
-  d.health <= 0 ? 'won' : total(d) < DUEL.breaks ? 'lost' : null;
+export const outcome = (d: Duel): 'won' | 'lost' | 'night' | null =>
+  d.health <= 0 ? 'won' : total(d) < DUEL.breaks ? 'lost' : d.turn >= DUEL.sunset ? 'night' : null;
 
-/** What she does this turn. The first four turns show her moves one by one; after that she chooses. */
+/** She shows what comes next: never the limb she has just used, while she has another. */
+export function raise(d: Duel, rng: Rng): void {
+  const left = LIMBS.filter((l) => !off(d, l));
+  const pool = left.length > 1 ? left.filter((l) => l !== d.raised) : left;
+  d.raised = pool[Math.floor(rng() * pool.length)] ?? null;
+}
+/** What the player may strike: the raised limb, and the one that lies open. */
+export const targets = (d: Duel): Limb[] =>
+  LIMBS.filter((l) => !off(d, l) && (l === d.raised || l === d.open));
+
+const KIND = { tail: 'sting', claws: 'claw', belly: 'dive' } as const;
+export const attackOf = (d: Duel): AttackKind => (d.raised ? KIND[d.raised] : 'dive');
+
+/** How she strikes with what she has raised. In the first two turns she plays no tricks. */
 export function nextAttack(d: Duel, rng: Rng): Attack {
   const rage = raging(d);
   const between = (a: number, b: number) => a + (b - a) * rng();
   const lane = (): Lane => ([-1, 0, 1] as const)[Math.floor(rng() * 3)] ?? 0;
-  const pool = (['sting', 'claw', 'dive'] as const).filter(
-    // Without her tail two moves are left, and either may come again: else they would only alternate.
-    (k) => (tailGone(d) ? k !== 'sting' : k !== d.last),
-  );
-  const lesson = (['sting', 'claw', 'sting', 'dive'] as const)[d.turn];
-  const kind =
-    lesson && !(lesson === 'sting' && tailGone(d))
-      ? lesson
-      : (pool[Math.floor(rng() * pool.length)] ?? 'claw');
+  const kind = attackOf(d);
   const haste = rage ? DUEL.rush : 1;
   if (kind === 'sting') {
-    const blows: Blow[] = [];
-    let t = 0;
-    for (let i = 0; i < (rage && rng() < 0.6 ? 2 : 1); i++) {
-      const tricks = d.turn === 0 ? false : d.turn === 2 || rng() < (rage ? 0.6 : 0.45);
-      const hold = between(i ? 650 : 1000, i ? 1100 : 2000);
-      const feint = tricks ? t + hold : undefined;
-      const tell = DUEL.tell.sting * haste;
-      t += hold + (tricks ? between(520, 900) : 0) + tell;
-      blows.push({
-        kind,
-        lane: d.turn === 0 ? 0 : lane(),
-        at: t,
-        tell,
-        ...(feint === undefined ? {} : { feint }),
-      });
-    }
-    return { kind, blows };
+    const tricks = d.turn > 2 && rng() < (rage ? 0.6 : 0.45);
+    const hold = between(1000, 2000);
+    const tell = DUEL.tell.sting * haste;
+    const at = hold + (tricks ? between(520, 900) : 0) + tell;
+    return { kind, blows: [{ kind, lane: lane(), at, tell, ...(tricks ? { feint: hold } : {}) }] };
   }
   if (kind === 'claw') {
-    const n = rage ? 3 : 2;
     const blows: Blow[] = [];
     let t = between(900, 1500);
     let right = rng() < 0.5;
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < 2; i++) {
       const tell = (right ? DUEL.tell.right : DUEL.tell.left) * haste;
       t += tell;
       blows.push({ kind, lane: right ? 1 : -1, right, at: t, tell });
@@ -240,39 +297,49 @@ export function judge(late: number | null, braced = false): Grade {
 export const lockAfter = (wasted: number): number =>
   Math.min(DUEL.guard.lockMost, DUEL.guard.lock + DUEL.guard.lockMore * Math.max(0, wasted - 1));
 
-/** Men lost to a blow, taken from the squads it falls on. Changes `d`. */
+/** Whether the front line is made for this attack. */
+export const fits = (s: Squad, kind: AttackKind): boolean => DUEL.front.fits[kind] === s;
+/** How hard this attack falls on a squad in front, against a full blow. */
+export function weight(s: Squad, kind: AttackKind): number {
+  const { fit, sanad, close, far } = DUEL.front;
+  return fits(s, kind) ? fit : s === 'sanad' ? sanad : CLOSE.has(s) ? close : far;
+}
+
+/** Men lost to a blow: the front line first, and those behind it only when nobody is left there. Changes `d`. */
 export function takeBlow(d: Duel, blow: Blow, grade: Grade): Record<Squad, number> {
-  const full = DUEL.blow[blow.kind];
-  const { front, sides } = ranks(d);
-  const thin = Math.max(0, 1 - d.men[front] / DUEL.guard.shields);
-  const bare = front === 'sanad' ? 0 : DUEL.guard.bare;
-  const share = grade === 'miss' ? 1 : grade === 'ok' ? DUEL.okShare + thin * 0.6 : thin * 0.7;
-  let left = Math.round(full * (share + bare));
-  const behind = (blow.lane < 0 ? sides[0] : sides[1]) ?? front;
-  const saved = d.men.balsam > 0 ? DUEL.tended : DUEL.wounded;
+  const { front } = ranks(d);
+  const share =
+    grade === 'miss' ? 1 : grade === 'ok' ? DUEL.okShare : fits(front, blow.kind) ? 0 : DUEL.front.leak;
   const lost = none();
-  /** The front line stands between her and the rest, and every third man is hit behind it. */
-  const order: readonly Squad[] =
-    blow.kind === 'dive' || blow.lane === 0 ? [front, ...sides] : [front, behind, front];
-  for (let i = 0; left > 0 && total(d) > 0; i++) {
-    let s = order[i % order.length] as Squad;
-    if (d.men[s] <= 0) s = ranks(d).front;
+  let left = Math.round(DUEL.blow[blow.kind] * weight(front, blow.kind) * share);
+  for (; left > 0 && total(d) > 0; left--) {
+    const s = ranks(d).front;
     d.men[s] -= 1;
     lost[s] += 1;
-    left -= 1;
-    d.wounded += saved;
+    d.wounded += DUEL.wounded;
   }
   return lost;
 }
 
-/** After her last blow: what is open now. A guard that failed anywhere leaves nothing open. */
-export function endAttack(d: Duel, attack: Attack, grades: readonly Grade[]): Opening {
-  d.turn += 1;
-  d.last = attack.kind;
-  d.braced = false;
-  const clean = !grades.includes('miss') && grades.at(-1) === 'perfect' && total(d) > 0;
-  d.opening = !clean ? null : attack.kind === 'sting' ? 'tail' : attack.kind === 'claw' ? 'reel' : 'back';
-  return d.opening;
+/**
+ * After her last blow. Whoever is made for the attack catches the limb if no blow got through, and a perfect guard
+ * tears a layer off it. Then she raises the next one.
+ */
+export function endAttack(d: Duel, attack: Attack, grades: readonly Grade[], rng: Rng): Limb | null {
+  const was = d.raised;
+  const held = was !== null && !grades.includes('miss') && fits(ranks(d).front, attack.kind) && total(d) > 0;
+  d.open = held ? was : null;
+  if (held && grades.every((g) => g === 'perfect'))
+    d.parts[was].layers = Math.max(0, d.parts[was].layers - 1);
+  raise(d, rng);
+  return d.open;
+}
+
+/** Instead of her attack: what was struck out of it lies open, if it is still on her. */
+export function lieDown(d: Duel, rng: Rng): void {
+  d.stopped = false;
+  d.open = d.raised && !off(d, d.raised) ? d.raised : null;
+  raise(d, rng);
 }
 
 /** One hand-timed beat (axes falling, swords on shields). */
@@ -285,59 +352,84 @@ export function beat(off: number | null): Grade {
 export interface Struck {
   readonly damage: number;
   readonly raised: Record<Squad, number>;
-  /** This blow took her tail off. */
-  readonly tailOff: boolean;
+  /** Layers that came off, and whether the limb is bare now or came off itself. */
+  readonly layers: number;
+  readonly bared: boolean;
+  readonly broken: boolean;
+  /** It went into a coat. */
+  readonly coated: boolean;
   /** Riders lost in a slow charge. */
   readonly swatted: number;
 }
 
-/** The player's blow with one squad. Changes `d` and closes the opening. */
-export function strike(d: Duel, squad: Squad, grades: readonly Grade[], leg: -1 | 1 | null = null): Struck {
-  const { quality, opening, rally, tailCuts, burn } = DUEL.strike;
-  const raised = none();
-  const open = d.opening;
-  d.opening = null;
-  if (squad === 'sanad') {
-    d.braced = true;
-    let back = Math.min(
-      Math.floor(d.wounded),
-      grades.reduce((n, g) => n + rally[g], 0),
-    );
-    while (back > 0) {
-      const s = [...d.picked].sort((a, b) => d.men[a] - d.men[b])[0] as Squad;
-      if (d.men[s] >= DUEL.men) break;
-      d.men[s] += 1;
-      raised[s] += 1;
-      d.wounded -= 1;
-      back -= 1;
-    }
-    return { damage: 0, raised, tailOff: false, swatted: 0 };
+/** Up to `n` of the fallen get up, where most are missing. */
+function lift(d: Duel, n: number): Record<Squad, number> {
+  const up = none();
+  for (let i = Math.min(Math.floor(d.wounded), n); i > 0; i--) {
+    const s = [...d.picked].sort((a, b) => d.men[a] - d.men[b])[0];
+    if (!s || d.men[s] >= DUEL.men) break;
+    d.men[s] += 1;
+    up[s] += 1;
+    d.wounded -= 1;
   }
-  if (squad === 'balsam') return { damage: 0, raised, tailOff: false, swatted: 0 };
+  return up;
+}
+
+/** What a blow of this quality would do. */
+export function worth(d: Duel, squad: Squad, limb: Limb | null, q: number) {
+  const { coats, strike: rule } = DUEL;
+  const part = limb && d.parts[limb];
+  const coated = !!part && part.layers > 0;
+  const open = limb !== null && limb === d.open;
+  const through = !coated ? 1 : open ? coats.held : coats.through;
+  const more = !open ? 1 : squad === 'barq' ? rule.openBarq : rule.open;
+  return {
+    damage: Math.round(d.men[squad] * rule[squad] * q * through * more),
+    layers:
+      part && q > rule.quality.miss ? Math.min(part.layers, Math.round(coats.off[squad][part.coat] * q)) : 0,
+    coated,
+  };
+}
+
+/** The player's blow with one squad. Changes `d`; the limb that lay open closes, unless Balsam only heals. */
+export function strike(d: Duel, squad: Squad, limb: Limb | null, grades: readonly Grade[]): Struck {
+  const { quality, rally, burn, swatted: caught } = DUEL.strike;
+  d.turn += 1;
+  d.braced = squad === 'sanad';
+  if (CLOSE.has(squad)) d.lead = squad;
+  if (squad === 'balsam')
+    return { damage: 0, raised: none(), layers: 0, bared: false, broken: false, coated: false, swatted: 0 };
   const q = grades.reduce((n, g) => n + quality[g], 0) / Math.max(1, grades.length);
-  const damage = Math.round(d.men[squad] * DUEL.strike[squad] * q * (open ? opening[squad][open] : 1));
-  d.health = Math.max(0, d.health - damage);
-  let tailOff = false;
-  if (squad === 'haddam' && open === 'tail' && !tailGone(d)) {
-    d.tailCuts += 1;
-    tailOff = d.tailCuts === tailCuts;
+  const w = worth(d, squad, limb, q);
+  const damage = Math.min(d.health, w.damage);
+  d.health -= damage;
+  d.open = null;
+  let bared = false;
+  let broken = false;
+  const part = limb && d.parts[limb];
+  if (part) {
+    part.layers -= w.layers;
+    if (!w.coated) part.life = Math.max(0, part.life - damage);
+    bared = w.coated && part.layers === 0;
+    broken = part.life <= 0;
+    if (limb === d.raised && (bared || broken)) d.stopped = true;
   }
-  if (squad === 'sakhr' && leg && grades[0] === 'perfect' && !d.legs.has(leg)) {
-    d.legs.add(leg);
-    d.downed = true;
-  }
+  const raised = squad === 'sanad' ? lift(d, Math.round(grades.reduce((n, g) => n + rally[g], 0))) : none();
   if (squad === 'shoela' && grades[0] && grades[0] !== 'miss') {
     const { turns, hit } = burn[grades[0]];
     d.burn = { turns: Math.max(turns, d.burn.turns), hit: Math.round((hit * d.men.shoela) / DUEL.men) };
   }
   let swatted = 0;
   if (squad === 'barq' && grades[0] === 'miss') {
-    swatted = Math.min(DUEL.strike.swatted, d.men.barq);
+    swatted = Math.min(caught, d.men.barq);
     d.men.barq -= swatted;
-    d.wounded += swatted * (d.men.balsam > 0 ? DUEL.tended : DUEL.wounded);
+    d.wounded += swatted * DUEL.wounded;
   }
-  return { damage, raised, tailOff, swatted };
+  return { damage, raised, layers: w.layers, bared, broken, coated: w.coated, swatted };
 }
+
+/** While Balsam lives, a few get up after every blow of the others. */
+export const nurse = (d: Duel): Record<Squad, number> => (d.men.balsam > 0 ? lift(d, DUEL.nurse) : none());
 
 /** Balsam's hand on one fallen man. False when he is past help. */
 export function tend(d: Duel, squad: Squad): boolean {
@@ -354,11 +446,4 @@ export function burnTick(d: Duel): number {
   const hit = Math.min(d.health, d.burn.hit);
   d.health -= hit;
   return hit;
-}
-
-/** Instead of her attack: she has fallen, and lies open. */
-export function lieDown(d: Duel): void {
-  d.downed = false;
-  d.braced = false;
-  d.opening = 'back';
 }
