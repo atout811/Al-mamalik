@@ -3,6 +3,7 @@
  * `effect` (see `publicEffect`) and the viewer's role. The 1 h protection always starts after a fought battle.
  */
 import { inboxLootText } from '../inbox/inbox.ts';
+import type { AssaultLog } from './assault/orders.ts';
 import type { CombatHexLog } from './hex/types.ts';
 import type { CombatRanksLog } from './ranks/types.ts';
 import type { ReplayEffectView, ReplayObjectiveView } from './replay.ts';
@@ -54,6 +55,8 @@ export const objectiveLinesV6 = (objs: readonly ReplayObjectiveView[] | undefine
   (objs ?? []).map((o) => `${digits(o.points)} نقطة · ${OBJECTIVE_AR[o.kind] ?? o.kind}`);
 
 export type AnyCombatV6Log = CombatHexLog | CombatRanksLog;
+/** Any battle that is stored: the assault keeps its orders in place of frames. */
+export type AnyBattleLog = AnyCombatV6Log | AssaultLog;
 
 /** True for a Combat Hex replay log (`sim_version` 11 or 12, read-only historical replays). */
 export const isCombatHexLog = (l: unknown): l is CombatHexLog =>

@@ -6,6 +6,7 @@
  * Sites, stars and owner are public for any seen region; building levels and garrisons only for your own.
  * Every capital's place and owner is public (the far zoom is the politics view).
  */
+import type { AssaultView } from '../season/assault.ts';
 import type { EraPlan } from '../season/eras.ts';
 import type { MarchKit } from '../season/battleKit.ts';
 import type { MapDistricts, MapIslands } from './mapgenV2.ts';
@@ -116,6 +117,8 @@ export interface SeasonMapView {
     battlePlan?: true;
     /** Slower training, returning wounded, one army per target, the siege and the refill from inside (2026-12-29). */
     warRules?: true;
+    /** Battles are played by hand on land its owner prepared; the old battle kit is not used (2026-12-31). */
+    assault?: true;
     /** Prototype "kingdoms and passes" map: headlands and bays; `walls` = touching regions split by mountains. */
     kingdomsMap?: {
       walls: [string, string][];
@@ -139,6 +142,8 @@ export interface SeasonMapView {
   armies: MapArmyView[];
   /** Armies heading for your regions that you have been warned about (GDD §3). */
   warnings: MapWarningView[];
+  /** Armies that stand at a border, yours and those at yours. */
+  assaults?: readonly AssaultView[];
   /** Your standing by the journal's score (same `JOURNAL_SCORE`); null without a kingdom. */
   rank?: { rank: number; points: number; total: number } | null;
   /** Combat V6 seasons: the score breakdown, today's objectives and the leaderboard. */

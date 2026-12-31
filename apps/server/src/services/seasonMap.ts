@@ -4,6 +4,7 @@
  * `refreshSightings` records what a kingdom sees; `readSeasonMap` builds the fogged view.
  */
 import { REGION_TROOPS_SQL } from './armyRoster.ts';
+import { readAssaults } from './assault.ts';
 import { randomUUID } from 'node:crypto';
 import {
   clockOf,
@@ -32,6 +33,7 @@ import {
   type SeasonMapV2,
   type SeasonMapView,
   type UtcMillis,
+  seasonHasAssault,
   seasonHasBattleKit,
   seasonHasBattlePlan,
   seasonHasWarRules,
@@ -76,6 +78,8 @@ export const LIVE_SEASON = {
   battleKit: true,
   battlePlan: true,
   warRules: true,
+  /** Built 2026-12-31, closed until Hesham opens it. */
+  assault: false,
 } as const;
 
 /** Writes the plan's regions, roads, sites, slots and bandits; returns the new region ids by plan index. */
@@ -571,6 +575,7 @@ export async function readSeasonMap(
       ...(seasonHasBattleKit(calendar?.config) ? { battleKit: true as const } : {}),
       ...(seasonHasBattlePlan(calendar?.config) ? { battlePlan: true as const } : {}),
       ...(seasonHasWarRules(calendar?.config) ? { warRules: true as const } : {}),
+      ...(seasonHasAssault(calendar?.config) ? { assault: true as const } : {}),
       ...(dailyClash ? { dailyClash: true } : {}),
     },
     ...(expedition ? { expedition } : {}),
@@ -599,6 +604,9 @@ export async function readSeasonMap(
       .map((x) => [x.region_a, x.region_b]),
     economy,
     ...armiesView,
+    ...(kingdomId && seasonHasAssault(calendar?.config)
+      ? { assaults: await readAssaults(db, kingdomId) }
+      : {}),
     rank: ranking && kingdomId ? rankOf(ranking, kingdomId) : null,
     ...(ranking && kingdomId && (await seasonIsCombatV6(db, season.id))
       ? { scoreV6: await scoreViewV6(db, season.id, kingdomId, ranking, now) }

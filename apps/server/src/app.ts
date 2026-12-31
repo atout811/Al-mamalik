@@ -46,7 +46,21 @@ import {
   UpdateTemplateCommandAny,
   type UtcMillis,
 } from '@mamalik/shared';
-import { BeastFinishCommand, BeastStartCommand, ExpeditionCommand } from '@mamalik/shared';
+import {
+  AssaultOrdersCommand,
+  AssaultStartCommand,
+  BeastFinishCommand,
+  BeastStartCommand,
+  DefencePlanCommand,
+  ExpeditionCommand,
+} from '@mamalik/shared';
+import {
+  finishAssault,
+  readDefencePlans,
+  saveAssault,
+  saveDefencePlan,
+  startAssault,
+} from './services/assault.ts';
 import { finishBeastFight, startBeastFight } from './services/beastEvent.ts';
 import { commandExpedition } from './services/expeditions.ts';
 import { z, ZodError } from 'zod';
@@ -141,6 +155,8 @@ export interface AppDeps {
   readonly battlePlan?: boolean;
   /** New seasons get the war rules of 2026-12-29. Real rooms: `LIVE_SEASON`. */
   readonly warRules?: boolean;
+  /** New seasons get battles played by hand on prepared land (2026-12-31). Real rooms: `LIVE_SEASON`. */
+  readonly assault?: boolean;
   readonly mapSeed?: () => string;
   /** Secret battle seeds (tests inject a fixed one). */
   readonly newSeed?: () => string;
@@ -323,6 +339,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         deps.battleKit,
         deps.battlePlan,
         deps.warRules,
+        deps.assault,
       ),
     };
   });
@@ -388,6 +405,19 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   );
   app.post('/rooms/:roomId/beast/finish', (req) =>
     politicsRoute(req, (k, at) => finishBeastFight(deps.db, k, BeastFinishCommand.parse(req.body), at)),
+  );
+  app.post('/rooms/:roomId/assaults/start', (req) =>
+    armyRoute(req, (k, at) => startAssault(deps.db, k, AssaultStartCommand.parse(req.body).assaultId, at)),
+  );
+  app.post('/rooms/:roomId/assaults/orders', (req) =>
+    armyRoute(req, (k, at) => saveAssault(deps.db, k, AssaultOrdersCommand.parse(req.body), at)),
+  );
+  app.post('/rooms/:roomId/assaults/finish', (req) =>
+    armyRoute(req, (k, at) => finishAssault(deps.db, k, AssaultOrdersCommand.parse(req.body), at)),
+  );
+  app.get('/rooms/:roomId/defence', (req) => armyRoute(req, (k) => readDefencePlans(deps.db, k)));
+  app.put('/rooms/:roomId/defence', (req) =>
+    armyRoute(req, (k, at) => saveDefencePlan(deps.db, k, DefencePlanCommand.parse(req.body), at)),
   );
   app.post('/rooms/:roomId/shield', (req) =>
     politicsRoute(req, async (k, at) => {

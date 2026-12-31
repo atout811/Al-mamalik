@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { duel, HABITS, player } from './bots.ts';
+import { duel, HABITS, lead } from './bots.ts';
 import { goesOn, OrdersSchema, play, replay, type Order } from './orders.ts';
 import { built, CAMPS, fair } from './plan.ts';
-import { ARMY, GARRISON, menIn, outcome, pick, start, step, type Battle, type Setup } from './rules.ts';
+import { ARMY, GARRISON, menIn, outcome, pick, start, type Setup } from './rules.ts';
 
 const setup: Setup = {
   ...duel(CAMPS.gate),
@@ -10,25 +10,10 @@ const setup: Setup = {
   attack: { army: ARMY, levels: { archer: 3 }, ally: { kind: 'sapper', men: 20, level: 2 } },
 };
 
-/** A battle led by the computer, and what it did, written down as the phone writes it. */
-function recorded(s: Setup, seed: number): { b: Battle; orders: Order[] } {
-  const b = start(s, seed);
-  const act = player(HABITS['bait left'] ?? { first: { x: 50, who: [] }, then: [50], gap: 0 }, seed);
-  const orders: Order[] = [];
-  while (b.won === null) {
-    const n = b.events.length;
-    const used = new Set(b.squads.filter((q) => q.used).map((q) => q.id));
-    act(b);
-    for (const q of b.squads) {
-      if (q.used && !used.has(q.id) && q.card !== null) orders.push({ do: 'skill', t: b.t, card: q.card });
-    }
-    for (const e of b.events.slice(n))
-      if (e.what === 'drop')
-        orders.push({ do: 'drop', t: e.t, card: b.squads[e.squad ?? 0]?.card ?? 0, x: e.x, y: e.y });
-    step(b);
-  }
-  return { b, orders };
-}
+const recorded = (s: Setup, seed: number) => lead(s, seed, HABITS['bait left'] ?? assertNever());
+const assertNever = (): never => {
+  throw new Error('no habit');
+};
 
 describe('assault orders', () => {
   it('the server fights the same battle from the orders alone, after they went through JSON', () => {
@@ -48,6 +33,9 @@ describe('assault orders', () => {
   it('orders only grow', () => {
     const a: Order = { do: 'drop', t: 0, card: 0, x: 50, y: 20 };
     const c: Order = { do: 'skill', t: 5000, card: 0 };
+    // As the database gives it back.
+    const stored: Order = { x: 50, y: 20, t: 0, do: 'drop', card: 0 };
+    expect([goesOn([stored], [a, c]), goesOn([{ ...a, x: 51 }], [a, c])]).toEqual([true, false]);
     expect([goesOn([a], [a, c]), goesOn([a, c], [a]), goesOn([a], [c])]).toEqual([true, false, false]);
   });
 

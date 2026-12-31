@@ -6,7 +6,7 @@ import {
   isCombatRanksLog,
   kitLogFor,
   publicEffect,
-  type AnyCombatV6Log,
+  type AnyBattleLog,
   type BattleReplayView,
   type UtcMillis,
 } from '@mamalik/shared';
@@ -33,7 +33,7 @@ export interface RecordBattle {
   winner: 'attacker' | 'defender';
   effect: Record<string, unknown>;
   seed: string;
-  log: AnyCombatV6Log;
+  log: AnyBattleLog;
   foughtAt: UtcMillis;
 }
 
@@ -75,7 +75,7 @@ interface ReplayRow {
   goal: 'occupy' | 'raid' | null;
   effect: unknown;
   fought_at: Date;
-  log: AnyCombatV6Log;
+  log: AnyBattleLog;
   attacker_player: string | null;
   defender_player: string | null;
 }

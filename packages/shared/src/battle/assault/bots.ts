@@ -1,5 +1,6 @@
 /** Attackers led by the computer: they try a prepared land in different ways, and miss a little as a thumb does. Pure. */
 import { dist } from './nav.ts';
+import type { Order } from './orders.ts';
 import type { Plan } from './plan.ts';
 import {
   alive,
@@ -63,8 +64,8 @@ const ORDER: readonly Kind[] = [
 ];
 const rank = (c: Card) => ORDER.indexOf(c.kind);
 
-/** Plays one habit. Call it before every step; it drops and fires when it wants to. */
-export function player(habit: Habit, seed: number): (b: Battle) => void {
+/** Plays one habit. Call it before every step; it drops and fires when it wants to, and tells `did` what it did. */
+export function player(habit: Habit, seed: number, did?: (o: Order) => void): (b: Battle) => void {
   const r: Roll = random(seed * 31 + 7);
   const miss = () => (r() - 0.5) * 14;
   let free = 0;
@@ -95,24 +96,28 @@ export function player(habit: Habit, seed: number): (b: Battle) => void {
             ? { x: (z.x1 + z.x2) / 2 + miss(), y: (z.y1 + z.y2) / 2 }
             : { x: send.x + miss(), y: 22 + miss() / 2 };
         if (drop(b, send.card.id, at)) {
+          did?.({ do: 'drop', t: b.t, card: send.card.id, ...at });
           if (lure) early.add(lure.kind);
           else n += 1;
           free = b.t + 650 + r() * 700 + (lure ? 0 : habit.gap);
         }
       }
     }
-    fire(b, want, r);
+    fire(b, want, r, did);
   };
 }
 
 /** Fires each skill when it has something to do, about a second after it is seen. */
-function fire(b: Battle, want: Map<number, number>, r: Roll): void {
+function fire(b: Battle, want: Map<number, number>, r: Roll, did?: (o: Order) => void): void {
   for (const s of b.squads) {
     const { card, kind } = s;
     if (card === null || !alive(s) || s.used) continue;
     const at = want.get(card);
     if (at !== undefined) {
-      if (b.t >= at && skill(b, card)) want.delete(card);
+      if (b.t >= at && skill(b, card)) {
+        want.delete(card);
+        did?.({ do: 'skill', t: b.t, card });
+      }
       continue;
     }
     const foes = b.squads.filter((q) => !q.mine && alive(q));
@@ -139,12 +144,15 @@ export const duel = (plan: Plan, army: Army = ARMY, garrison: Army = GARRISON): 
   defence: { army: garrison },
 });
 
-export function fight(setup: Setup, seed: number, habit: Habit): Battle {
+/** A whole battle led by the computer, and what it did in it. */
+export function lead(setup: Setup, seed: number, habit: Habit): { b: Battle; orders: Order[] } {
   const b = start(setup, seed);
-  const act = player(habit, seed);
+  const orders: Order[] = [];
+  const act = player(habit, seed, (o) => orders.push(o));
   while (b.won === null) {
     act(b);
     step(b);
   }
-  return b;
+  return { b, orders };
 }
+export const fight = (setup: Setup, seed: number, habit: Habit): Battle => lead(setup, seed, habit).b;

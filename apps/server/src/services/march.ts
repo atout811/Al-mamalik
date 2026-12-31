@@ -10,7 +10,11 @@ import {
   readBattleKit,
 } from './battleKit.ts';
 import {
+  V6_UNITS,
   afterNightTruce,
+  type assault,
+  isCombatRanksLog,
+  type V6Unit,
   simulateCombatRanks,
   v6BattleTerrain,
   MARCH_RULES,
@@ -60,7 +64,6 @@ import {
   type TerrainId,
   type UtcMillis,
   isV6Unit,
-  type CombatV6Result,
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
@@ -98,7 +101,9 @@ import {
   protectedUntil,
   coreLootShieldUntil,
   startCoreLootShield,
+  type SideLosses,
 } from './arrivalV6.ts';
+import { assaultBusyUntil, holdAtBorder, kingdomHasAssault, type FoughtAssault } from './assaultHold.ts';
 import { addInbox, resolveWarning } from './inbox.ts';
 import { awardBattleObjectives, rankingV6 } from './scoreV6.ts';
 import { seasonClock, seasonClashClock, seasonIsCombatV6 } from './clock.ts';
@@ -1365,11 +1370,13 @@ export async function completeArrival(
   payload: Record<string, unknown>,
   firesAt: UtcMillis,
   _guardRemaining?: Map<string, number>,
-): Promise<void> {
+  /** The battle this army waited for at the border, already fought. */
+  fought?: FoughtAssault,
+): Promise<string | null> {
   const armyId = typeof payload.armyId === 'string' ? payload.armyId : null;
   if (!armyId) throw new Error('army_arrives: payload has no armyId');
   const a = await lockArmy(tx, armyId);
-  if (!a || a.status !== 'marching' || !sameLeg(a, payload)) return;
+  if (!a || a.status !== (fought ? 'fighting' : 'marching') || !sameLeg(a, payload)) return null;
   const units = await armyUnits(tx, a.id);
   if (Object.values(units).every((n) => !n)) {
     // Everyone deserted on the road (unpaid wages): nobody arrives, nothing is fought.
@@ -1377,7 +1384,7 @@ export async function completeArrival(
     await retireArmy(tx, a.id, firesAt);
     await resolveWarning(tx, tripRef(a), firesAt);
     await recomputeEconomy(tx, a.kingdom_id, firesAt);
-    return;
+    return null;
   }
   const [region] = await tx.query<{
     id: string;
@@ -1400,7 +1407,7 @@ export async function completeArrival(
     await depositCargo(tx, a, firesAt);
     await resolveWarning(tx, tripRef(a), firesAt);
     await recomputeEconomy(tx, a.kingdom_id, firesAt);
-    return;
+    return null;
   }
 
   const defenderId = region.owner_kingdom_id;
@@ -1423,9 +1430,35 @@ export async function completeArrival(
           : `${region.name} اتغيّر صاحبها قبل ما الجيش يوصل، فرجع من غير معركة`,
         url: '/',
       });
-    return;
+    return null;
   }
-  await completeArrivalV6(tx, a, region, units, payload, firesAt);
+  return completeArrivalV6(tx, a, region, units, payload, firesAt, fought);
+}
+
+/** An assault told in the words of the older battles, so what follows a battle is the same for both. */
+function assaultResult(f: FoughtAssault, attackAid: AidRow | null, defenceAid: AidRow | null) {
+  const { outcome, setup, log } = f;
+  // An allied squad that came or left while it was played was not in it.
+  const standing = (row: AidRow | null, sent: assault.Ally | null | undefined, left: number) =>
+    !row ? 0 : sent && sent.kind === row.unit ? Math.max(0, row.count - (sent.men - left)) : row.count;
+  const allied = {
+    attacker: standing(attackAid, setup.attack.ally, outcome.allies.attacker),
+    defender: standing(defenceAid, setup.defence.ally, outcome.allies.defender),
+  };
+  const side = (lost: assault.Losses, row: AidRow | null, left: number) => ({
+    byType: Object.fromEntries(
+      V6_UNITS.map((u) => [u, { lost: (lost[u] ?? 0) + (row?.unit === u ? row.count - left : 0) }]),
+    ) as Record<V6Unit, { lost: number }>,
+  });
+  return {
+    result: {
+      winner: outcome.won ? ('attacker' as const) : ('defender' as const),
+      attacker: side(outcome.lost.attacker, attackAid, allied.attacker),
+      defender: side(outcome.lost.defender, defenceAid, allied.defender),
+    },
+    allied,
+    log,
+  };
 }
 
 /**
@@ -1445,9 +1478,13 @@ async function completeArrivalV6(
   units: SimCounts,
   payload: Record<string, unknown>,
   firesAt: UtcMillis,
-): Promise<void> {
+  held?: FoughtAssault,
+): Promise<string | null> {
   const defenderId = region.owner_kingdom_id;
-  const until = await protectedUntil(tx, region.id);
+  const byHand = await kingdomHasAssault(tx, a.kingdom_id);
+  const until = held
+    ? null
+    : Math.max((await protectedUntil(tx, region.id)) ?? 0, (await assaultBusyUntil(tx, region.id)) ?? 0);
   if (until && until > firesAt) {
     // Armies arriving inside the hour wait and fight when it ends (night truce still applies against players).
     const clock = await seasonClock(tx, a.season_id);
@@ -1465,15 +1502,35 @@ async function completeArrivalV6(
       ev,
       iso(at),
     ]);
-    return;
+    return null;
   }
   await tx.query("update armies set status = 'fighting' where id = $1", [a.id]);
   // Objective scoring: who counted as "above" is read before the battle changes anything.
   const ranks = defenderId ? await rankingV6(tx, a.season_id, firesAt) : [];
   const garrison = await regionTroops(tx, region.id);
+  if (byHand && !held) {
+    const guarded =
+      armyTotal(garrison) || (defenderId && (await aidInBattle(tx, 'defence', region.id, firesAt)));
+    if (guarded) {
+      await holdAtBorder(
+        tx,
+        {
+          armyId: a.id,
+          seasonId: a.season_id,
+          attackerId: a.kingdom_id,
+          defenderId,
+          region,
+          arrival: payload,
+          tripRef: tripRef(a),
+        },
+        firesAt,
+      );
+      return null;
+    }
+  }
   const terrain = v6BattleTerrain(region.terrain);
   const defence = await resolveRegionDefenceV6(tx, region.id);
-  const withKit = await kingdomHasBattleKit(tx, a.kingdom_id);
+  const withKit = !byHand && (await kingdomHasBattleKit(tx, a.kingdom_id));
   const hidden = withKit ? await hiddenOnMarch(tx, a.id, units, terrain) : null;
   const attack = await resolveArmyAttackV6(tx, a.id, a.kingdom_id, terrain, hidden);
   // Allied soldiers come on top of each side's own squads (owner decision 2026-12-23).
@@ -1481,9 +1538,10 @@ async function completeArrivalV6(
   const defenceAid = defenderId ? await aidInBattle(tx, 'defence', region.id, firesAt) : null;
   if (attackAid) attack.squads.push(await aidSquad(tx, attackAid));
   if (defenceAid) defence.squads.push(await aidSquad(tx, defenceAid));
-  const seed = newSeed();
-  const fought =
-    defence.squads.length && attack.squads.length
+  const seed = held?.seed ?? newSeed();
+  const fought = held
+    ? assaultResult(held, attackAid, defenceAid)
+    : defence.squads.length && attack.squads.length
       ? simulateCombatRanks(
           {
             attacker: attack.squads,
@@ -1500,14 +1558,14 @@ async function completeArrivalV6(
           withKit ? await readBattleKit(tx, a.id, region.id, defenderId, hidden) : undefined,
         )
       : null;
-  if (fought && withKit) await clearSprungTrap(tx, region.id, fought.log);
+  if (fought && withKit && isCombatRanksLog(fought.log)) await clearSprungTrap(tx, region.id, fought.log);
   const won = fought ? fought.result.winner === 'attacker' : attack.squads.length > 0;
   const aidLeft = (row: AidRow | null, side: 'attacker' | 'defender') =>
     row ? (fought ? (fought.allied?.[side] ?? 0) : row.count) : 0;
   const attackAidLeft = aidLeft(attackAid, 'attacker');
   const defenceAidLeft = aidLeft(defenceAid, 'defender');
   // The dead of an allied squad are the ally's loss, not this side's.
-  const ownLosses = (side: CombatV6Result['attacker'], row: AidRow | null, left: number) => {
+  const ownLosses = (side: SideLosses, row: AidRow | null, left: number): SideLosses => {
     if (!row || !isV6Unit(row.unit)) return side;
     const type = side.byType[row.unit];
     return {
@@ -1691,6 +1749,7 @@ async function completeArrivalV6(
       data: { won: mine },
     });
   }
+  return battleId;
 }
 
 // ----------------------------------------------------------------------------------------------

@@ -59,3 +59,6 @@ export * from './config/ruins.ts';
 export * from './season/ruins.ts';
 export * from './season/expeditions.ts';
 export * from './season/beastEvent.ts';
+export * from './config/assault.ts';
+export * from './season/assault.ts';
+export * as assault from './battle/assault/index.ts';

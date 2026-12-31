@@ -35,9 +35,16 @@ export function play(b: Battle, orders: readonly Order[], until = Infinity): Bat
 export const replay = (setup: Setup, seed: number, orders: readonly Order[]): Battle =>
   play(start(setup, seed), orders);
 
+/** By what they say: the database gives the same order back with its words in another order. */
+const same = (a: Order, b: Order | undefined): boolean =>
+  !!b &&
+  a.do === b.do &&
+  a.t === b.t &&
+  (a.do === 'leave' || (b.do !== 'leave' && a.card === b.card)) &&
+  (a.do !== 'drop' || (b.do === 'drop' && a.x === b.x && a.y === b.y));
 /** `now` goes on from `before`: nobody takes back what he already did. */
 export const goesOn = (before: readonly Order[], now: readonly Order[]): boolean =>
-  before.length <= now.length && before.every((o, i) => JSON.stringify(o) === JSON.stringify(now[i]));
+  before.length <= now.length && before.every((o, i) => same(o, now[i]));
 
 /** A battle as it is kept: small, and played again from the start by whoever watches it. */
 export interface AssaultLog {

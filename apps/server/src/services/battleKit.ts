@@ -37,6 +37,7 @@ import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { lockStock, writeStock } from './build.ts';
 import { readUnitLevels } from './unitLevels.ts';
+import { kingdomHasAssault } from './assaultHold.ts';
 import { scheduleDesertion } from './upkeep.ts';
 
 export async function kingdomHasBattleKit(q: Queryable, kingdomId: string): Promise<boolean> {
@@ -150,6 +151,7 @@ export async function setRegionKit(
   }>('select owner_kingdom_id, terrain, defence_kit from regions where id = $1 for update', [regionId]);
   if (!region) throw new ApiError(404, 'region_not_found');
   if (region.owner_kingdom_id !== kingdomId) throw new ApiError(403, 'not_your_region');
+  if (next.trap && (await kingdomHasAssault(tx, kingdomId))) throw new ApiError(409, 'unit_unavailable');
   if (next.trap && !validKitTrap(next.trap, v6BattleTerrain(region.terrain)))
     throw new ApiError(409, 'formation_bad_cell');
   await payForKit(tx, kingdomId, progress, trapPrice(regionKitFrom(region.defence_kit).trap, next.trap), now);
@@ -168,7 +170,8 @@ export async function departWithKit(
   progress: ExpeditionProgress,
   now: UtcMillis,
 ): Promise<{ readonly paid: boolean }> {
-  const chosen = kit ?? DEFAULT_MARCH_KIT;
+  // An assault uses none of it, so nothing is sold.
+  const chosen = (await kingdomHasAssault(tx, kingdomId)) ? DEFAULT_MARCH_KIT : (kit ?? DEFAULT_MARCH_KIT);
   const gold = marchKitPrice(chosen);
   await payForKit(tx, kingdomId, progress, gold, now);
   await tx.query(

@@ -346,6 +346,7 @@ export async function startSeason(
   battleKit = false,
   battlePlan = false,
   warRules = false,
+  assault = false,
 ): Promise<RoomLobbyView> {
   await db.transaction(async (tx) => {
     const [room] = await tx.query('select 1 from rooms where id = $1 for update', [roomId]);
@@ -439,6 +440,7 @@ export async function startSeason(
           ...(battleKit ? { battleKit: true } : {}),
           ...(battleKit && battlePlan ? { battlePlan: true } : {}),
           ...(warRules ? { warRules: true } : {}),
+          ...(assault ? { assault: true } : {}),
         }),
       ],
     );
