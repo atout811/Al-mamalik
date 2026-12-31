@@ -64,7 +64,7 @@ export async function densInSight(
   );
 }
 
-/** The army in the squads its owner drew up, and an ally's behind them. */
+/** Every kind of soldier as one squad, whatever formation the army has: places mean nothing here. An ally's behind them. */
 export async function readDenSetup(
   tx: Queryable,
   armyId: string,
@@ -89,10 +89,16 @@ export async function readDenSetup(
           },
         ]
       : [];
+  const troops = new Map<den.Squad, den.Recruit>();
+  for (const s of squads) {
+    const squad = den.DEN_SQUAD[s.unit];
+    troops.set(squad, { squad, men: (troops.get(squad)?.men ?? 0) + s.count, level: s.level });
+  }
+  const own = den.SQUADS.flatMap((s) => troops.get(s) ?? []);
   return {
     shape: view.shape,
     size: view.size,
-    troops: [...squads.map((s) => ({ squad: den.DEN_SQUAD[s.unit], men: s.count, level: s.level })), ...ally],
+    troops: [...own, ...ally],
   };
 }
 

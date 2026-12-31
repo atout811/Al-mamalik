@@ -251,11 +251,11 @@ export const goldInStock = (map: SeasonMapView, now: number): number =>
   map.economy ? (stockNow(map.economy, now).find((s) => s.id === 'gold')?.amount ?? 0) : 0;
 
 /** Which formation the army fights in, in seasons whose battles run by themselves. */
-function formationBlocks(ui: MarchUi, title = 'التشكيلة'): Block[] {
+function formationBlocks(ui: MarchUi): Block[] {
   const { draft: d } = ui;
   const attack = ui.templates.filter((t) => t.kind === 'attack');
   return [
-    { k: 'heading', text: title },
+    { k: 'heading', text: 'التشكيلة' },
     {
       k: 'chips',
       items: [
@@ -382,13 +382,11 @@ export function marchSheet(ui: MarchUi): PanelModel {
 
   if (target?.den)
     blocks.push(
-      denCard(target.den),
-      ...formationBlocks(ui, 'الفرق'),
+      denCard(target.den, true),
       {
         k: 'text',
-        text: 'كل فرقة ليها دورها في الاقتحام. مكانهم في التشكيلة مابيفرقش هنا، المهم الفرق وعددها.',
-        size: 14,
-        tone: 'muted',
+        text: 'كل نوع جنود بيدخل الوكر كفرقة واحدة، ولكل فرقة ضربتها. نوّع جيشك.',
+        size: 15,
       },
       {
         k: 'text',

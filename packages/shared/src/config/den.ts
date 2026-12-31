@@ -128,7 +128,7 @@ export const DEN = {
    * begins with, which it never took. Fitted to the maps of the game (three to seven free lands for each player) and
    * to the armies that march there: fifty or seventy-five men on the first day, a hundred later.
    */
-  held: { own: 1, first: 40, free: 2, whole: 6, rich: { poor: 0.85, normal: 1, rich: 1.2 } },
+  held: { own: 1, first: 40, free: 1, whole: 5, rich: { poor: 0.85, normal: 1, rich: 1.2 } },
   /** What a post of each place takes before it falls, and the chief. */
   life: { road: 80, entry: 95, yard: 60, chief: 210 },
   /** Share of a blow that reaches the post itself: this much when nobody guards it, less for every man there. */

@@ -15,28 +15,28 @@ import { chipTime } from './marchView.ts';
 
 const { DEN_SEASON, DEN_SQUAD, sizeOf } = den;
 
-/** "الدخول: باب وزيت، الساحة: خيل". */
-const layout = (v: DenView): string =>
-  sizeOf(v.size)
-    .places.map((p) => `${PLACE_NAMES[p]}: ${lookOf(v.shape, p).note}`)
-    .join('، ');
+/** "الدخول: باب وزيت، الساحة: خيل"; a small one: "ساحة بس، وفيها خيل". */
+function layout(v: DenView): string {
+  const { places } = sizeOf(v.size);
+  return places.length === 1
+    ? `${HOLDS[0] ?? ''}، وفيها ${lookOf(v.shape, 'yard').note}`
+    : places.map((p) => `${PLACE_NAMES[p]}: ${lookOf(v.shape, p).note}`).join('، ');
+}
 
-export const denCard = (v: DenView): Block => ({
+/** On the land's card: why there are so many. Before the army leaves: what is settled then. */
+export const denCard = (v: DenView, leaving = false): Block => ({
   k: 'card',
   title: `وكر فيه ${arDigits(v.size)} من قطاع الطرق`,
   children: [
-    {
-      k: 'text',
-      text: `${HOLDS[sizeOf(v.size).places.length - 1] ?? ''} (${layout(v)})`,
-      size: 15,
-    },
-    { k: 'text', text: reasonFor(v.lands), size: 15 },
-    {
-      k: 'text',
-      text: 'شكل الوكر بيتغيّر كل يوم. اللي شايفه ساعة ما جيشك يطلع هو اللي هتقابله.',
-      tone: 'muted',
-      size: 14,
-    },
+    { k: 'text', text: layout(v), size: 15 },
+    leaving
+      ? {
+          k: 'text',
+          text: 'شكل الوكر بيتغيّر كل يوم. اللي شايفه ساعة ما جيشك يطلع هو اللي هتقابله.',
+          tone: 'muted',
+          size: 14,
+        }
+      : { k: 'text', text: reasonFor(v.lands), tone: 'muted', size: 14 },
   ],
 });
 

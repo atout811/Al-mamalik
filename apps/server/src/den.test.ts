@@ -166,18 +166,19 @@ function leadTo(o: DenOpening, won: boolean) {
 
 it('the land says how large its den is, larger for a larger kingdom, and a landmark has none', async () => {
   const [one, two, ...rest] = free as [string, string, ...string[]];
-  expect((await region(one))?.den).toMatchObject({ size: 25, lands: 0 });
+  // This old map gives a kingdom its capital and two lands more.
+  expect((await region(one))?.den).toMatchObject({ size: den.banditsFor(2), lands: 2 });
   expect((await region(tower))?.den).toBeUndefined();
   expect((await region(home))?.den).toBeUndefined();
   // Lands on the way count, so nobody sends five armies at five small dens at once.
   for (const id of rest.slice(0, 5)) await send(id, { swordsman: 5 });
-  expect((await region(one))?.den?.lands).toBe(5);
+  expect((await region(one))?.den?.lands).toBe(7);
   await db.query('update regions set owner_kingdom_id = $1 where id = any($2::uuid[])', [kA, rest]);
   expect((await region(two))?.den).toMatchObject({
-    size: den.banditsFor(rest.length),
-    lands: rest.length,
+    size: den.banditsFor(rest.length + 2),
+    lands: rest.length + 2,
   });
-  expect(den.banditsFor(rest.length)).toBeGreaterThan(50);
+  expect(den.banditsFor(rest.length + 2)).toBeGreaterThan(den.banditsFor(2));
   // Nobody pays for what is written on the land.
   expect((await post('scout', { regionId: one })).json().error).toBe('bad_request');
 });
@@ -192,7 +193,9 @@ it('the army meets the den he saw when he sent it, and a won raid is his land', 
   expect(one).toMatchObject({ regionId: to, role: 'attacker', otherKingdomId: null, den: seen });
   const o = await open(one?.id ?? '');
   expect(o).toMatchObject({ den: true, closesAt: at + DEN_SEASON.openMs });
-  expect(o.setup).toMatchObject({ size: 25, shape: seen?.shape });
+  expect(o.setup).toMatchObject({ size: seen?.size, shape: seen?.shape });
+  // One squad of each kind, however the army is drawn up.
+  expect(new Set(o.setup.troops.map((t) => t.squad)).size).toBe(o.setup.troops.length);
   expect(o.setup.troops.reduce((n, t) => n + t.men, 0)).toBe(100);
   const { d, orders } = leadTo(o, true);
   const end = await finish(o.assaultId, orders);
