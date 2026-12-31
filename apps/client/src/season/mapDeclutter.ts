@@ -61,6 +61,13 @@ export function siteArcPositions(
   return out;
 }
 
+/** Where a region's sites stand; a capital's a little wider, clear of the larger building. */
+export function siteSpots([cx, cy]: Pt, room: number, count: number, capital: boolean, step: number): Pt[] {
+  return siteArcPositions([cx, cy], room, count, capital, step).map(([x, y]) =>
+    capital ? [cx + (x - cx) * 1.1, y - (y < cy - 25 ? 10 : 0)] : [x, y],
+  );
+}
+
 /** True when `pt` is at least `minDist` away from every point in `occupied`. */
 export function isClearOfPoints([x, y]: Pt, occupied: readonly Pt[], minDist: number): boolean {
   const minSq = minDist * minDist;

@@ -101,4 +101,8 @@ describe('name chips for a full room', () => {
         }),
       );
     });
+
+  it('places no names while there are none yet', () => {
+    expect(placeLabels([], { w: 390, h: 760, top: 56, bottom: 64 }, 2, 30, [195, 380])).toEqual([]);
+  });
 });

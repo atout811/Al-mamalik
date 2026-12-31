@@ -14,6 +14,7 @@ import {
   ROOM,
   seasonCombatV6,
   nameIslands,
+  nameDistricts,
   withLandmarks,
   daySpeed,
   lobbySettingsFrom,
@@ -393,6 +394,12 @@ export async function startSeason(
         'update regions set owner_kingdom_id = $2, core_of_kingdom_id = $2 where id = any($1::uuid[])',
         [owned, k?.id],
       );
+      // Two neutral lands wait for this kingdom alone, however late it comes; the flag makes them its core once taken.
+      if (start.reserved?.length)
+        await tx.query('update regions set core_of_kingdom_id = $2 where id = any($1::uuid[])', [
+          start.reserved.map((r) => regionIds[r]),
+          k?.id,
+        ]);
       kingdomIds.push(k?.id ?? '');
     }
     const chosen = lobbySettingsFrom(season.config);
@@ -420,6 +427,9 @@ export async function startSeason(
                   walls: (plan.walls ?? []).map(([a, b]) => [regionIds[a], regionIds[b]]),
                   ...(plan.islands
                     ? { islands: nameIslands(plan.islands, (i) => regionIds[i] as string) }
+                    : {}),
+                  ...(plan.districts
+                    ? { districts: nameDistricts(plan.districts, (i) => regionIds[i] as string) }
                     : {}),
                 },
               }

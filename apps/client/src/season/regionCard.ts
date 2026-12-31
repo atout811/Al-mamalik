@@ -180,6 +180,13 @@ function attackBlocks(
       },
       { k: 'button', label: 'شوف جيوشك', onTap: f.onArmies ?? f.onTrain },
     );
+  else if (f.option.kind === 'reserved')
+    out.push({
+      k: 'text',
+      text: `محجوزة لمملكة ${f.option.owner} من أول الموسم، ومفيش مملكة تانية تقدر تاخدها.`,
+      tone: 'gold',
+      size: 14,
+    });
   else if (f.option.kind === 'mountains')
     out.push({
       k: 'text',
@@ -393,7 +400,11 @@ export function regionCardModel(
       ? r.isCapital
         ? 'عاصمة مملكته'
         : 'أرض مملكة تانية'
-      : 'أرض محايدة: لازم تهزمهم الأول علشان تاخدها';
+      : r.reservedFor
+        ? r.reservedFor === map.myKingdomId
+          ? 'محجوزة ليك وحدك: اهزمهم وخدها'
+          : 'أرض البداية لمملكة تانية'
+        : 'أرض محايدة: لازم تهزمهم الأول علشان تاخدها';
   const chips = [
     r.terrain ? { label: TERRAIN_NAME[r.terrain] } : null,
     r.richness ? { label: `أرض ${RICHNESS_NAME[r.richness]}` } : null,

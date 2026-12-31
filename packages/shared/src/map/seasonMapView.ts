@@ -8,7 +8,7 @@
  */
 import type { EraPlan } from '../season/eras.ts';
 import type { MarchKit } from '../season/battleKit.ts';
-import type { MapIslands } from './mapgenV2.ts';
+import type { MapDistricts, MapIslands } from './mapgenV2.ts';
 import type { LandmarksView } from '../season/landmarks.ts';
 import type { MapSiteKind, MapTerrain, Richness } from '../config/mapgen.ts';
 import type { SimUnit as V2Unit } from '../config/battleSim.ts';
@@ -68,6 +68,8 @@ export interface MapViewRegion {
   garrison: Partial<Record<V2Unit, number>> | null;
   /** Own regions only: connected to the capital (cut off = half output) and output per hour. */
   economy: { supplied: boolean; production: StockAmounts } | null;
+  /** Neutral land only this kingdom may take (its two starting lands). Public. */
+  reservedFor?: string;
   /** Own regions only, with `season.warRules`: soldiers do not walk in from inside on their own. */
   refillOff?: true;
   /** Own regions only: after an occupation the region makes half until this moment (UTC ms). */
@@ -115,7 +117,11 @@ export interface SeasonMapView {
     /** Slower training, returning wounded, one army per target, the siege and the refill from inside (2026-12-29). */
     warRules?: true;
     /** Prototype "kingdoms and passes" map: headlands and bays; `walls` = touching regions split by mountains. */
-    kingdomsMap?: { walls: [string, string][]; islands?: MapIslands<string> };
+    kingdomsMap?: {
+      walls: [string, string][];
+      islands?: MapIslands<string>;
+      districts?: MapDistricts<string>;
+    };
   };
   myKingdomId: string | null;
   shieldHoursLeft?: number;

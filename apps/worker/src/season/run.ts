@@ -7,7 +7,12 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { createTestDb } from '../../../server/src/test/testDb.ts';
 import { buildApp } from '../../../server/src/app.ts';
 import { processDueEvents } from '../../../server/src/services/events.ts';
-import { islandsMapMaker, kingdomsMapMaker, seasonMapMaker } from '../../../server/src/services/seasonMap.ts';
+import {
+  islandsMapMaker,
+  kingdomsMapMaker,
+  districtsMapMaker,
+  seasonMapMaker,
+} from '../../../server/src/services/seasonMap.ts';
 import { setBattleSeedSource } from '../../../server/src/services/battles.ts';
 import { MAX_SEASON_PLAYERS, ROOM, toLocal, type SeasonMapView } from '@mamalik/shared';
 import { PERSONALITIES, getMap, hashSeed, mulberry32, visit, type Bot, type Ctx } from './bots.ts';
@@ -57,7 +62,12 @@ const app = buildApp({
   battleKit,
   battlePlan,
   warRules,
-  makeMap: { kingdoms: kingdomsMapMaker, islands: islandsMapMaker }[arg('map', 'round')] ?? seasonMapMaker,
+  makeMap:
+    {
+      kingdoms: kingdomsMapMaker,
+      islands: islandsMapMaker,
+      districts: districtsMapMaker,
+    }[arg('map', 'round')] ?? seasonMapMaker,
   mapSeed: () => `${seed}-map`,
   newSeed: () => `${seed}-battle-${seedCounter++}`,
 });
@@ -209,10 +219,53 @@ const stats = await renderReport({
 console.log(stats);
 if (combatV6) console.log(await renderV6(db, seasonId, seed, days, players, v6Days, clock, outDir));
 await printIslands();
+await printDistricts();
 mkdirSync(outDir, { recursive: true });
 writeFileSync(`${outDir}/.done`, new Date().toISOString());
 await db.close();
 process.exit(violations.length ? 1 : 0);
+
+/** Districts map: how long free land lasts, when neighbours first fight, and where. */
+async function printDistricts() {
+  const view = await getMap(ctx, owner as Bot);
+  const plan = view.season.kingdomsMap?.districts;
+  if (!plan) return;
+  const total = plan.regions.length;
+  const landmarks = new Set([plan.castle, ...plan.towers]);
+  const fights = await db.query<{ a: string; d: string; region_id: string; day: number; taken: boolean }>(
+    `select b.attacker_kingdom_id as a, b.defender_kingdom_id as d, b.region_id,
+       extract(epoch from (b.fought_at - s.starts_at))::float8 / 86400 as day,
+       coalesce(b.effect->>'occupied' = 'true', false) as taken
+     from battles b join seasons s on s.id = b.season_id
+     where b.season_id = $1 and b.kind = 'march' and b.defender_kingdom_id is not null order by b.fought_at`,
+    [seasonId],
+  );
+  const first = view.kingdoms.map((k) => fights.find((f) => f.a === k.id || f.d === k.id)?.day ?? days);
+  const pairs = new Set(fights.map((f) => [f.a, f.d].sort().join('|')));
+  const [guards] = await db.query<{ n: number; won: number }>(
+    `select count(*)::int as n, count(*) filter (where result = 'attacker')::int as won from battles
+     where season_id = $1 and kind = 'march' and defender_kingdom_id is null`,
+    [seasonId],
+  );
+  const out = {
+    seed,
+    regions: total,
+    againstGuards: guards?.n ?? 0,
+    guardsBeaten: guards?.won ?? 0,
+    freeByDay: dayRows.map((d) => total - d.kingdoms.reduce((n, k) => n + k.regions, 0)),
+    landsAtEnd: dayRows.at(-1)?.kingdoms.map((k) => k.regions) ?? [],
+    vsPlayers: fights.length,
+    vsPlayersByDay: Array.from(
+      { length: days },
+      (_, i) => fights.filter((f) => Math.floor(f.day) === i).length,
+    ),
+    atLandmarks: fights.filter((f) => landmarks.has(f.region_id)).length,
+    taken: fights.filter((f) => f.taken).length,
+    rivals: pairs.size,
+    firstFight: first.map((d) => Math.round(d * 10) / 10),
+  };
+  console.log(`districts: ${JSON.stringify(out)}`);
+}
 
 /** Islands map: who sat where (`e` = an end seat, beside a bridge) and how many battles crossed the sea. */
 async function printIslands() {

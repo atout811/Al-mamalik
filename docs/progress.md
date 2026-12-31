@@ -14,7 +14,9 @@ Everything up to 2026-12-30 is in [archive/2026-12-30/progress.md](archive/2026-
 
 | Work | Where | State |
 | --- | --- | --- |
-| `MAP-01`, `MAP-02`: bridge river map, 95 regions, royal garden, reserved lands | `../Al-Mamalik-river`, `feat/v2-bridge-river` | Built, not committed. Next: guards that grow stronger towards the middle, a real phone, then Hesham's word to merge |
+| `MAP-01`, `MAP-02`: districts map for 3 to 20 players, royal garden, reserved lands | on `main`, not in `LIVE_SEASON` | Merged 2026-12-31. Next: a real phone, then Hesham's word to switch new seasons to it |
+| `PVE-01`: bandit battle led by hand, real time | trials only, `art-src/lab/bandit-battle-2026-12-31` (this computer) | Five ideas rejected, the camp raid has no answer yet. See the item in [al-mamalik-version-2.md](al-mamalik-version-2.md) |
+| Bridge river map, replaced by districts on 2026-12-31 | `../Al-Mamalik-river`, `feat/v2-bridge-river` | Not committed. Holds the notes of the hand-led battle talks. Hesham asked to keep the folder |
 | Achievements | `../Al-Mamalik-achievements`, `feat/achievements` | Notes only, not committed |
 | War rules study | `../Al-Mamalik-v2sim`, `study/v2-war-rules` | Simulation code, not committed, not for merging |
 | `WAR-01` war rules | on `main`, live for new seasons | Watch the first season that starts with them |

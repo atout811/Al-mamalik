@@ -52,6 +52,8 @@ export interface StartArea {
   readonly seat: number;
   readonly capital: number;
   readonly extras: readonly number[];
+  /** Neutral lands only this seat may take; its protected core from then on (`MAP-02`). */
+  readonly reserved?: readonly number[];
 }
 
 export interface SeasonMapV2 {
@@ -68,6 +70,19 @@ export interface SeasonMapV2 {
   readonly walls?: readonly (readonly [number, number])[];
   /** Only on an "islands" map (`mapgenIslands.ts`): which land each region is on, and the bridges between lands. */
   readonly islands?: MapIslands<number>;
+  /** Only on a "districts" map (`mapgenDistricts.ts`). */
+  readonly districts?: MapDistricts<number>;
+}
+
+/** What the districts map needs to be drawn again. `R` = how a region is named. */
+export interface MapDistricts<R> {
+  /** Which of the finished drawings (`DISTRICT_LAYOUTS`), and whether it is turned over left to right or top to bottom. */
+  readonly players: number;
+  readonly flip: readonly [boolean, boolean];
+  /** In the order of the drawing's points; the castle last. */
+  readonly regions: readonly R[];
+  readonly castle: R;
+  readonly towers: readonly R[];
 }
 
 /** Where the islands of a map lie, in island radii from its middle. `R` = how a region is named. */

@@ -10,6 +10,7 @@ import {
   banditsToV6,
   eraPlanFrom,
   generateIslandsMap,
+  generateDistrictsMap,
   generateKingdomsMap,
   LANDMARKS,
   generateSeasonMap,
@@ -64,6 +65,8 @@ export const seasonMapMaker: MapMaker = generateSeasonMap;
 export const kingdomsMapMaker: MapMaker = generateKingdomsMap;
 /** Islands and bridges from 10 players up, the kingdoms map below that. */
 export const islandsMapMaker: MapMaker = generateIslandsMap;
+/** Districts between rivers, 3 to 20 players. Next season's map; not in `LIVE_SEASON` yet. */
+export const districtsMapMaker: MapMaker = generateDistrictsMap;
 
 /** What a new season in a real room gets (owner decisions, 2026-12-23): the islands map, castle, towers and eras. */
 export const LIVE_SEASON = {
@@ -152,6 +155,7 @@ type RegionRow = {
   map_y: number;
   owner_kingdom_id: string | null;
   refill_off?: boolean;
+  core_of_kingdom_id: string | null;
 };
 
 /** Regions a kingdom sees now: its own and their neighbours (GDD §4). */
@@ -289,7 +293,8 @@ export async function readSeasonMap(
         [season.id],
       ),
       db.query<RegionRow>(
-        `select id, name, terrain, richness, map_x, map_y, owner_kingdom_id, stabilizing_until, refill_off from regions
+        `select id, name, terrain, richness, map_x, map_y, owner_kingdom_id, core_of_kingdom_id, stabilizing_until,
+           refill_off from regions
          where season_id = $1 order by start_slot nulls last, name`,
         [season.id],
       ),
@@ -508,6 +513,7 @@ export async function readSeasonMap(
             : null,
         burned: burned.get(r.id) ?? null,
         ...(mine && r.refill_off ? { refillOff: true as const } : {}),
+        ...(!r.owner_kingdom_id && r.core_of_kingdom_id ? { reservedFor: r.core_of_kingdom_id } : {}),
       };
     }
     const seen = memory.get(r.id);

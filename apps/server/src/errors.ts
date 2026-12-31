@@ -79,6 +79,7 @@ const hints: Record<RefusalDetails['code'], string> = {
   burn_target_missing: 'That region has no such site or slot.',
   too_many_armies: 'Wait for an army to come home before sending another.',
   attack_template_not_found: 'Pick one of your attack templates.',
+  region_reserved: 'That land is reserved for the kingdom that starts beside it.',
   army_already_sent: 'One army at a time: wait for the battle of the one on the road.',
   army_not_returning: 'Only an army still returning can change destination.',
   army_not_recallable: 'Only an army still on its outbound road can be called back.',

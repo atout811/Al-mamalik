@@ -364,6 +364,21 @@ describe('attack action on a foreign card', () => {
     expect(attackOption(older, 'bandit')?.kind).toBe('attack');
     expect(marchTargets(older, 'home')).toContain('bandit');
   });
+  it('leaves a neutral starting land to the kingdom it is kept for', () => {
+    const kept = (reservedFor: string) => {
+      const map = base({ home: { garrison: { swordsman: 50 } } });
+      return {
+        ...map,
+        kingdoms: [{ id: 'other', name: 'سالم' }],
+        regions: map.regions.map((r) => (r.id === 'bandit' ? { ...r, reservedFor } : r)),
+      } as unknown as SeasonMapView;
+    };
+    expect(attackOption(kept('other'), 'bandit')).toEqual({ kind: 'reserved', owner: 'سالم' });
+    expect(marchTargets(kept('other'), 'home')).not.toContain('bandit');
+    const mine = kept(base().myKingdomId as string);
+    expect(attackOption(mine, 'bandit')?.kind).toBe('attack');
+    expect(marchTargets(mine, 'home')).toContain('bandit');
+  });
   it('says there is no land of mine next to it', () => {
     expect(attackOption(base(), 'far')).toEqual({ kind: 'no_land' });
   });

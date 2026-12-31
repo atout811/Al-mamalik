@@ -2,7 +2,7 @@
 import type { Bridge, Pt } from './mapGeometry.ts';
 
 /** Half the width of the deck, and how far it runs onto the land. */
-const HALF = 8;
+const NARROW = 8;
 const ONTO = 11;
 
 /** Is a point under or right beside a bridge? */
@@ -13,7 +13,9 @@ export const nearBridge = (bridges: readonly Bridge[], [x, y]: Pt, room = 30): b
     return Math.hypot(x - from[0] - t * dx, y - from[1] - t * dy) < room;
   });
 
-export function paintBridges(ctx: CanvasRenderingContext2D, bridges: readonly Bridge[]) {
+/** `pale` = the garden's wide pale stone bridges. */
+export function paintBridges(ctx: CanvasRenderingContext2D, bridges: readonly Bridge[], pale = false) {
+  const HALF = pale ? 12 : NARROW;
   for (const { from, to } of bridges) {
     const len = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1;
     const u: Pt = [(to[0] - from[0]) / len, (to[1] - from[1]) / len];
@@ -61,7 +63,7 @@ export function paintBridges(ctx: CanvasRenderingContext2D, bridges: readonly Br
     band(l, r, -HALF - 1.6, HALF + 1.6, 6.5, '#3a2210');
     band(l, r, -HALF - 0.4, HALF + 0.4, 5, '#8f6a40');
     band(l, r, -HALF - 1.6, HALF + 1.6, 0, '#3a2210');
-    band(l + 0.6, r - 0.6, -HALF, HALF, 0, '#e2c48c');
+    band(l + 0.6, r - 0.6, -HALF, HALF, 0, pale ? '#efdfba' : '#e2c48c');
     ctx.strokeStyle = 'rgba(112, 78, 44, 0.45)';
     ctx.lineWidth = 0.8;
     for (let k = l + 5; k < r - 2; k += 6) {

@@ -27,6 +27,8 @@ Next season's decisions live in [al-mamalik-version-2.md](al-mamalik-version-2.m
 - 2026-12-16 · Demolishing gives no refund and is blocked while an attack is coming. Gold mines never go in free slots, so veins stay rare.
 - 2026-12-22 · Few landmarks: one castle and towers at equal distance from everyone, because every map had too many "special" places.
 - 2026-12-22 · From 10 players the map is islands joined by bridges. A bridge is an ordinary road and there are no naval units.
+- 2026-12-31 · Next season's map is districts between rivers, 3 to 20 players, instead of the ring river for 11: rivals start closer, there
+  are more ways out, and it looks better.
 - 2026-12-24 · The leader gets half the landmark points only when 40 or more ahead. A small lead must not be punished.
 - 2026-12-25 · You see land that borders yours even across a mountain; the road stays closed.
 

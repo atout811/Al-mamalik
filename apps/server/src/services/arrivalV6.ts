@@ -12,6 +12,7 @@ import {
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
+import { ApiError } from '../errors.ts';
 import { addToReserve } from './armyRoster.ts';
 import { regionLoadV6 } from './formationsV6.ts';
 import { kingdomHasWarRules } from './warRules.ts';
@@ -43,6 +44,16 @@ export async function isCoreRegion(q: Queryable, regionId: string): Promise<bool
     [regionId],
   );
   return r?.core === true;
+}
+
+/** A starting land still neutral (`MAP-02`): only the kingdom it is reserved for may march on it, all season. */
+export async function assertNotReserved(q: Queryable, kingdomId: string, regionId: string): Promise<void> {
+  const [r] = await q.query(
+    `select 1 from regions where id = $1 and owner_kingdom_id is null
+       and core_of_kingdom_id is not null and core_of_kingdom_id <> $2`,
+    [regionId, kingdomId],
+  );
+  if (r) throw new ApiError(409, 'region_reserved');
 }
 
 /** Opens a new protection hour on the region (each new battle opens a new hour). */

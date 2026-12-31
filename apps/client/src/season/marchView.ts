@@ -128,9 +128,15 @@ export function marchTargets(map: SeasonMapView, fromId: string, now = gameNow()
       if (byId.get(id)?.ownerId === owner && !reachable.has(id)) out.delete(id);
     }
   }
-  for (const id of out) if (sentArmy(map, id)) out.delete(id);
+  for (const id of out) if (sentArmy(map, id) || reservedOwner(map, id)) out.delete(id);
   return [...out].sort();
 }
+
+/** The other kingdom a neutral starting land waits for; undefined when I may take it. */
+export const reservedOwner = (map: SeasonMapView, regionId: string) => {
+  const id = map.regions.find((r) => r.id === regionId)?.reservedFor;
+  return id && id !== map.myKingdomId ? map.kingdoms.find((k) => k.id === id) : undefined;
+};
 
 /** With the war rules: my army already going to that region (or fighting there); the next waits for its battle. */
 export const sentArmy = (map: SeasonMapView, targetId: string): MapArmyView | undefined =>
@@ -366,6 +372,8 @@ export type AttackOption =
   | { kind: 'no_land' }
   /** My army is on its way there: one at a time (seasons with the war rules). */
   | { kind: 'army_sent'; arrivesAt: number | null }
+  /** A starting land of another kingdom, still neutral: nobody else may take it. */
+  | { kind: 'reserved'; owner: string }
   /** My land touches it, but mountains close the border. */
   | { kind: 'mountains' }
   /** First era: no attacks between players until then. */
@@ -382,6 +390,8 @@ export function attackOption(map: SeasonMapView, targetId: string, now = gameNow
     return null;
   const peace = target.ownerId ? eraPeaceUntil(map.season?.eraPlan, now) : null;
   if (peace !== null) return { kind: 'era_peace', until: peace };
+  const waits = reservedOwner(map, targetId);
+  if (waits) return { kind: 'reserved', owner: waits.name };
   const sent = sentArmy(map, targetId);
   if (sent) return { kind: 'army_sent', arrivesAt: sent.arrivesAt };
   const mine = map.regions.filter((r) => r.ownerId === map.myKingdomId);

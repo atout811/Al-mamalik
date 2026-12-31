@@ -210,6 +210,7 @@ export const API_ERRORS = [
   'attack_template_not_found',
   'army_not_returning',
   'army_already_sent',
+  'region_reserved',
   'army_not_recallable',
   'clash_pending',
   'bad_days',

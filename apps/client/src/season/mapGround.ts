@@ -212,13 +212,61 @@ export function* groundPieces(
   ctx.save();
   landPath(BUMP_R);
   ctx.clip('nonzero');
+  /**
+   * The garden's terrain colours melt into each other over a wide band. Blurred by drawing each colour's lands small and
+   * stretching them: one pass for a colour instead of a blur filter for a region, and it works where canvas has none.
+   */
+  const paintGardenTerrain = function* (): Generator<undefined, void, undefined> {
+    const sheet = (n: number) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = n;
+      const g = c.getContext('2d', { willReadFrequently: true }) as Ctx;
+      g.imageSmoothingQuality = 'high';
+      return g;
+    };
+    const layer = sheet(px);
+    for (const set of [2, 4, 5] as const) {
+      const small = sheet(Math.ceil(px / 16));
+      small.scale(small.canvas.width / geo.size, small.canvas.width / geo.size);
+      small.beginPath();
+      let any = false;
+      for (const [i, r] of regions.entries()) {
+        const found = r.terrain ? TERRAIN_BIOME[r.terrain] : undefined;
+        // A garden wood stands on lush grass, not on the grove's dark floor.
+        if ((found === 3 ? 2 : found) !== set) continue;
+        any = true;
+        trace(small, geo.cells[i] ?? []);
+      }
+      if (!any) continue;
+      small.fill();
+      layer.globalCompositeOperation = 'copy';
+      let mask = small;
+      for (const n of [Math.ceil(px / 32), Math.ceil(px / 16), Math.ceil(px / 4)]) {
+        const next = sheet(n);
+        next.drawImage(mask.canvas, 0, 0, n, n);
+        mask = next;
+      }
+      layer.setTransform(1, 0, 0, 1, 0, 0);
+      layer.drawImage(mask.canvas, 0, 0, px, px);
+      yield settle();
+      layer.globalCompositeOperation = 'source-in';
+      layer.scale(res, res);
+      layer.fillStyle = pattern(set);
+      layer.fillRect(0, 0, geo.size, geo.size);
+      ctx.save();
+      ctx.globalAlpha = set === 5 ? 0.5 : 0.95;
+      ctx.drawImage(layer.canvas, 0, 0, geo.size, geo.size);
+      ctx.restore();
+      yield settle();
+    }
+  };
   const paintRegion = (r: MapViewRegion, i: number) => {
     const terrain = r.terrain as string | null;
     const set = terrain ? TERRAIN_BIOME[terrain] : undefined;
     const cell = geo.cells[i];
     const centre = geo.centres[i];
     if (!cell || cell.length < 3 || !centre) return;
-    if (set && set !== 1) {
+    if (set && set !== 1 && !geo.garden) {
       const fill = pattern(set);
       ctx.save();
       // Soft feathered edge pass so adjacent biomes blend organically like the Gate 0 mockup
@@ -266,8 +314,21 @@ export function* groundPieces(
       paintCapitalCourtyard(ctx, centre, radius);
     }
   };
+  if (geo.garden) yield* paintGardenTerrain();
   for (const [i, r] of regions.entries()) {
     paintRegion(r, i);
+    yield settle();
+  }
+  if (geo.garden) {
+    // A bright, sunny garden: every green a little lighter and warmer.
+    ctx.save();
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.fillStyle = 'rgba(214, 255, 96, 0.62)';
+    ctx.fillRect(0, 0, geo.size, geo.size);
+    ctx.globalCompositeOperation = 'screen';
+    ctx.fillStyle = 'rgba(90, 120, 20, 0.16)';
+    ctx.fillRect(0, 0, geo.size, geo.size);
+    ctx.restore();
     yield settle();
   }
   // Soft sunlit coastal rim along the island's edge for depth.
@@ -279,7 +340,9 @@ export function* groundPieces(
   // After the rim, so a river's mouth opens cleanly into the sea.
   paintRivers(ctx, geo, rivers);
   yield settle();
-  if (geo.kingdoms) {
+  if (geo.garden) {
+    // Its trees and rocks are pictures that stand on the ground (`gardenPlan.ts`).
+  } else if (geo.kingdoms) {
     paintWoods(ctx, planWoods(geo, regions, roads));
     yield settle();
     const ridges = planRidges(geo, regions, walls);
@@ -289,7 +352,7 @@ export function* groundPieces(
     );
   } else paintMountains(ctx, geo, mountains);
   ctx.restore();
-  if (geo.bridges) paintBridges(ctx, geo.bridges);
+  if (geo.bridges) paintBridges(ctx, geo.bridges, !!geo.garden);
   yield settle();
 
   const key = `season:ground:${geo.size}`;
@@ -464,10 +527,11 @@ function offshore(geo: SeasonGeometry, k: number, a: number, out: number): Pt {
     const r = geo.coastAt(a) + out;
     return [geo.centre[0] + Math.cos(a) * r, geo.centre[1] + Math.sin(a) * r];
   }
-  const { line, centre } = geo.coasts[k % geo.coasts.length] as Coast;
+  const { line, centre, inward } = geo.coasts[k % geo.coasts.length] as Coast;
   const [x, y] = line[Math.floor((((a / (2 * Math.PI)) % 1) + 1) * line.length) % line.length] as Pt;
   const d = Math.hypot(x - centre[0], y - centre[1]) || 1;
-  return [x + ((x - centre[0]) / d) * out, y + ((y - centre[1]) / d) * out];
+  const by = inward ? -out : out;
+  return [x + ((x - centre[0]) / d) * by, y + ((y - centre[1]) / d) * by];
 }
 
 export class SeaLife {

@@ -68,12 +68,15 @@ const size = (a: Partial<Record<string, number>>): number =>
 
 const RICHNESS_RANK = { poor: 0, normal: 1, rich: 2 } as const;
 
-/** The first land to take from `fromId`: never a rich one if there is another, then the shortest walk. */
+/** The first land to take from `fromId`: one kept for me, then never a rich one if there is another, then the shortest walk. */
 export function firstTarget(map: SeasonMapView, fromId: string, now: number): MapViewRegion | null {
   const reach = new Set(marchTargets(map, fromId, now));
   const next = new Set(map.roads.flatMap(([a, b]) => (a === fromId ? [b] : b === fromId ? [a] : [])));
   const cost = (r: MapViewRegion) =>
-    (r.richness === 'rich' ? 100 : 0) + (next.has(r.id) ? 0 : 10) + RICHNESS_RANK[r.richness ?? 'normal'];
+    (r.reservedFor ? 0 : 1000) +
+    (r.richness === 'rich' ? 100 : 0) +
+    (next.has(r.id) ? 0 : 10) +
+    RICHNESS_RANK[r.richness ?? 'normal'];
   return (
     map.regions
       .filter((r) => reach.has(r.id) && r.ownerId === null && r.fog !== 'unseen')

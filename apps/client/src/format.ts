@@ -192,6 +192,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   burn_target_missing: 'المبنى ده مش موجود في الإقليم.',
   too_many_armies: `وصلت للحد الأقصى: ${arDigits(3)} جيوش. استخدم جيش جاهز أو ادمج جيشين في نفس الإقليم قبل التقسيم.`,
   attack_template_not_found: 'اختار قالب هجوم من قوالبك.',
+  region_reserved: 'الأرض دي محجوزة للمملكة اللي بتبدأ جنبها.',
   army_already_sent: 'ليك جيش رايح الإقليم ده. ابعت غيره بعد ما معركته تخلص.',
   army_not_returning: 'الجيش مش راجع على الطريق دلوقتي.',
   army_not_recallable: 'الجيش ده مش على طريق الذهاب، مايتسحبش.',

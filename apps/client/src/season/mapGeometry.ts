@@ -22,6 +22,8 @@ export interface Coast {
   readonly line: readonly Pt[];
   /** A point inside, from which the whole outline can be seen. */
   readonly centre: Pt;
+  /** The water is on the side of `centre` (the shore of the castle's lake). */
+  readonly inward?: true;
 }
 
 /** A road over the sea between the shores of regions `a` and `b`. */
@@ -48,7 +50,9 @@ export interface SeasonGeometry {
   readonly land?: { readonly w: number; readonly h: number };
   /** Prototype "kingdoms" map: curved borders, headlands and bays, painted ridges. */
   readonly kingdoms?: true;
-  /** Only on the islands map (`islandsGeometry.ts`). */
+  /** Districts map: dressed as the royal garden (`gardenPlan.ts`). */
+  readonly garden?: { readonly lake: { readonly centre: Pt; readonly rx: number; readonly ry: number } };
+  /** On the islands and districts maps. */
   readonly bridges?: readonly Bridge[];
 }
 
@@ -407,7 +411,8 @@ export function placeLabels(
     const [x, y] = spots(lab.compactW)[0] as [number, number];
     return { x: Math.min(view.w - lab.compactW / 2, Math.max(lab.compactW / 2, x)), y, compact: true };
   };
-  if (!around) return labels.map((lab) => place(lab));
+  // None yet: zoomed out while the map was still being painted.
+  if (!around || !labels.length) return labels.map((lab) => place(lab));
   // A full room: whoever ended up far from their flag chooses first next time. Keep the best of a few rounds.
   const first = labels.map((_, i) => i);
   let order = first;

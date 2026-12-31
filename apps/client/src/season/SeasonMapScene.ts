@@ -73,10 +73,13 @@ import { MapBake } from './mapBake.ts';
 import { cullOutside } from './mapCull.ts';
 import { FrameShare } from '../ui/frameShare.ts';
 import { MapLife } from './mapLife.ts';
-import { LANDMARK_HEIGHT, landmarkTexture, loadLandmarkArt } from './landmarkArt.ts';
+import { gardenImage, loadGarden } from './gardenArt.ts';
+import { planGardenRegion, planGardenWall, type GardenPiece } from './gardenPlan.ts';
+import { GARDEN_TOWER_HEIGHT, LANDMARK_HEIGHT, landmarkTexture, loadLandmarkArt } from './landmarkArt.ts';
 import { mapRoad } from './mapPasses.ts';
 import { CastleOmen, loadOmenArt, omenArtReady, type OmenStage } from './castleOmen.ts';
 import { buildIslandsGeometry } from './islandsGeometry.ts';
+import { buildDistrictsGeometry } from './districtsGeometry.ts';
 import { paintMist } from './mapWoods.ts';
 import { MapHomeUi, type HomeUiHandlers, type HomeUiState } from './mapHomeUi.ts';
 import { MapBuild } from './mapBuild.ts';
@@ -112,7 +115,7 @@ import {
   midKingdomAlpha,
   nameAlpha,
   nameScale,
-  siteArcPositions,
+  siteSpots,
   territoryEdgeRuns,
 } from './mapDeclutter.ts';
 import {
@@ -373,6 +376,9 @@ export class SeasonMapScene extends AtlasScene {
   private readonly sitePos = new Map<string, Pt>();
   /** The painted ground and river crossings, replaced together. */
   private land: Phaser.GameObjects.Image[] = [];
+  /** Royal garden: the pieces of each region, and the rocks between two lands. */
+  private readonly garden = new Map<string, readonly GardenPiece[]>();
+  private wallArt: Phaser.GameObjects.Image[] = [];
   /** Regions whose sites and decorations are on the map. */
   private readonly drawnRegions = new Set<string>();
   /** Own sites' sprites (`regionId:position`): faded while nothing is built, with a level badge once built. */
@@ -468,9 +474,11 @@ export class SeasonMapScene extends AtlasScene {
     private readonly onSelect: (regionId: string | null) => void,
   ) {
     const geo = view_.season.kingdomsMap
-      ? view_.season.kingdomsMap.islands
-        ? buildIslandsGeometry(view_.regions, view_.season.kingdomsMap.islands)
-        : buildKingdomsGeometry(view_.regions)
+      ? view_.season.kingdomsMap.districts
+        ? buildDistrictsGeometry(view_.regions, view_.season.kingdomsMap.districts)
+        : view_.season.kingdomsMap.islands
+          ? buildIslandsGeometry(view_.regions, view_.season.kingdomsMap.islands)
+          : buildKingdomsGeometry(view_.regions)
       : buildSeasonGeometry(view_.regions);
     const fit = geo.land ? [geo.land.w * 1.08, geo.land.h * 1.1] : [geo.size * 0.96, geo.size * 0.98];
     super(host, pixelRatio, geo.size, geo.size, fit[0] as number, fit[1] as number, 1, {
@@ -493,7 +501,8 @@ export class SeasonMapScene extends AtlasScene {
   preload() {
     loadBiomes(this);
     loadSeasonEnvironment(this);
-    loadLandmarkArt(this);
+    loadLandmarkArt(this, !!this.geo.garden);
+    if (this.geo.garden) loadGarden(this);
     preloadMapSoldiers(this);
     loadSeasonBuildings(this, true);
     // Colours 4–11 are palette swaps of the blue sheets (factionArt.ts).
@@ -579,6 +588,7 @@ export class SeasonMapScene extends AtlasScene {
       this.firstLand?.ground?.destroy();
       this.firstLand = yield* this.paintGround();
     } while (known !== seen());
+    for (let i = 0; this.geo.garden && i < this.view_.regions.length; i++) yield this.gardenOf(i);
     for (const k of this.view_.kingdoms) {
       if (this.textures.exists(CAPITAL_KEY)) yield buildingVariant(this, k.color, CAPITAL_KEY);
       if (this.textures.exists(HOUSE_KEY)) yield buildingVariant(this, k.color, HOUSE_KEY);
@@ -2237,6 +2247,54 @@ export class SeasonMapScene extends AtlasScene {
     return { ground, rivers };
   }
 
+  /** What grows in region `i`, planned once: while the map opens, or when the land is discovered. */
+  private gardenOf(i: number): readonly GardenPiece[] {
+    const { regions, roads, season } = this.view_;
+    const r = this.region(i);
+    const plan = season.kingdomsMap?.districts;
+    const centre = this.geo.centres[i];
+    if (!plan || !centre || r.fog === 'unseen') return [];
+    const have = this.garden.get(r.id);
+    if (have) return have;
+    const room = innerRadius(this.geo.cells[i] ?? [], centre);
+    const pieces = planGardenRegion(
+      this.geo,
+      plan,
+      r,
+      i,
+      roads,
+      new Map(regions.map((x, k) => [x.id, k])),
+      [
+        ...siteSpots(centre, room, r.sites?.length ?? 0, r.isCapital, SITE_STEP),
+        // Buildings stand here once they are built.
+        ...Array.from({ length: r.slotCount ?? 0 }, (_, k) => this.slotPos(r.id, k)).filter(
+          (p) => p !== null,
+        ),
+      ],
+      (this.firstLand?.rivers ?? this.rivers).find((v) => v.region === i)?.pts,
+    );
+    this.garden.set(r.id, pieces);
+    return pieces;
+  }
+
+  /** The rocks between two lands: under the mist until one of the two is seen. */
+  private drawGardenWalls() {
+    for (const o of this.wallArt) o.destroy();
+    this.wallArt = [];
+    const index = new Map(this.view_.regions.map((r, i) => [r.id, i]));
+    for (const [a, b] of this.view_.season.kingdomsMap?.walls ?? []) {
+      const [ia, ib] = [index.get(a) ?? -1, index.get(b) ?? -1];
+      const hidden = this.region(ia).fog === 'unseen' && this.region(ib).fog === 'unseen';
+      for (const p of planGardenWall(this.geo, ia, ib)) {
+        const img = gardenImage(this, p);
+        if (!img) return;
+        if (hidden) img.setDepth(1.5 + p.y / 1e4);
+        this.world.add(img);
+        this.wallArt.push(img);
+      }
+    }
+  }
+
   /** Regions whose ground and sites are known but not drawn yet. */
   private hasNewLand() {
     return this.view_.regions.some((r) => r.fog !== 'unseen' && !this.drawnRegions.has(r.id));
@@ -2244,6 +2302,7 @@ export class SeasonMapScene extends AtlasScene {
 
   /** Decorations by terrain, then site markers with ★ (castles and houses: `drawBuildings`). */
   private drawRegionsArt() {
+    if (this.geo.garden) this.drawGardenWalls();
     this.view_.regions.forEach((r, i) => {
       if (r.fog === 'unseen' || this.drawnRegions.has(r.id)) return;
       this.drawnRegions.add(r.id);
@@ -2256,7 +2315,14 @@ export class SeasonMapScene extends AtlasScene {
       if (r.sites?.length) {
         occupied.push(...this.drawSites(r, centre, room, r.isCapital));
       }
-      if (r.terrain) this.decorate(r.terrain, centre, room, rng, occupied);
+      if (this.geo.garden)
+        for (const p of this.gardenOf(i)) {
+          const img = gardenImage(this, p);
+          if (!img) break;
+          this.shadow(p.x, p.y - 2, p.w * 0.8);
+          this.world.add(img);
+        }
+      else if (r.terrain) this.decorate(r.terrain, centre, room, rng, occupied);
     });
   }
 
@@ -2440,9 +2506,7 @@ export class SeasonMapScene extends AtlasScene {
   private drawSites(r: MapViewRegion, [cx, cy]: Pt, room: number, capital: boolean): Pt[] {
     const sites = r.sites ?? [];
     const n = sites.length;
-    const spots = siteArcPositions([cx, cy], room, n, capital, SITE_STEP).map(([x, y]) =>
-      capital ? ([cx + (x - cx) * 1.1, y - (y < cy - 25 ? 10 : 0)] as Pt) : ([x, y] as Pt),
-    );
+    const spots = siteSpots([cx, cy], room, n, capital, SITE_STEP);
     // The castle is far bigger than a house: its sites stand in a row in front of it.
     if (this.view_.landmarks?.places.some((p) => p.kind === 'castle' && p.regionId === r.id))
       spots.forEach((p, k) => {
@@ -2832,13 +2896,14 @@ export class SeasonMapScene extends AtlasScene {
     const place = this.view_.landmarks?.places.find((p) => p.regionId === regionId);
     if (!place) return false;
     const owner = place.ownerId ? this.ownerOf.get(place.ownerId) : undefined;
-    const key = landmarkTexture(this, place.kind, owner?.color ?? null);
+    const key = landmarkTexture(this, place.kind, owner?.color ?? null, !!this.geo.garden);
     if (!key) return false;
     const castle = place.kind === 'castle';
     // Alone on its island the castle has room to be the largest building of the map.
     const grow = castle && this.geo.bridges ? 1.5 : 1;
-    const h = LANDMARK_HEIGHT[place.kind] * grow;
-    this.shadow(cx, cy + 8, castle ? 104 * grow : 40, this.castles);
+    const lit = !castle && this.geo.garden;
+    const h = lit ? GARDEN_TOWER_HEIGHT : LANDMARK_HEIGHT[place.kind] * grow;
+    this.shadow(cx, cy + 8, castle ? 104 * grow : lit ? 74 : 40, this.castles);
     const img = this.add
       .image(cx, cy + 14, key)
       .setOrigin(0.5, 1)
@@ -2847,7 +2912,8 @@ export class SeasonMapScene extends AtlasScene {
     this.landmarks.set(index, img);
     this.world.add(img);
     this.castles.push(img);
-    if (owner) {
+    // The garden tower's own pennant already flies the holder's colour.
+    if (owner && !lit) {
       const flag = this.add
         .sprite(
           cx + (castle ? 30 : 12),

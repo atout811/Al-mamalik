@@ -10,7 +10,7 @@ pnpm --filter @mamalik/client playtest      # second terminal, or the playtest-c
 ```
 
 Open `http://127.0.0.1:5180/?playtest=bot1` (`bot2`, `bot3`… for the others, one tab each). The flags above are the rules of a real new
-season; without them you get older rules. `--speed 360` makes a game day last four minutes, and is the default.
+season; without them you get older rules. `--map districts` is the next season's map. `--speed 360` makes a game day last four minutes, and is the default.
 
 - `--reset` starts over. Without it the season, players and clock continue.
 - A second run beside another: set `PLAYTEST_DIR`, `PLAYTEST_API_PORT` and `PLAYTEST_CLIENT_PORT` for both commands. Never stop or

@@ -8,7 +8,11 @@ import { buildApp } from '../../../server/src/app.ts';
 import { supabaseVerifier } from '../../../server/src/auth.ts';
 import { placeBeast } from '../../../server/src/services/beastEvent.ts';
 import { createRoom, joinRoom, setSeasonSettings, startSeason } from '../../../server/src/services/rooms.ts';
-import { islandsMapMaker, kingdomsMapMaker } from '../../../server/src/services/seasonMap.ts';
+import {
+  islandsMapMaker,
+  kingdomsMapMaker,
+  districtsMapMaker,
+} from '../../../server/src/services/seasonMap.ts';
 import { createTestDb } from '../../../server/src/test/testDb.ts';
 import { tick } from '../tick.ts';
 import { playtestVerifier } from './auth.ts';
@@ -37,7 +41,7 @@ const { values } = parseArgs({
     /** Seed the new season with the Combat V6 ruleset (12 single fighters, sim_version 10). */
     'combat-v6': { type: 'boolean' },
     'daily-clash': { type: 'boolean' },
-    /** Prototype map: `kingdoms` or `islands`. Default: the round map. */
+    /** Prototype map: `kingdoms`, `islands` or `districts`. Default: the round map. */
     map: { type: 'string' },
     landmarks: { type: 'boolean' },
     eras: { type: 'boolean' },
@@ -149,7 +153,11 @@ try {
       owner,
       room.id,
       startsAt,
-      { kingdoms: kingdomsMapMaker, islands: islandsMapMaker }[values.map ?? ''],
+      {
+        kingdoms: kingdomsMapMaker,
+        islands: islandsMapMaker,
+        districts: districtsMapMaker,
+      }[values.map ?? ''],
       undefined,
       values['daily-clash'] ?? false,
       values.landmarks ?? false,

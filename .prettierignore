@@ -7,6 +7,7 @@ docs/
 
 # generated atlas data, kept compact because players download it
 apps/client/public/assets/v6/characters/*.json
+packages/shared/src/config/districtLayouts.json
 
 .claude/worktrees/
 .playtest/

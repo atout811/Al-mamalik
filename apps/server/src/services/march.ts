@@ -93,6 +93,7 @@ import {
   placeUnderCap,
   placeWithCapitalOverflow,
   protectRegion,
+  assertNotReserved,
   isCoreRegion,
   protectedUntil,
   coreLootShieldUntil,
@@ -250,6 +251,7 @@ async function previewMarchPlain(
   await assertMarchUnshielded(db, kingdomId, target.owner_kingdom_id, now);
   await assertEraWar(db, kingdomId, target.owner_kingdom_id, now);
   await assertLandmarkOpen(db, target.id, now);
+  await assertNotReserved(db, kingdomId, target.id);
   const units = Object.fromEntries(Object.entries(cmd.units).filter(([, n]) => (n ?? 0) > 0)) as SimCounts;
   if (armyTotal(units) <= 0) throw new ApiError(409, 'bad_units');
   const edges = await db.query<{ region_a: string; region_b: string; crosses_river: boolean }>(
@@ -340,6 +342,7 @@ export async function previewArmyAttack(
     await assertMarchUnshielded(db, kingdomId, target.owner_kingdom_id, now);
     await assertEraWar(db, kingdomId, target.owner_kingdom_id, now);
     await assertLandmarkOpen(db, target.id, now);
+    await assertNotReserved(db, kingdomId, target.id);
     const route = await returningRoute(db, army, context, targetRegionId, now);
     const units = await armyUnits(db, armyId);
     if (!armyTotal(units)) throw new ApiError(409, 'bad_units');
@@ -699,6 +702,7 @@ export async function startMarch(
     await assertMarchUnshielded(tx, kingdomId, target.owner_kingdom_id, now);
     await assertEraWar(tx, kingdomId, target.owner_kingdom_id, now);
     await assertLandmarkOpen(tx, target.id, now);
+    await assertNotReserved(tx, kingdomId, target.id);
     await assertOneArmy(tx, kingdomId, target.id);
 
     const units =
