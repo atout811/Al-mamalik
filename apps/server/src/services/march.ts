@@ -64,6 +64,7 @@ import {
   type TerrainId,
   type UtcMillis,
   isV6Unit,
+  den,
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
@@ -103,7 +104,14 @@ import {
   startCoreLootShield,
   type SideLosses,
 } from './arrivalV6.ts';
-import { assaultBusyUntil, holdAtBorder, kingdomHasAssault, type FoughtAssault } from './assaultHold.ts';
+import {
+  assaultBusyUntil,
+  holdAtBorder,
+  kingdomHasAssault,
+  type Fought,
+  type FoughtDen,
+} from './assaultHold.ts';
+import { denAt } from './den.ts';
 import { addInbox, resolveWarning } from './inbox.ts';
 import { awardBattleObjectives, rankingV6 } from './scoreV6.ts';
 import { seasonClock, seasonClashClock, seasonIsCombatV6 } from './clock.ts';
@@ -827,7 +835,15 @@ export async function startMarch(
         [kingdomId, armyId, JSON.stringify(storedCells), iso(now)],
       );
 
-    const payload = { armyId, kingdomId, legId, otherKingdomId: target.owner_kingdom_id };
+    // What he saw when he sent them is what they meet, however the kingdom grows meanwhile.
+    const bandits = target.owner_kingdom_id ? null : await denAt(tx, kingdomId, target.id, now);
+    const payload = {
+      armyId,
+      kingdomId,
+      legId,
+      otherKingdomId: target.owner_kingdom_id,
+      ...(bandits ? { den: bandits } : {}),
+    };
     // A staged clash season settles every march at 21:00 in the journal transaction, not on arrival.
     const arriveEvent = clash
       ? null
@@ -1371,7 +1387,7 @@ export async function completeArrival(
   firesAt: UtcMillis,
   _guardRemaining?: Map<string, number>,
   /** The battle this army waited for at the border, already fought. */
-  fought?: FoughtAssault,
+  fought?: Fought,
 ): Promise<string | null> {
   const armyId = typeof payload.armyId === 'string' ? payload.armyId : null;
   if (!armyId) throw new Error('army_arrives: payload has no armyId');
@@ -1435,8 +1451,35 @@ export async function completeArrival(
   return completeArrivalV6(tx, a, region, units, payload, firesAt, fought);
 }
 
+/** A den in the same words. Its bandits are counted nowhere: they fall with the land, or build it anew by tomorrow. */
+function denResult({ outcome, setup, log }: FoughtDen, aid: AidRow | null) {
+  const sent = setup.troops.find((t) => t.ally);
+  const left = !aid
+    ? 0
+    : sent && den.DEN_UNIT[sent.squad] === aid.unit
+      ? Math.max(0, aid.count - (sent.men - (outcome.ally ?? 0)))
+      : aid.count;
+  const nobody = Object.fromEntries(V6_UNITS.map((u) => [u, { lost: 0 }])) as Record<
+    V6Unit,
+    { lost: number }
+  >;
+  const byType = { ...nobody };
+  for (const u of V6_UNITS)
+    byType[u] = { lost: (outcome.lost[u] ?? 0) + (aid?.unit === u ? aid.count - left : 0) };
+  return {
+    result: {
+      winner: outcome.won ? ('attacker' as const) : ('defender' as const),
+      attacker: { byType },
+      defender: { byType: nobody },
+    },
+    allied: { attacker: left, defender: 0 },
+    log,
+  };
+}
+
 /** An assault told in the words of the older battles, so what follows a battle is the same for both. */
-function assaultResult(f: FoughtAssault, attackAid: AidRow | null, defenceAid: AidRow | null) {
+function assaultResult(f: Fought, attackAid: AidRow | null, defenceAid: AidRow | null) {
+  if ('den' in f) return denResult(f, attackAid);
   const { outcome, setup, log } = f;
   // An allied squad that came or left while it was played was not in it.
   const standing = (row: AidRow | null, sent: assault.Ally | null | undefined, left: number) =>
@@ -1478,7 +1521,7 @@ async function completeArrivalV6(
   units: SimCounts,
   payload: Record<string, unknown>,
   firesAt: UtcMillis,
-  held?: FoughtAssault,
+  held?: Fought,
 ): Promise<string | null> {
   const defenderId = region.owner_kingdom_id;
   const byHand = await kingdomHasAssault(tx, a.kingdom_id);
@@ -1520,7 +1563,13 @@ async function completeArrivalV6(
           attackerId: a.kingdom_id,
           defenderId,
           region,
-          arrival: payload,
+          // The den as it was when the army left; one that became free on the way is met as it is now.
+          arrival: {
+            ...payload,
+            den: defenderId
+              ? undefined
+              : (payload.den ?? (await denAt(tx, a.kingdom_id, region.id, firesAt)) ?? undefined),
+          },
           tripRef: tripRef(a),
         },
         firesAt,

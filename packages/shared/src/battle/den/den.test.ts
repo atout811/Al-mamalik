@@ -1,14 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { seeded, type Grade, type Squad } from '../turns/duel.ts';
-import { HANDS } from '../turns/bots.ts';
-import { greedy, rate, reads, rotates, stubborn } from './bots.ts';
+import { DEN, DEN_VERSION, type Grade, type Shape, type Spot, type Squad } from '../../config/den.ts';
+import { greedy, HANDS, lead, rate, reads, rotates, stubborn } from './bots.ts';
+import {
+  goesOn,
+  logOf,
+  obey,
+  OrdersSchema,
+  outcomeOf,
+  replay,
+  start,
+  type Order,
+  type Setup,
+} from './orders.ts';
 import {
   advance,
   answer,
   banditsFor,
   burnTick,
   crew,
-  DEN,
   denOf,
   dismiss,
   endAttack,
@@ -35,9 +44,7 @@ import {
   worth,
   type Muster,
   type Raid,
-  type Shape,
-  type Spot,
-} from './den.ts';
+} from './rules.ts';
 
 const PERFECT: Grade[] = ['perfect'];
 const THREE: Grade[] = ['perfect', 'perfect', 'perfect'];
@@ -45,7 +52,7 @@ const DEN0: Shape = { road: 'towers', entry: 'gate', yard: 'horses' };
 const never = () => 0.999;
 const always = () => 0;
 const ARMY: Squad[] = ['haddam', 'shoela', 'watar'];
-const raid = (picked = ARMY): Raid => newRaid(share(picked), DEN0, seeded(3));
+const raid = (picked = ARMY): Raid => newRaid(share(picked), DEN0, 3);
 const [HADDAM, SHOELA, WATAR] = [0, 1, 2];
 const bandits = (d: Raid) => d.posts.reduce((n, p) => n + crew(p), 0);
 
@@ -58,6 +65,7 @@ describe('the bandits den', () => {
 
   it('sends men to the post that was struck, and leaves the other one easier to break', () => {
     const d = raid();
+    d.raised = ['left'];
     const before = bandits(d);
     const easy = worth(d, HADDAM, 'mid', 1).damage;
     const hit = strike(d, HADDAM, 'left', THREE);
@@ -105,7 +113,7 @@ describe('the bandits den', () => {
   it('pours oil from a gate that is manned, on those below it only', () => {
     const at = (squad: number, men: number) => {
       const d = raid();
-      advance(d, never);
+      advance(d);
       post(d, 'mid').men = men;
       return strike(d, squad, 'mid', THREE).oiled;
     };
@@ -145,21 +153,21 @@ describe('the bandits den', () => {
     expect(strike(d, HADDAM, 'right', THREE).broken).toBe(true);
     expect(through(d)).toBe(true);
     const away = bandits(d);
-    advance(d, never);
+    advance(d);
     expect(d.stage).toBe(1);
     expect(post(d, 'mid').men).toBe(13 + Math.round(away * DEN.joins));
   });
 
   it('is won with the chief, and he rides away while his horses are there', () => {
     const d = raid();
-    advance(d, never);
-    advance(d, never);
+    advance(d);
+    advance(d);
     expect(through(d)).toBe(false);
-    for (let i = 0; i < DEN.flee; i++) endRound(d, never);
+    for (let i = 0; i < DEN.flee; i++) endRound(d);
     expect(outcome(d)).toBe('fled');
     d.flee = 3;
     post(d, 'right').life = 0;
-    endRound(d, never);
+    endRound(d);
     expect(d.flee).toBeNull();
     expect(outcome(d)).toBeNull();
     post(d, 'mid').life = 0;
@@ -168,8 +176,8 @@ describe('the bandits den', () => {
 
   it('sends the men of a tent that burnt down to their chief', () => {
     const d = raid();
-    advance(d, never);
-    advance(d, never);
+    advance(d);
+    advance(d);
     const before = bandits(d);
     Object.assign(post(d, 'left'), { life: 5, burn: { turns: 1, hit: 20 } });
     burnTick(d);
@@ -186,7 +194,7 @@ describe('the bandits den', () => {
       return DEN.army - total(d);
     };
     expect(lost(13)).toBeGreaterThan(lost(5));
-    const d = newRaid(share(['sanad', 'haddam', 'watar']), DEN0, seeded(1));
+    const d = newRaid(share(['sanad', 'haddam', 'watar']), DEN0, 1);
     d.raised = ['left'];
     const [a] = nextAttacks(d, never);
     expect(a && endAttack(d, a, ['perfect', 'perfect'])).toBe(true);
@@ -197,7 +205,7 @@ describe('the bandits den', () => {
     expect(share(['sanad', 'haddam', 'watar']).map((t) => t.men)).toEqual([34, 33, 33]);
     expect(total(raid())).toBe(100);
     for (let i = 0; i < 8; i++) {
-      const d = newRaid(share(['sanad']), denOf(i), never);
+      const d = newRaid(share(['sanad']), denOf(i), 1);
       let men = 0;
       for (const place of ['road', 'entry', 'yard'] as const)
         men += planOf(d.shape, place).reduce((n, [, , m]) => n + m, 0);
@@ -209,7 +217,7 @@ describe('the bandits den', () => {
   it('lets a crowded post strike second, past the road only, until one of the two is broken up', () => {
     const d = raid();
     expect(d.raised).toHaveLength(1);
-    advance(d, never);
+    advance(d);
     expect(d.raised).toHaveLength(2);
     const [first, second] = nextAttacks(d, never);
     expect([first?.part, second?.part]).toEqual([1, DEN.second]);
@@ -260,7 +268,7 @@ describe('the bandits den', () => {
             { squad: 'watar', men: 100 - men },
           ],
           DEN0,
-          never,
+          1,
         ),
         0,
         'mid',
@@ -285,7 +293,7 @@ describe('the bandits den', () => {
     expect(at('men').kills).toBeGreaterThan(at('base').kills);
     expect(at('base').damage).toBeGreaterThan(at('men').damage);
     const d = raid();
-    advance(d, never);
+    advance(d);
     d.raised = ['mid'];
     const hit = strike(d, SHOELA, 'mid', PERFECT, { q: 1, part: 'load' });
     expect(hit.spilt).toBe(true);
@@ -313,11 +321,11 @@ describe('the bandits den', () => {
     expect([25, 50, 100].map((n) => sizeOf(n).places.length)).toEqual([1, 2, 3]);
     for (const size of [20, 25, 37, 38, 50, 67, 68, 85, 100])
       for (let i = 0; i < 8; i++) {
-        const d = newRaid(share(['haddam'], size), denOf(i), never, size);
+        const d = newRaid(share(['haddam'], size), denOf(i), 1, size);
         let men = bandits(d);
         while (d.stage < d.places.length - 1) {
           d.posts.forEach((p) => (p.men = 0));
-          advance(d, never);
+          advance(d);
           men += bandits(d);
         }
         expect(Math.abs(men - size)).toBeLessThanOrEqual(3);
@@ -326,7 +334,7 @@ describe('the bandits den', () => {
 
   it('costs a small army about the same share of its men as a large one', () => {
     const share25 = share(['sanad', 'haddam', 'watar'], 25);
-    const d = newRaid(share25, DEN0, never, 25);
+    const d = newRaid(share25, DEN0, 1, 25);
     const [a] = nextAttacks(d, never);
     if (a) takeBlow(d, a, 'miss');
     expect(total(d)).toBeGreaterThan(25 / 2);
@@ -338,7 +346,7 @@ describe('the bandits den', () => {
 
   it('can be won by a starting army of 25, and still asks for a plan', () => {
     const won = (army: number, head = reads) =>
-      rate(share(['sanad', 'sakhr', 'haddam', 'watar'], army), HANDS.average, head, 160, undefined, 25).won;
+      rate(share(['sanad', 'sakhr', 'haddam', 'watar'], army), HANDS.average, head, 160, 25).won;
     expect(won(25)).toBeGreaterThan(0.7);
     expect(won(100)).toBeGreaterThan(0.95);
     for (const habit of [greedy, stubborn, rotates]) expect(won(25, habit)).toBeLessThan(0.5);
@@ -351,5 +359,92 @@ describe('the bandits den', () => {
     expect(won('good', reads)).toBeGreaterThan(0.9);
     for (const habit of [greedy, stubborn, rotates]) expect(won('average', habit)).toBeLessThan(0.45);
     expect(won('masher', reads)).toBeLessThan(0.4);
+  });
+});
+
+describe('a raid told by its orders', () => {
+  const troops = share(['sanad', 'sakhr', 'haddam', 'shoela', 'balsam', 'watar', 'barq']);
+  const setup = (size = 100, shape = 5): Setup => ({ shape: denOf(shape), size, troops });
+
+  it('ends the same way every time, and its orders pass through the database unharmed', () => {
+    for (let i = 0; i < 24; i++) {
+      const s = setup([25, 50, 100][i % 3], i);
+      const { d, orders } = lead(s, 91 + i, i % 2 ? HANDS.average : HANDS.good, i % 4 ? reads : rotates);
+      const kept = OrdersSchema.parse(JSON.parse(JSON.stringify(orders)));
+      expect(replay(s, 91 + i, kept)).toEqual(d);
+      expect(outcome(d)).not.toBeNull();
+    }
+  });
+
+  it('stands where it was left, on his turn or on theirs', () => {
+    const s = setup();
+    const { orders } = lead(s, 7, HANDS.good, reads);
+    const d = start(s, 7);
+    orders.forEach((o, i) => {
+      expect(d.theirs).toBe(o.do === 'guard');
+      expect(replay(s, 7, orders.slice(0, i))).toEqual(d);
+      expect(obey(d, o)).toBe(true);
+    });
+  });
+
+  it('refuses what cannot be done, and changes nothing by it', () => {
+    const d = start(setup(), 7);
+    const before = structuredClone(d);
+    const bad: Order[] = [
+      { do: 'guard', grades: [['perfect']] },
+      { do: 'hit', id: 2, at: 'left', grades: ['perfect'] },
+      { do: 'hit', id: 1, at: 'left', grades: ['perfect'] },
+      { do: 'hit', id: 12, at: 'left', grades: ['perfect'] },
+      { do: 'throw', id: 1, at: 'mid', part: 'load', ms: 900, pelts: 2 },
+      { do: 'heal', id: 4, men: [0, 0] },
+    ];
+    for (const o of bad) expect(obey(d, o)).toBe(false);
+    expect(d).toEqual(before);
+  });
+
+  it('lets nobody heal more than call, nor more than fell', () => {
+    const s = setup();
+    const d = start(s, 7);
+    d.troops.forEach((t) => (t.men -= 2));
+    d.wounded = 5;
+    obey(d, { do: 'heal', id: 4, men: Array.from({ length: 60 }, (_, i) => i % 7) });
+    expect(d.troops.reduce((n, t) => n + t.full - t.men, 0)).toBeGreaterThanOrEqual(14 - 5);
+  });
+
+  it('gives a level its weight, on both sides of the blow', () => {
+    const s = setup();
+    const high = { ...s, troops: s.troops.map((t) => ({ ...t, level: 5 })) };
+    expect(worth(start(high, 1), 2, 'mid', 1).damage).toBeGreaterThan(worth(start(s, 1), 2, 'mid', 1).damage);
+    const lost = (x: Setup) => {
+      const d = start(x, 1);
+      d.raised = ['mid'];
+      const [a] = nextAttacks(d);
+      if (a) takeBlow(d, a, 'miss');
+      return 100 - total(d);
+    };
+    expect(lost(high)).toBeLessThan(lost(s));
+  });
+
+  it('goes home when it is called back or left half way, and only on its own turn', () => {
+    const s = setup();
+    const { orders } = lead(s, 7, HANDS.good, reads);
+    const half = replay(s, 7, orders.slice(0, 3));
+    expect(outcomeOf(half)).toMatchObject({ end: 'left', won: false });
+    const theirs = orders.findIndex((o) => o.do === 'guard');
+    expect(obey(replay(s, 7, orders.slice(0, theirs)), { do: 'leave' })).toBe(false);
+    const d = replay(s, 7, orders.slice(0, theirs + 1));
+    expect(obey(d, { do: 'leave' })).toBe(true);
+    expect(outcome(d)).toBe('left');
+    expect(logOf(s, 7, orders, d)).toMatchObject({
+      sim_version: DEN_VERSION,
+      summary: { winner: 'defender' },
+    });
+  });
+
+  it('lets nobody take back what he did', () => {
+    const { orders } = lead(setup(), 7, HANDS.good, reads);
+    expect(goesOn(orders.slice(0, 2), orders)).toBe(true);
+    expect(goesOn(orders, orders.slice(0, 2))).toBe(false);
+    expect(goesOn(orders.slice(0, 2), [{ do: 'leave' }, ...orders.slice(1)])).toBe(false);
   });
 });

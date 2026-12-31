@@ -5,6 +5,7 @@
  */
 import { REGION_TROOPS_SQL } from './armyRoster.ts';
 import { readAssaults } from './assault.ts';
+import { densInSight } from './den.ts';
 import { randomUUID } from 'node:crypto';
 import {
   clockOf,
@@ -34,6 +35,8 @@ import {
   type SeasonMapView,
   type UtcMillis,
   seasonHasAssault,
+  seasonHasDens,
+  type DenView,
   seasonHasBattleKit,
   seasonHasBattlePlan,
   seasonHasWarRules,
@@ -80,6 +83,8 @@ export const LIVE_SEASON = {
   warRules: true,
   /** Built 2026-12-31, closed until Hesham opens it. */
   assault: false,
+  /** Built 2026-12-31, only with `assault`; closed until Hesham opens it. */
+  den: false,
 } as const;
 
 /** Writes the plan's regions, roads, sites, slots and bandits; returns the new region ids by plan index. */
@@ -443,6 +448,15 @@ export async function readSeasonMap(
       })
     : null;
 
+  const dens =
+    kingdomId && seasonHasDens(calendar?.config)
+      ? await densInSight(
+          db,
+          kingdomId,
+          regions.filter((r) => !r.owner_kingdom_id && visible.has(r.id)),
+          now,
+        )
+      : new Map<string, DenView>();
   const view: MapViewRegion[] = regions.map((r) => {
     const scout = scoutByRegion.get(r.id);
     const sharedScout = sharedReports.get(r.id);
@@ -518,6 +532,7 @@ export async function readSeasonMap(
         burned: burned.get(r.id) ?? null,
         ...(mine && r.refill_off ? { refillOff: true as const } : {}),
         ...(!r.owner_kingdom_id && r.core_of_kingdom_id ? { reservedFor: r.core_of_kingdom_id } : {}),
+        ...(dens.has(r.id) ? { den: dens.get(r.id) as DenView } : {}),
       };
     }
     const seen = memory.get(r.id);
@@ -576,6 +591,7 @@ export async function readSeasonMap(
       ...(seasonHasBattlePlan(calendar?.config) ? { battlePlan: true as const } : {}),
       ...(seasonHasWarRules(calendar?.config) ? { warRules: true as const } : {}),
       ...(seasonHasAssault(calendar?.config) ? { assault: true as const } : {}),
+      ...(seasonHasDens(calendar?.config) ? { den: true as const } : {}),
       ...(dailyClash ? { dailyClash: true } : {}),
     },
     ...(expedition ? { expedition } : {}),

@@ -47,7 +47,7 @@ import {
   type UtcMillis,
 } from '@mamalik/shared';
 import {
-  AssaultOrdersCommand,
+  WaitingOrdersCommand,
   AssaultStartCommand,
   BeastFinishCommand,
   BeastStartCommand,
@@ -157,6 +157,8 @@ export interface AppDeps {
   readonly warRules?: boolean;
   /** New seasons get battles played by hand on prepared land (2026-12-31). Real rooms: `LIVE_SEASON`. */
   readonly assault?: boolean;
+  /** With `assault`: free land is held by dens stormed in turns (2026-12-31). Real rooms: `LIVE_SEASON`. */
+  readonly den?: boolean;
   readonly mapSeed?: () => string;
   /** Secret battle seeds (tests inject a fixed one). */
   readonly newSeed?: () => string;
@@ -340,6 +342,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         deps.battlePlan,
         deps.warRules,
         deps.assault,
+        deps.den,
       ),
     };
   });
@@ -410,10 +413,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     armyRoute(req, (k, at) => startAssault(deps.db, k, AssaultStartCommand.parse(req.body).assaultId, at)),
   );
   app.post('/rooms/:roomId/assaults/orders', (req) =>
-    armyRoute(req, (k, at) => saveAssault(deps.db, k, AssaultOrdersCommand.parse(req.body), at)),
+    armyRoute(req, (k, at) => saveAssault(deps.db, k, WaitingOrdersCommand.parse(req.body), at)),
   );
   app.post('/rooms/:roomId/assaults/finish', (req) =>
-    armyRoute(req, (k, at) => finishAssault(deps.db, k, AssaultOrdersCommand.parse(req.body), at)),
+    armyRoute(req, (k, at) => finishAssault(deps.db, k, WaitingOrdersCommand.parse(req.body), at)),
   );
   app.get('/rooms/:roomId/defence', (req) => armyRoute(req, (k) => readDefencePlans(deps.db, k)));
   app.put('/rooms/:roomId/defence', (req) =>
