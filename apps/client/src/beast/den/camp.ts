@@ -30,10 +30,10 @@ export const KINDS: readonly Kind[] = ['tower', 'ledge', 'barricade', 'gate', 'w
 export const FOES: readonly FoeKind[] = ['raider', 'archer', 'brute', 'chief', 'rider'];
 /** How wide each post stands, and how high up its men may stand on it. */
 const BUILD: Record<Kind, { w: number; up: number; on: number }> = {
-  tower: { w: 118, up: 74, on: 3 },
-  ledge: { w: 126, up: 52, on: 2 },
+  tower: { w: 118, up: 74, on: 4 },
+  ledge: { w: 126, up: 52, on: 4 },
   barricade: { w: 138, up: 0, on: 0 },
-  gate: { w: 158, up: 92, on: 4 },
+  gate: { w: 158, up: 92, on: 6 },
   wall: { w: 128, up: 0, on: 0 },
   fence: { w: 128, up: 0, on: 0 },
   tent: { w: 126, up: 0, on: 0 },
@@ -135,8 +135,8 @@ export class Camp {
   }
 
   private sort(p: Post, i: number): FoeKind {
-    if (p.kind === 'pen') return i < 2 ? 'rider' : 'raider';
-    if (p.onset === 'rocks') return i < 2 ? 'brute' : 'raider';
+    if (p.kind === 'pen') return i < 3 ? 'rider' : 'raider';
+    if (p.onset === 'rocks') return i < 3 ? 'brute' : 'raider';
     return p.onset === 'arrows' ? 'archer' : 'raider';
   }
 
@@ -183,17 +183,23 @@ export class Camp {
     const { up, on } = BUILD[v.kind];
     if (v.kind === 'chief') {
       // Round their chief, most of them in front of him.
-      const a = Math.PI * (0.02 + (0.96 * (i + 0.5)) / Math.max(1, n));
-      const wide = 62 + (i % 2) * 12;
-      return { x: v.x + Math.cos(a) * wide, y: v.y - 6 + Math.sin(a) * 28, z: 0 };
+      const out = Math.min(n, 11);
+      const [k, of, wide, deep] = i < out ? [i, out, 74, 30] : [i - out, n - out, 52, 12];
+      const a = Math.PI * (0.02 + (0.96 * (k + 0.5)) / Math.max(1, of));
+      return { x: v.x + Math.cos(a) * (wide - (k % 2) * 10), y: v.y - 6 + Math.sin(a) * deep, z: 0 };
     }
     const broken = v.im?.texture.key === kindArt(v.kind, true);
-    if (i < on && !broken) return { x: v.x + (i - (Math.min(on, n) - 1) / 2) * 23, y: v.y - 2, z: up };
+    if (i < on && !broken) return { x: v.x + (i - (Math.min(on, n) - 1) / 2) * 20, y: v.y - 2, z: up };
     const k = broken ? i : i - on;
     const left = broken ? n : Math.max(0, n - on);
-    const row = Math.floor(k / 4);
-    const inRow = Math.min(4, left - row * 4);
-    return { x: v.x + ((k % 4) - (inRow - 1) / 2) * 25 + (row % 2) * 6, y: v.y + 9 + row * 13, z: 0 };
+    const cols = left > 8 ? 5 : 4;
+    const row = Math.floor(k / cols);
+    const inRow = Math.min(cols, left - row * cols);
+    return {
+      x: v.x + ((k % cols) - (inRow - 1) / 2) * (cols > 4 ? 22 : 25) + (row % 2) * 6,
+      y: v.y + 7 + row * 12,
+      z: 0,
+    };
   }
 
   /** Everybody goes to where the rules have him. Counts that differ are put right without a word. */

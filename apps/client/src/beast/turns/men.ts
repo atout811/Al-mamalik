@@ -1,4 +1,4 @@
-/** The soldiers seen from behind: sixty painted men who stand in ranks, run, raise shields, are thrown and get up. */
+/** The soldiers seen from behind: painted men who stand in ranks, run, raise shields, are thrown and get up. */
 import Phaser from 'phaser';
 import { FOOT_Y } from '../../formation/characterArt.ts';
 import { SQUADS, type Squad } from './duel.ts';
@@ -68,6 +68,15 @@ function pose(squad: Squad, clip: Clip, i: number): string {
   return `${clip}_${i}`;
 }
 
+/** How they stand: men in a row of the front squad and of the two behind it, how far apart, and how large. */
+export interface Ranks {
+  readonly front: readonly [cols: number, gap: number];
+  readonly sides: readonly [cols: number, gap: number, row: number];
+  readonly deep: number;
+  readonly size: number;
+}
+const SIXTY: Ranks = { front: [10, 35], sides: [7, 25.5, 25], deep: 62, size: 58 };
+
 export class Men {
   readonly all: Man[] = [];
   now = 0;
@@ -81,12 +90,13 @@ export class Men {
     private readonly ground: Phaser.GameObjects.Container,
     private readonly fx: Effects,
     private readonly field: { readonly w: number; readonly front: number },
-    private readonly count: number,
+    private readonly count: (squad: Squad, picked: readonly Squad[]) => number,
+    private readonly ranks = SIXTY,
   ) {}
 
   /** These squads come along, all of their men on their feet. */
   enlist(picked: readonly Squad[]): void {
-    const { scene, ground, box, field, count } = this;
+    const { scene, ground, box, field } = this;
     for (const m of this.all.splice(0)) {
       m.im.destroy();
       m.shade.destroy();
@@ -94,7 +104,7 @@ export class Men {
     this.picked = SQUADS.filter((s) => picked.includes(s));
     this.lead = null;
     for (const squad of this.picked)
-      for (let i = 0; i < count; i++) {
+      for (let i = this.count(squad, this.picked); i > 0; i--) {
         const im = new Phaser.GameObjects.Image(scene, 0, 0, `v6c:${squad}`, 'back_idle_0').setOrigin(
           0.5,
           FOOT_Y,
@@ -143,15 +153,16 @@ export class Men {
   private place(squad: Squad, i: number, n: number): { x: number; y: number } {
     const ahead = squad === this.front;
     const { w, front } = this.field;
-    const cols = ahead ? 10 : 7;
+    const { front: first, sides, deep } = this.ranks;
+    const [cols, gap] = ahead ? first : sides;
     const row = Math.floor(i / cols);
     const inRow = Math.min(cols, n - row * cols);
     const col = i % cols;
     const shift = (row % 2) * 7 - 3;
-    if (ahead) return { x: w / 2 + (col - (inRow - 1) / 2) * 35 + shift, y: front + row * 23 };
+    if (ahead) return { x: w / 2 + (col - (inRow - 1) / 2) * gap + shift, y: front + row * 23 };
     const left = this.picked.find((s) => s !== this.front) === squad;
     const mid = left ? w * 0.27 : w * 0.73;
-    return { x: mid + (col - (inRow - 1) / 2) * 25.5 + shift, y: front + 62 + row * 25 };
+    return { x: mid + (col - (inRow - 1) / 2) * gap + shift, y: front + deep + row * sides[2] };
   }
 
   /** Everyone still standing goes to his place; the ranks close over the gaps. */
@@ -289,7 +300,7 @@ export class Men {
       const i = m.hold ?? (LOOPS.has(m.clip) ? Math.floor(t) % n : Math.min(n - 1, Math.floor(t)));
       m.im.setFrame(`back_${pose(m.squad, m.clip, i)}`, false, false);
       // Nearer to the camera is a little larger.
-      const size = 58 + Math.max(-14, (m.y - this.field.front) * 0.11);
+      const size = this.ranks.size + Math.max(-14, (m.y - this.field.front) * 0.11);
       m.im
         .setDisplaySize(size, size)
         .setPosition(m.x, m.y - m.z)

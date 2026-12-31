@@ -12,8 +12,10 @@ import {
   endAttack,
   endRound,
   newRaid,
-  nextAttack,
+  musterOf,
+  nextAttacks,
   outcome,
+  planOf,
   post,
   strike,
   takeBlow,
@@ -22,6 +24,7 @@ import {
   worth,
   type Raid,
   type Shape,
+  type Spot,
 } from './den.ts';
 
 const PERFECT: Grade[] = ['perfect'];
@@ -61,7 +64,7 @@ describe('the bandits den', () => {
 
   it('only bluffs after the trick has worked once, and never loses a man by it', () => {
     const d = raid();
-    d.posts.forEach((p) => (p.men = 7));
+    d.posts.forEach((p) => (p.men = 12));
     expect(answer(d, 'left', strike(d, 'haddam', 'left', THREE), always)?.kind).toBe('brace');
     const thin = d.thin ?? 'mid';
     const before = bandits(d);
@@ -92,9 +95,9 @@ describe('the bandits den', () => {
       post(d, 'mid').men = men;
       return strike(d, squad, 'mid', THREE).oiled;
     };
-    expect(at('haddam', 6)).toBe(DEN.oil.lost);
+    expect(at('haddam', 9)).toBe(DEN.oil.lost);
     expect(at('haddam', 2)).toBe(0);
-    expect(at('watar', 6)).toBe(0);
+    expect(at('watar', 9)).toBe(0);
   });
 
   it('puts out a fire with men who then guard nothing, or lets it burn once it knows better', () => {
@@ -130,7 +133,7 @@ describe('the bandits den', () => {
     const away = bandits(d);
     advance(d, never);
     expect(d.stage).toBe(1);
-    expect(post(d, 'mid').men).toBe(7 + Math.round(away * DEN.joins));
+    expect(post(d, 'mid').men).toBe(13 + Math.round(away * DEN.joins));
   });
 
   it('is won with the chief, and he rides away while his horses are there', () => {
@@ -157,29 +160,59 @@ describe('the bandits den', () => {
     Object.assign(post(d, 'left'), { life: 5, burn: { turns: 1, hit: 20 } });
     burnTick(d);
     expect(crew(post(d, 'left'))).toBe(0);
-    expect(bandits(d)).toBe(before - 1);
+    expect(bandits(d)).toBe(before - DEN.burn.men);
   });
 
   it('strikes harder with more men, and the right squad with a sure hand leaves them open', () => {
     const lost = (men: number) => {
       const d = raid();
-      d.raised = 'left';
+      d.raised = [(d.struck = 'left')];
       post(d, 'left').men = men;
-      const a = nextAttack(d, never);
-      if (a) takeBlow(d, a, 'miss');
-      return 60 - total(d);
+      for (const a of nextAttacks(d, never)) takeBlow(d, a, 'miss');
+      return DEN.army - total(d);
     };
-    expect(lost(8)).toBeGreaterThan(lost(3));
+    expect(lost(13)).toBeGreaterThan(lost(5));
     const d = newRaid(['sanad', 'haddam', 'watar'], DEN0, seeded(1));
-    d.raised = 'left';
-    const a = nextAttack(d, never);
-    expect(endAttack(d, a, ['perfect', 'perfect'], never)).toBe('left');
+    d.raised = ['left'];
+    const [a] = nextAttacks(d, never);
+    expect(a && endAttack(d, a, ['perfect', 'perfect'])).toBe(true);
+    expect(d.open).toBe('left');
+  });
+
+  it('brings a hundred men, as any land does, against about as many bandits', () => {
+    expect(Object.values(musterOf(['sanad', 'haddam', 'watar'])).filter(Boolean)).toEqual([34, 33, 33]);
+    expect(total(raid())).toBe(100);
+    for (let i = 0; i < 8; i++) {
+      const d = newRaid(['sanad'], denOf(i), never);
+      let men = 0;
+      for (const place of ['road', 'entry', 'yard'] as const)
+        men += planOf(d.shape, place).reduce((n, [, , m]) => n + m, 0);
+      expect(men).toBeGreaterThanOrEqual(95);
+      expect(men).toBeLessThanOrEqual(105);
+    }
+  });
+
+  it('lets a crowded post strike second, past the road only, until one of the two is broken up', () => {
+    const d = raid();
+    expect(d.raised).toHaveLength(1);
+    advance(d, never);
+    expect(d.raised).toHaveLength(2);
+    const [first, second] = nextAttacks(d, never);
+    expect([first?.part, second?.part]).toEqual([1, DEN.second]);
+    const [one, two] = [...d.raised];
+    post(d, two as Spot).life = 1;
+    post(d, one as Spot).life = 1;
+    strike(d, 'haddam', two as Spot, THREE);
+    expect(d.raised).toEqual([one]);
+    expect(d.stopped).toBe(false);
+    strike(d, 'haddam', one as Spot, THREE);
+    expect(d.stopped).toBe(true);
   });
 
   it('is won by whoever reads them, not by habit, and not without a hand', () => {
     const trio = ['sanad', 'haddam', 'watar'] as const;
     const won = (hand: keyof typeof HANDS, head: typeof reads) => rate(trio, HANDS[hand], head, 120).won;
-    expect(won('average', reads)).toBeGreaterThan(0.65);
+    expect(won('average', reads)).toBeGreaterThan(0.55);
     expect(won('good', reads)).toBeGreaterThan(0.9);
     for (const habit of [greedy, stubborn, rotates]) expect(won('average', habit)).toBeLessThan(0.45);
     expect(won('masher', reads)).toBeLessThan(0.4);

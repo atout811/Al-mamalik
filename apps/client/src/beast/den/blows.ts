@@ -160,10 +160,11 @@ export async function melee(s: Stage, squad: 'haddam' | 'sanad'): Promise<void> 
   pad.show(icon(squad), 'دوس لما الدايرة تقفل');
   const target = s.foot();
   const inRow = Math.ceil(mine.length / 3);
+  const half = 48 + mine.length * 0.9;
   mine.forEach((m, i) => {
     const k = Math.floor(i / 3) - (inRow - 1) / 2;
     m.goal = {
-      x: near(target.x + (k / Math.max(1, inRow / 2)) * 56, 16),
+      x: near(target.x + (k / Math.max(1, inRow / 2)) * half, 16),
       y: target.y + 16 + (i % 3) * 19,
       speed: 420,
     };

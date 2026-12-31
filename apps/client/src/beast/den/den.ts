@@ -2,7 +2,7 @@
  * Trial: a bandits' den stormed in turns, in three places: the road, the way in, the yard. Each place has three posts
  * with men on them. The player picks a post and a squad and lands its blow by hand; the bandits answer what he did by
  * running to where they are afraid, which leaves another post thin. Once that trick has worked on them they may only
- * pretend to run. Only rules and numbers here: no drawing, no clock.
+ * pretend to run. A crowded post strikes along with the one that aims. Only rules and numbers here: no drawing, no clock.
  */
 import { CLOSE, DUEL, SQUADS, type Grade, type Rng, type Squad } from '../turns/duel.ts';
 
@@ -25,47 +25,50 @@ export const AFAR: ReadonlySet<Squad> = new Set(['sakhr', 'shoela', 'watar']);
 type Plan = readonly (readonly [Kind, Onset, number])[];
 const PLANS: Readonly<Record<string, Plan>> = {
   towers: [
-    ['tower', 'arrows', 5],
-    ['barricade', 'charge', 7],
-    ['tower', 'arrows', 5],
+    ['tower', 'arrows', 9],
+    ['barricade', 'charge', 12],
+    ['tower', 'arrows', 9],
   ],
   pass: [
-    ['ledge', 'rocks', 5],
-    ['barricade', 'charge', 7],
-    ['ledge', 'rocks', 5],
+    ['ledge', 'rocks', 9],
+    ['barricade', 'charge', 12],
+    ['ledge', 'rocks', 9],
   ],
   gate: [
-    ['tower', 'arrows', 5],
-    ['gate', 'charge', 7],
-    ['wall', 'rocks', 6],
+    ['tower', 'arrows', 10],
+    ['gate', 'charge', 13],
+    ['wall', 'rocks', 10],
   ],
   fence: [
-    ['fence', 'rocks', 6],
-    ['tower', 'arrows', 6],
-    ['fence', 'rocks', 6],
+    ['fence', 'rocks', 11],
+    ['tower', 'arrows', 11],
+    ['fence', 'rocks', 11],
   ],
   ring: [
-    ['tent', 'arrows', 5],
-    ['chief', 'charge', 8],
-    ['tent', 'arrows', 5],
+    ['tent', 'arrows', 10],
+    ['chief', 'charge', 15],
+    ['tent', 'arrows', 10],
   ],
   horses: [
-    ['tent', 'arrows', 5],
-    ['chief', 'charge', 7],
-    ['pen', 'charge', 5],
+    ['tent', 'arrows', 10],
+    ['chief', 'charge', 14],
+    ['pen', 'charge', 10],
   ],
 };
 
 export const DEN = {
+  /** As many as march on any land, shared out over the squads; with fewer than `breaks` left the army breaks. */
+  army: 100,
+  breaks: 13,
   /** Turns until the sun is down. */
-  sunset: 17,
+  sunset: 18,
   /** What a post of each place takes before it falls, and the chief. */
-  life: { road: 80, entry: 95, yard: 60, chief: 190 },
+  life: { road: 80, entry: 95, yard: 60, chief: 210 },
   /** Share of a blow that reaches the post itself: this much when nobody guards it, less for every man there. */
-  cover: { bare: 1.3, man: 0.09, least: 0.3 },
+  cover: { bare: 1.3, man: 0.05, least: 0.3 },
   /** What a full squad with a perfect hand does to a post, and how many men it fells there. */
   power: { sanad: 42, sakhr: 40, haddam: 56, barq: 52, balsam: 0, shoela: 38, watar: 30 },
-  kills: { sanad: 3, sakhr: 4, haddam: 3, barq: 5, balsam: 0, shoela: 4, watar: 7 },
+  kills: { sanad: 5, sakhr: 7, haddam: 5, barq: 8, balsam: 0, shoela: 7, watar: 12 },
   /** Up on a tower or a ledge the ones who fight from close by reach half of them. */
   above: 0.5,
   suits: {
@@ -81,33 +84,47 @@ export const DEN = {
   } satisfies Record<Kind, Record<Squad, number>>,
   /** What burns, and what the fire takes each round until somebody puts it out. */
   burns: ['tower', 'barricade', 'gate', 'fence', 'tent', 'pen'] as readonly Kind[],
-  burn: { perfect: { turns: 3, hit: 20 }, ok: { turns: 2, hit: 15 } },
+  burn: { perfect: { turns: 3, hit: 20 }, ok: { turns: 2, hit: 15 }, men: 2 },
   /** Boiling oil over the gate, for as long as this many stand up there. */
-  oil: { from: 4, lost: 5 },
+  oil: { from: 7, lost: 8 },
   /** Men who hide behind a post that looks empty: what a squad loses that runs into them. */
-  ambush: 7,
+  ambush: 12,
   /** A blow scares them when it takes this share of a post, or this many men. */
-  scare: { life: 0.14, men: 2 },
+  scare: { life: 0.14, men: 4 },
   /** How many run to a post in danger, and with water to a fire. */
-  run: 4,
-  water: 3,
+  run: 7,
+  water: 5,
+  /** A post with fewer than this sends nobody away; with fewer than `least` it does not strike. */
+  spare: 5,
+  least: 3,
+  /** From the way in on, a second post strikes in the same turn while this many stand there. */
+  crowd: 11,
   /** How likely they only pretend to run, for every time they were tricked before. */
   bluff: { each: 0.4, first: 0.15, most: 0.8 },
   /** Against a squad that struck twice in a row. */
   ready: 0.6,
   /** Men lost to one blow that nobody stopped, thrown by this many bandits; fewer or more change it. */
-  blow: { arrows: 10, rocks: 20, charge: 21 },
-  crew: { men: 6, least: 0.45, most: 1.4 },
+  blow: { arrows: 12, rocks: 24, charge: 26 },
+  crew: { men: 10, chief: 5, least: 0.65, most: 1.4 },
+  /** The ones who strike second do so with less behind it. */
+  second: 0.5,
+  /** Share of a blow that a half-good guard lets through, and a perfect one of a squad that is not made for it. */
+  through: { ok: 0.5, perfect: 0.45 },
   /** Whom each of them suits, in front. */
   fits: { arrows: 'sanad', rocks: 'haddam', charge: 'sakhr' },
   /** Those who got away and stand with the others in the next place. */
   joins: 0.34,
   /** The fallen who get up while the army moves on. */
-  rest: 6,
+  rest: 18,
   /** While Balsam lives, so many get up after each of the player's turns. */
-  nurse: 6,
+  nurse: 9,
+  /** So many call for Balsam's hand in one turn. */
+  tend: 18,
+  /** The fallen Sanad gets up, for each one he would in a squad of twenty; riders caught in a slow charge. */
+  rally: 1.6,
+  swatted: 4,
   /** Rounds in the yard until the horses are saddled and the chief is gone. */
-  flee: 7,
+  flee: 9,
   tell: { arrows: 680, rocks: 760, charge: 720 },
 } as const;
 
@@ -129,17 +146,21 @@ export interface Raid {
   readonly shape: Shape;
   readonly picked: readonly Squad[];
   readonly men: Record<Squad, number>;
+  /** What they set out with. */
+  readonly full: Readonly<Record<Squad, number>>;
   wounded: number;
   turn: number;
   stage: number;
   posts: Post[];
-  /** Who gets ready to strike next. */
-  raised: Spot | null;
+  /** Who gets ready to strike next, one after the other. */
+  raised: Spot[];
+  /** Who struck first the last time. */
+  struck: Spot | null;
   /** They struck, were met by the right squad and stand with empty hands. */
   open: Spot | null;
   lead: Squad;
   braced: boolean;
-  /** Their blow is broken off. */
+  /** All their blows are broken off. */
   stopped: boolean;
   last: Squad | null;
   /** They have made ready for this squad: it struck twice in a row. */
@@ -187,17 +208,26 @@ function build(shape: Shape, place: Place): Post[] {
   });
 }
 
+/** The army shared out as evenly as it goes, the first squads one more. */
+export function musterOf(picked: readonly Squad[]): Record<Squad, number> {
+  const each = Math.floor(DEN.army / picked.length);
+  const over = DEN.army - each * picked.length;
+  return { ...none(), ...Object.fromEntries(picked.map((s, i) => [s, each + (i < over ? 1 : 0)])) };
+}
+
 export function newRaid(picked: readonly Squad[], shape: Shape, rng: Rng): Raid {
   const mine = SQUADS.filter((s) => picked.includes(s));
   const d: Raid = {
     shape,
     picked: mine,
-    men: { ...none(), ...Object.fromEntries(mine.map((s) => [s, DUEL.men])) },
+    men: musterOf(mine),
+    full: musterOf(mine),
     wounded: 0,
     turn: 0,
     stage: 0,
     posts: build(shape, 'road'),
-    raised: null,
+    raised: [],
+    struck: null,
     open: null,
     lead: mine[0] ?? 'sanad',
     braced: false,
@@ -216,18 +246,25 @@ export function newRaid(picked: readonly Squad[], shape: Shape, rng: Rng): Raid 
 export type End = 'won' | 'lost' | 'night' | 'fled';
 export function outcome(d: Raid): End | null {
   if (placeOf(d) === 'yard' && !stands(post(d, 'mid'))) return 'won';
-  if (total(d) < DUEL.breaks) return 'lost';
+  if (total(d) < DEN.breaks) return 'lost';
   if (d.flee !== null && d.flee <= 0) return 'fled';
   return d.turn >= DEN.sunset ? 'night' : null;
 }
 /** The way on is open: any post on the road or at the way in will do. */
 export const through = (d: Raid): boolean => placeOf(d) !== 'yard' && d.posts.some((p) => !stands(p));
 
-/** Who strikes next: not the ones who just did, while others can. The chief strikes even alone. */
+/**
+ * Who strikes next: not the ones who just did, while others can. The chief strikes even alone. Past the road a crowded
+ * post strikes after them.
+ */
 export function raise(d: Raid, rng: Rng): void {
-  const can = standing(d).filter((p) => p.men >= 2 || p.kind === 'chief');
-  const pool = can.length > 1 ? can.filter((p) => p.spot !== d.raised) : can;
-  d.raised = pool[Math.floor(rng() * pool.length)]?.spot ?? null;
+  const can = standing(d).filter((p) => p.men >= DEN.least || p.kind === 'chief');
+  const pool = can.length > 1 ? can.filter((p) => p.spot !== d.struck) : can;
+  const first = pool[Math.floor(rng() * pool.length)];
+  const [second] =
+    d.stage > 0 ? can.filter((p) => p !== first && p.men >= DEN.crowd).sort((a, b) => b.men - a.men) : [];
+  d.raised = [first, second].flatMap((p) => (p ? [p.spot] : []));
+  d.struck = first?.spot ?? null;
 }
 
 /** Share of a blow that gets past the men on a post. */
@@ -240,7 +277,7 @@ export const oily = (p: Post): boolean => p.kind === 'gate' && p.men >= DEN.oil.
 /** What a blow of this quality would do. */
 export function worth(d: Raid, squad: Squad, spot: Spot, q: number) {
   const p = post(d, spot);
-  const share = (d.men[squad] / DUEL.men) * q * (d.ready === squad ? DEN.ready : 1);
+  const share = (d.men[squad] / d.full[squad]) * q * (d.ready === squad ? DEN.ready : 1);
   const high = (p.kind === 'tower' || p.kind === 'ledge') && !AFAR.has(squad) ? DEN.above : 1;
   // Shot at from afar, those who hide close together fall twice as fast.
   const packed = p.hidden && AFAR.has(squad) ? 2 : 1;
@@ -278,7 +315,7 @@ function lift(d: Raid, n: number): Record<Squad, number> {
   const up = none();
   for (let i = Math.min(Math.floor(d.wounded), n); i > 0; i--) {
     const s = [...d.picked].sort((a, b) => d.men[a] - d.men[b])[0];
-    if (!s || d.men[s] >= DUEL.men) break;
+    if (!s || d.men[s] >= d.full[s]) break;
     d.men[s] += 1;
     up[s] += 1;
     d.wounded -= 1;
@@ -296,9 +333,16 @@ function fell(d: Raid, p: Post, n: number): void {
   }
 }
 
+/** Whoever stood ready there strikes no more this turn. */
+function stop(d: Raid, spot: Spot): void {
+  if (!d.raised.includes(spot)) return;
+  d.raised = d.raised.filter((s) => s !== spot);
+  d.stopped = !d.raised.length;
+}
+
 /** The player's blow with one squad on one post. Changes `d`. */
 export function strike(d: Raid, squad: Squad, spot: Spot, grades: readonly Grade[]): Struck {
-  const { quality, rally, swatted: caught } = DUEL.strike;
+  const { quality, rally } = DUEL.strike;
   d.turn += 1;
   d.braced = squad === 'sanad';
   if (CLOSE.has(squad)) d.lead = squad;
@@ -332,17 +376,17 @@ export function strike(d: Raid, squad: Squad, spot: Spot, grades: readonly Grade
   const exposed = !near && p.hidden > 0;
   p.life -= damage;
   fell(d, p, w.kills);
-  const swatted = squad === 'barq' && grades[0] === 'miss' ? lose(d, squad, caught) : 0;
+  const swatted = squad === 'barq' && grades[0] === 'miss' ? lose(d, squad, DEN.swatted) : 0;
   const grade = grades[0];
   let lit = false;
   if (squad === 'shoela' && grade && grade !== 'miss' && DEN.burns.includes(p.kind) && stands(p)) {
     const { turns, hit } = DEN.burn[grade];
-    p.burn = { turns, hit: Math.round((hit * d.men.shoela) / DUEL.men) };
+    p.burn = { turns, hit: Math.round((hit * d.men.shoela) / d.full.shoela) };
     lit = true;
   }
-  const raised = squad === 'sanad' ? lift(d, Math.round(grades.reduce((n, g) => n + rally[g], 0))) : none();
-  if (spot === d.raised && (!stands(p) || (w.kills > 0 && p.men <= crewed / 2 && p.kind !== 'chief')))
-    d.stopped = true;
+  const raised =
+    squad === 'sanad' ? lift(d, Math.round(DEN.rally * grades.reduce((n, g) => n + rally[g], 0))) : none();
+  if (!stands(p) || (w.kills > 0 && p.men <= crewed / 2 && p.kind !== 'chief')) stop(d, spot);
   d.open = null;
   d.ready = d.last === squad ? squad : null;
   d.last = squad;
@@ -396,10 +440,10 @@ export function answer(d: Raid, spot: Spot, hit: Struck, rng: Rng): Answer | nul
   if (!hit.scared) return null;
   const { each, first, most } = DEN.bluff;
   const wise = d.tricked > 0 && rng() < Math.min(most, first + each * d.tricked);
-  const others = standing(d).filter((p) => p !== to && p.men >= 3);
-  const [from] = others.sort(
-    (a, b) => b.men - (b.spot === d.raised ? 3 : 0) - (a.men - (a.spot === d.raised ? 3 : 0)),
-  );
+  const others = standing(d).filter((p) => p !== to && p.men >= DEN.spare);
+  // Rather not from where they are about to strike.
+  const free = (p: Post) => p.men - (d.raised.includes(p.spot) ? DEN.spare : 0);
+  const [from] = others.sort((a, b) => free(b) - free(a));
   const fire = to.burn.turns > 0;
   if (fire && wise) return { kind: 'letBurn', from: null, to: spot, men: 0 };
   if (!from) return null;
@@ -420,17 +464,17 @@ export function answer(d: Raid, spot: Spot, hit: Struck, rng: Rng): Answer | nul
   return { kind: 'brace', from: from.spot, to: spot, men };
 }
 
-/** The fire takes its share, and a man with it. */
+/** The fire takes its share, and a few men with it. */
 export function burnTick(d: Raid): { spot: Spot; hit: number }[] {
   return standing(d).flatMap((p) => {
     if (p.burn.turns <= 0) return [];
     p.burn.turns -= 1;
     const hit = Math.min(p.life, p.burn.hit);
     p.life -= hit;
-    fell(d, p, 1);
+    fell(d, p, DEN.burn.men);
     if (!stands(p)) {
       leave(d, p);
-      if (d.raised === p.spot) d.stopped = true;
+      stop(d, p.spot);
     }
     return [{ spot: p.spot, hit }];
   });
@@ -443,7 +487,7 @@ export function advance(d: Raid, rng: Rng): Record<Squad, number> {
   const place = placeOf(d);
   d.posts = build(d.shape, place);
   post(d, 'mid').men += Math.round(away * DEN.joins);
-  d.raised = d.open = d.thin = null;
+  d.struck = d.open = d.thin = null;
   d.stopped = false;
   d.flee = d.posts.some((p) => p.kind === 'pen') ? DEN.flee : null;
   raise(d, rng);
@@ -459,12 +503,15 @@ export interface Blow {
 export interface Attack {
   readonly spot: Spot;
   readonly onset: Onset;
+  /** How much of its force is behind it. */
+  readonly part: number;
   readonly blows: readonly Blow[];
 }
-/** How the raised post strikes; null: nobody has his hands free. */
-export function nextAttack(d: Raid, rng: Rng): Attack | null {
-  const p = d.raised && post(d, d.raised);
-  if (!p || !stands(p) || (p.men < 1 && p.kind !== 'chief')) return null;
+/** How the raised posts strike, one after the other. Empty: nobody has his hands free. */
+export const nextAttacks = (d: Raid, rng: Rng): Attack[] =>
+  d.raised.flatMap((spot) => attackFrom(post(d, spot), spot === d.struck ? 1 : DEN.second, d, rng) ?? []);
+function attackFrom(p: Post, part: number, d: Raid, rng: Rng): Attack | null {
+  if (!stands(p) || (p.men < 1 && p.kind !== 'chief')) return null;
   const between = (a: number, b: number) => a + (b - a) * rng();
   const tell = DEN.tell[p.onset];
   const blows: Blow[] = [];
@@ -481,7 +528,7 @@ export function nextAttack(d: Raid, rng: Rng): Attack | null {
     const at = hold + (tricks ? between(520, 900) : 0) + tell;
     blows.push({ at, tell, ...(tricks ? { feint: hold } : {}) });
   }
-  return { spot: p.spot, onset: p.onset, blows };
+  return { spot: p.spot, onset: p.onset, part, blows };
 }
 
 export const fits = (s: Squad, onset: Onset): boolean => DEN.fits[onset] === s;
@@ -491,8 +538,8 @@ export function weight(s: Squad, onset: Onset): number {
 }
 /** The more of them on the post, the harder it falls. */
 export function force(p: Post): number {
-  const { men, least, most } = DEN.crew;
-  const n = p.kind === 'chief' ? p.men + 3 : p.men;
+  const { men, chief, least, most } = DEN.crew;
+  const n = p.kind === 'chief' ? p.men + chief : p.men;
   return Math.max(least, Math.min(most, n / men));
 }
 
@@ -500,9 +547,16 @@ export function force(p: Post): number {
 export function takeBlow(d: Raid, attack: Attack, grade: Grade): Record<Squad, number> {
   const front = frontOf(d);
   const share =
-    grade === 'miss' ? 1 : grade === 'ok' ? DUEL.okShare : fits(front, attack.onset) ? 0 : DUEL.front.leak;
+    grade === 'miss'
+      ? 1
+      : grade === 'ok'
+        ? DEN.through.ok
+        : fits(front, attack.onset)
+          ? 0
+          : DEN.through.perfect;
   const lost = none();
-  const hard = DEN.blow[attack.onset] * force(post(d, attack.spot)) * weight(front, attack.onset);
+  const hard =
+    attack.part * DEN.blow[attack.onset] * force(post(d, attack.spot)) * weight(front, attack.onset);
   for (let left = Math.round(hard * share); left > 0 && total(d) > 0; left--) {
     const s = frontOf(d);
     lost[s] += lose(d, s, 1);
@@ -510,12 +564,11 @@ export function takeBlow(d: Raid, attack: Attack, grade: Grade): Record<Squad, n
   return lost;
 }
 
-/** After their blows. The right squad with a sure hand leaves them open for the next one. */
-export function endAttack(d: Raid, attack: Attack | null, grades: readonly Grade[], rng: Rng): Spot | null {
-  const held = attack !== null && !grades.includes('miss') && fits(frontOf(d), attack.onset) && total(d) > 0;
-  d.open = held ? attack.spot : null;
-  endRound(d, rng);
-  return d.open;
+/** After the blows of one post. The right squad with a sure hand leaves them open for the next one. */
+export function endAttack(d: Raid, attack: Attack, grades: readonly Grade[]): boolean {
+  const held = !grades.includes('miss') && fits(frontOf(d), attack.onset) && total(d) > 0;
+  if (held) d.open = attack.spot;
+  return held;
 }
 /** Their turn is over, or was taken from them. */
 export function endRound(d: Raid, rng: Rng): void {
@@ -531,7 +584,7 @@ export function endRound(d: Raid, rng: Rng): void {
 export const nurse = (d: Raid): Record<Squad, number> => (d.men.balsam > 0 ? lift(d, DEN.nurse) : none());
 /** Balsam's hand on one fallen man. False when he is past help. */
 export function tend(d: Raid, squad: Squad): boolean {
-  if (d.wounded < 1 || d.men[squad] >= DUEL.men) return false;
+  if (d.wounded < 1 || d.men[squad] >= d.full[squad]) return false;
   d.wounded -= 1;
   d.men[squad] += 1;
   return true;

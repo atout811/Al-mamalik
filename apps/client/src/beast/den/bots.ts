@@ -24,7 +24,7 @@ import {
   force,
   frontOf,
   newRaid,
-  nextAttack,
+  nextAttacks,
   nurse,
   oily,
   outcome,
@@ -65,46 +65,55 @@ const gain = (d: Raid, [s, spot]: Act, q: number): number => {
   const goal = !yard ? 1 : p.kind === 'chief' ? 1.35 : p.kind === 'pen' && d.flee !== null ? 0.8 : 0.35;
   // A post nearly down is worth more than two half down.
   const near = 1 + (1 - p.life / p.full) * 0.6;
-  return Math.min(p.life, w.damage) * goal * near + w.kills * 3.5 + (w.damage >= p.life && !yard ? 45 : 0);
+  return Math.min(p.life, w.damage) * goal * near + w.kills * 2.1 + (w.damage >= p.life && !yard ? 45 : 0);
 };
 
 /** Sees who left, who hides, who aims, and who had better stand in front. */
 export const reads: Head = (d, hand) =>
   best(acts(d), ([s, spot]) => {
-    const man = 4.5;
+    const man = 2.7;
     const p = post(d, spot);
-    const missing = DUEL.men * d.picked.length - total(d);
-    const thin = Math.max(0, 30 - total(d)) / 10;
-    let v = s === 'balsam' ? Math.min(12, d.wounded, missing) * man + thin * 40 : gain(d, [s, spot], hand.q);
+    const missing = DEN.army - total(d);
+    const thin = Math.max(0, 50 - total(d)) / 17;
+    let v =
+      s === 'balsam' ? Math.min(DEN.tend, d.wounded, missing) * man + thin * 40 : gain(d, [s, spot], hand.q);
     let stop = false;
     if (s !== 'balsam') {
       const w = worth(d, s, spot, hand.q);
-      stop =
-        spot === d.raised && (w.damage >= p.life || (p.kind !== 'chief' && p.men - w.kills <= p.men / 2));
+      stop = w.damage >= p.life || (p.kind !== 'chief' && p.men - w.kills <= p.men / 2);
       if (!AFAR.has(s)) v -= ((p.hidden ? DEN.ambush : 0) + (oily(p) ? DEN.oil.lost : 0)) * man * 1.3;
       if (s === 'shoela' && DEN.burns.includes(p.kind) && !p.burn.turns) v += 18;
-      if (s === 'sanad') v += Math.min(4, d.wounded, missing) * man;
+      if (s === 'sanad') v += Math.min(7, d.wounded, missing) * man;
       if (d.last === s) v *= 0.85;
     }
     const front = CLOSE.has(s) ? s : frontOf(d);
-    const a = d.raised && post(d, d.raised);
-    const cost =
-      a && !stop
-        ? DEN.blow[a.onset] * (a.onset === 'arrows' ? 2 : 1) * force(a) * weight(front, a.onset) * hand.take
-        : 0;
+    const cost = d.raised
+      .filter((at) => !(stop && at === spot))
+      .map((at) => post(d, at))
+      .reduce(
+        (n, a) =>
+          n +
+          (a.spot === d.struck ? 1 : DEN.second) *
+            DEN.blow[a.onset] *
+            (a.onset === 'arrows' ? 2 : 1) *
+            force(a) *
+            weight(front, a.onset) *
+            hand.take,
+        0,
+      );
     return v - cost * man * (1 + thin);
   });
 /** Only counts damage and walks into every trap. */
 export const greedy: Head = (d, hand) =>
   best(acts(d), ([s, spot]) =>
-    s === 'balsam' ? (total(d) < 30 ? 200 : 0) : worth(d, s, spot, hand.q).damage,
+    s === 'balsam' ? (total(d) < 50 ? 200 : 0) : worth(d, s, spot, hand.q).damage,
   );
 /** The same post until it falls. */
 export const stubborn: Head = (d, hand) => {
   const goal = standing(d).find((p) => p.spot === 'mid') ?? standing(d)[0];
   return best(
     acts(d).filter(([s, spot]) => s === 'balsam' || spot === goal?.spot),
-    ([s, spot]) => (s === 'balsam' ? (total(d) < 30 ? 200 : 0) : worth(d, s, spot, hand.q).damage),
+    ([s, spot]) => (s === 'balsam' ? (total(d) < 50 ? 200 : 0) : worth(d, s, spot, hand.q).damage),
   );
 };
 /** One squad after another, on whoever aims. */
@@ -113,7 +122,7 @@ export const rotates: Head = (d) => {
   for (let i = 0; i < 3; i++) {
     const s = d.picked[(d.turn + i) % d.picked.length];
     const mine = all.filter((a) => a[0] === s);
-    if (mine.length) return mine.find((a) => a[1] === d.raised) ?? (mine[0] as Act);
+    if (mine.length) return mine.find((a) => a[1] === d.raised[0]) ?? (mine[0] as Act);
   }
   return all[0] as Act;
 };
@@ -180,7 +189,7 @@ export function fight(picked: readonly Squad[], den: number, hand: Hand, head: H
     );
     if (hit.ambushed) ambushes += 1;
     if (s === 'balsam') {
-      const reach = { perfect: 12, ok: 9, miss: 5 }[hand.hit(rng)];
+      const reach = { perfect: 18, ok: 13, miss: 8 }[hand.hit(rng)];
       for (let i = 0; i < reach; i++) tend(d, [...d.picked].sort((a, b) => d.men[a] - d.men[b])[0] as Squad);
     } else {
       nurse(d);
@@ -195,8 +204,8 @@ export function fight(picked: readonly Squad[], den: number, hand: Hand, head: H
     }
     if (d.stopped) endRound(d, rng);
     else {
-      const a = nextAttack(d, rng);
-      endAttack(d, a, a ? guarded(d, a, hand, rng) : [], rng);
+      for (const a of nextAttacks(d, rng)) if (!outcome(d)) endAttack(d, a, guarded(d, a, hand, rng));
+      endRound(d, rng);
     }
     const now = outcome(d);
     if (now) return told(now);

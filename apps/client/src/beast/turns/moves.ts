@@ -67,6 +67,8 @@ export interface Stage {
   readonly wounded: number;
   /** A hand on one fallen man; false when he is past help. */
   tend(squad: Squad): boolean;
+  /** How many of the fallen may call for her in one turn. */
+  readonly calls: number;
   readonly rng: Rng;
   readonly rig: Body;
   /** Said when a blow lands. */
@@ -283,11 +285,15 @@ export async function charge(s: Stage): Promise<void> {
   pad.fill = 0;
   await s.lower();
   const goal = () => s.foot();
-  const start = { x: WIDTH / 2, y: s.front - 6 };
+  // Many of them ride closer together, and begin further out.
+  const many = riders.length > 20;
+  const [cols, gap, deep] = many ? [8, 30, 19] : [5, 40, 24];
+  const start = { x: WIDTH / 2, y: s.front - (many ? 38 : 6) };
   const place = (m: Man, i: number, c: Point) => {
     m.goal = null;
-    m.x = c.x + ((i % 5) - 2) * 40 + ((Math.floor(i / 5) % 2) * 16 - 8);
-    m.y = c.y + Math.floor(i / 5) * 24;
+    const row = Math.floor(i / cols);
+    m.x = c.x + ((i % cols) - (cols - 1) / 2) * gap + ((row % 2) * 16 - 8);
+    m.y = c.y + row * deep;
   };
   // They ride out before the line.
   const from = riders.map((m) => ({ x: m.x, y: m.y }));
@@ -580,7 +586,7 @@ export async function healing(s: Stage): Promise<void> {
   const { tend: rule } = DUEL;
   const healers = men.of('balsam');
   s.land('balsam', []);
-  const many = Math.min(rule.most, Math.floor(s.wounded));
+  const many = Math.min(s.calls, Math.floor(s.wounded));
   const waiting = men.all
     .filter((m) => !m.up && !m.flying)
     .sort((a, b) => a.nudge - b.nudge)
