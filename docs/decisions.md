@@ -28,6 +28,8 @@ Next season's decisions live in [al-mamalik-version-2.md](al-mamalik-version-2.m
   done. Some players never attacked while others carried the fight.
 - 2026-12-31 · The reaper power raises fallen enemies for that battle only; they vanish after it. Soldiers who stayed would invite
   easy fights picked for free men.
+- 2026-12-31 · Bandit dens grow with the attacker's kingdom, small for the first lands. One fixed size of 100 would leave an evening
+  player, with about 23 soldiers after day one, without land. The powers and their paths are built on the new hand-led battles.
 
 ## Map and land
 
