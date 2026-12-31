@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { hashSeed, mulberry32 } from './bots.ts';
 
+/** Not the sync call: a season outlasts the minute vitest waits for a blocked worker. */
 const run = (out: string) =>
-  execFileSync(
+  promisify(execFile)(
     process.execPath,
     ['--import', 'tsx', 'src/season/run.ts', '--players', '3', '--days', '4', '--seed', 'ci', '--out', out],
     { cwd: join(import.meta.dirname, '..', '..'), encoding: 'utf8' },
@@ -19,13 +21,12 @@ describe('bot season runner', () => {
     expect([a(), a(), a()]).toEqual([b(), b(), b()]);
   });
 
-  it('plays 4 days headless, with no invariant violations, and the same seed gives the same report', () => {
+  it('plays 4 days headless, with no invariant violations, and the same seed gives the same report', async () => {
     const [o1, o2] = [mkdtempSync(join(tmpdir(), 'season-')), mkdtempSync(join(tmpdir(), 'season-'))] as [
       string,
       string,
     ];
-    run(o1);
-    run(o2);
+    await Promise.all([run(o1), run(o2)]);
     const read = (d: string) => {
       const j = JSON.parse(readFileSync(join(d, 'p3-sci.json'), 'utf8')) as {
         violations: string[];
