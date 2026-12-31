@@ -15,6 +15,9 @@ Everything up to 2026-12-30 is in [archive/2026-12-30/progress.md](archive/2026-
 | Work | Where | State |
 | --- | --- | --- |
 | `MAP-01`, `MAP-02`: districts map for 3 to 20 players, royal garden, reserved lands | on `main`, not in `LIVE_SEASON` | Merged 2026-12-31. Next: a real phone, then Hesham's word to switch new seasons to it |
+| Fort tower (`BAL-04`), Haddam's order against it, no 8% for the defender | `t3/fort-tower-prototype`, not pushed, flag `fortTower` off | Prototype works. Waits for the shape of the battle (hand-led battle talks). A trap plus a level 3 tower gives the defender 80% |
+| Land and resources package (`ECO-01`) | study on `t3/land-economy-research`, not pushed, not for merging | Prices tested 2026-12-31. Next: Hesham approves the numbers, then build behind a season flag |
+| Sanad's skills (`BAL-02`) | study on `t3/sanad-character-skills`, not pushed, not for merging | Stopped 2026-12-31. Hesham moved skills to the battle thread |
 | `PVE-01`: bandit battle led by hand, real time | trials only, `art-src/lab/bandit-battle-2026-12-31` (this computer) | Five ideas rejected, the camp raid has no answer yet. See the item in [al-mamalik-version-2.md](al-mamalik-version-2.md) |
 | Bridge river map, replaced by districts on 2026-12-31 | `../Al-Mamalik-river`, `feat/v2-bridge-river` | Not committed. Holds the notes of the hand-led battle talks. Hesham asked to keep the folder |
 | Achievements | `../Al-Mamalik-achievements`, `feat/achievements` | Notes only, not committed |

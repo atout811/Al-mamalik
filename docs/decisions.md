@@ -47,6 +47,10 @@ Next season's decisions live in [al-mamalik-version-2.md](al-mamalik-version-2.m
   the capital, so nobody is lost. With the war rules the overflow never goes into a besieged region.
 - 2026-12-29 · Slow training, half the defender's fallen return, one army per target, siege, and refill from inner regions. Cheap
   armies made repeated attacks on absent players too easy. A soldier cap and automatic training were rejected.
+- 2026-12-31 · Repeated attacks on one region are answered only by "one army per target". The fort is a separate problem and must not be
+  mixed with it.
+- 2026-12-31 · The fort's morale benefit goes: players found it useless. The direction is a tower that shoots by itself, with an answer
+  for the attacker. New seasons also drop the defender's free 8% damage of 2026-12-21. Neither is built into `main` yet.
 - 2026-12-26 · The scorpion event ran in the trial season with one attack an hour. It is not a rule of every season.
 
 ## Politics and score
