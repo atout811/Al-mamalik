@@ -12,7 +12,8 @@ import type {
   CastlePower,
   BeastFinishCommand,
   BeastStartCommand,
-  ExpeditionCommand,
+  RegionKit,
+  RegionKitCommand,
   NextSeasonVotes,
   PushLevel,
   MarchDrag,
@@ -205,8 +206,8 @@ const realApi = {
   defence: (roomId: string) => request<DefencePlansView>('GET', `/rooms/${roomId}/defence`),
   saveDefence: (roomId: string, body: { regionId: string | null; plan: assault.Plan | null }) =>
     request<DefencePlansView>('PUT', `/rooms/${roomId}/defence`, body),
-  expedition: (roomId: string, body: ExpeditionCommand) =>
-    request<{ battleId: string | null }>('POST', `/rooms/${roomId}/expedition`, body),
+  regionKit: (roomId: string, body: RegionKitCommand) =>
+    request<{ kit: RegionKit }>('POST', `/rooms/${roomId}/region-kit`, body),
   me: () => request<Me>('GET', '/me'),
   rooms: () => {
     if (!roomsInFlight) {

@@ -52,7 +52,7 @@ import {
   BeastFinishCommand,
   BeastStartCommand,
   DefencePlanCommand,
-  ExpeditionCommand,
+  RegionKitCommand,
 } from '@mamalik/shared';
 import {
   finishAssault,
@@ -62,7 +62,7 @@ import {
   startAssault,
 } from './services/assault.ts';
 import { finishBeastFight, startBeastFight } from './services/beastEvent.ts';
-import { commandExpedition } from './services/expeditions.ts';
+import { setRegionKit } from './services/battleKit.ts';
 import { z, ZodError } from 'zod';
 import type { AuthUser, TokenVerifier } from './auth.ts';
 import type { Db } from './db.ts';
@@ -149,7 +149,7 @@ export interface AppDeps {
   readonly landmarks?: boolean;
   /** New seasons get the land, pact and castle eras. Real rooms: `LIVE_SEASON`. */
   readonly eras?: boolean;
-  /** New seasons get buffs, paid traps and preparations instead of relics. Real rooms: `LIVE_SEASON`. */
+  /** New seasons get buffs, paid traps and preparations. Real rooms: `LIVE_SEASON`. */
   readonly battleKit?: boolean;
   /** With `battleKit`: targets, newer cues, the side ambush, the scout in words. Real rooms: `LIVE_SEASON`. */
   readonly battlePlan?: boolean;
@@ -157,8 +157,6 @@ export interface AppDeps {
   readonly warRules?: boolean;
   /** New seasons get battles played by hand on prepared land (2026-12-31). Real rooms: `LIVE_SEASON`. */
   readonly assault?: boolean;
-  /** `false`: new seasons have no ruins (2026-12-31). Real rooms: `LIVE_SEASON`. */
-  readonly ruins?: boolean;
   readonly mapSeed?: () => string;
   /** Secret battle seeds (tests inject a fixed one). */
   readonly newSeed?: () => string;
@@ -342,7 +340,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         deps.battlePlan,
         deps.warRules,
         deps.assault,
-        deps.ruins,
       ),
     };
   });
@@ -400,8 +397,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return run(k, at);
   }
 
-  app.post('/rooms/:roomId/expedition', (req) =>
-    politicsRoute(req, (k, at) => commandExpedition(deps.db, k, ExpeditionCommand.parse(req.body), at)),
+  app.post('/rooms/:roomId/region-kit', (req) =>
+    politicsRoute(req, (k, at) => setRegionKit(deps.db, k, RegionKitCommand.parse(req.body), at)),
   );
   app.post('/rooms/:roomId/beast/start', (req) =>
     politicsRoute(req, (k, at) => startBeastFight(deps.db, k, BeastStartCommand.parse(req.body), at)),
@@ -888,7 +885,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     ]);
     if (!k) throw new ApiError(404, 'not_found');
     return {
-      preview: await previewV6(deps.db, kingdomId, k.season_id, b as PreviewV6Request, seed(), now()),
+      preview: await previewV6(deps.db, kingdomId, k.season_id, b as PreviewV6Request, seed()),
     };
   });
 

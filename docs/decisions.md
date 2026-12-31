@@ -65,8 +65,9 @@ Next season's decisions live in [al-mamalik-version-2.md](al-mamalik-version-2.m
 - 2026-12-31 · Battles over land are led by hand: the assault. The three-lane battle and the slingshot were dropped. The owner makes his
   own paths with a limited number of wall pieces on set places, and places his traps and tower himself; not a design for every region.
   An army that arrives waits one hour for its player, then attacks by itself. For new seasons only, and not switched on yet.
-- 2026-12-31 · Going home from an assault without the land costs soldiers.
-- 2026-12-31 · New seasons have no ruins. Their prize, a free trap or preparation, has no use once battles are led by hand.
+- 2026-12-31 · Going home from an assault without the land costs half of the soldiers who still stand.
+- 2026-12-31 · The ruins are gone, from the game and from the code, with the relics, charges and free traps that were won there. Old
+  replays still show a relic by its name.
 - 2026-12-26 · The scorpion event ran in the trial season with one attack an hour. It is not a rule of every season.
 
 ## Politics and score
@@ -92,7 +93,7 @@ Next season's decisions live in [al-mamalik-version-2.md](al-mamalik-version-2.m
 - 2026-12-31 · The top bar shows a green arrow while a resource grows, and a red one with the net loss per hour while it shrinks.
   Nothing when it is still or full. Players asked for it.
 - 2026-12-24 · The new-player guide gives no gifts and changes no rule. One tip a visit at most.
-- 2026-12-23 · Player text says «إقليم» and «الأطلال», never «طلل».
+- 2026-12-23 · Player text says «إقليم», never «طلل».
 
 ## How we work
 

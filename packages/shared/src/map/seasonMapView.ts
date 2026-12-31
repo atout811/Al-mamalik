@@ -22,7 +22,6 @@ import type { PublicPact, ScoutReport } from '../season/politics.ts';
 import type { FinalStanding, NextSeasonVotes } from '../season/finalStandings.ts';
 
 import type { BeastEventView } from '../season/beastEvent.ts';
-import type { ExpeditionView } from '../season/expeditions.ts';
 import type { ScoreV6View } from '../season/scoreV6.ts';
 
 export type MapFog = 'visible' | 'remembered' | 'unseen';
@@ -94,7 +93,6 @@ export interface MapViewKingdom {
 }
 
 export interface SeasonMapView {
-  expedition?: ExpeditionView;
   finalStandings?: readonly FinalStanding[];
   /** Set with `finalStandings`: the season story and who is ready for the next season. */
   finalStory?: readonly string[];
@@ -109,9 +107,9 @@ export interface SeasonMapView {
     /** New-season daily clash cadence; absent for legacy travel schedules. */
     dailyClash?: boolean;
     arabianDawn?: boolean;
-    /** When the war, the traps and the castle open; absent in seasons from before the 2026-12-23 eras. */
+    /** When the war and the castle open; absent in seasons from before the 2026-12-23 eras. */
     eraPlan?: EraPlan;
-    /** Buffs, paid traps and preparations instead of relics (seasons started since that decision, 2026-12-23). */
+    /** Buffs, paid traps and preparations (seasons started since that decision, 2026-12-23). */
     battleKit?: true;
     /** Targets, the newer cues, the side ambush and the scout's report in words. */
     battlePlan?: true;
@@ -119,8 +117,6 @@ export interface SeasonMapView {
     warRules?: true;
     /** Battles are played by hand on land its owner prepared; the old battle kit is not used (2026-12-31). */
     assault?: true;
-    /** This season has no ruins (2026-12-31). */
-    ruins?: false;
     /** Prototype "kingdoms and passes" map: headlands and bays; `walls` = touching regions split by mountains. */
     kingdomsMap?: {
       walls: [string, string][];

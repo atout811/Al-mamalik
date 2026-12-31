@@ -38,8 +38,6 @@ export function resolveSeasonEra(elapsedMs: number, totalSeasonMs: number): Seas
 export interface EraPlan {
   /** Second era: attacks between players, Haddam and Balsam. */
   readonly warAt: number;
-  /** Traps and relics. 0 in a season with a battle kit: its buffs and traps are open from the first day. */
-  readonly secretsAt: number;
   /** Third era: the castle. */
   readonly castleAt: number;
 }
@@ -54,7 +52,6 @@ export function planEras(settings: SeasonSettings, startsAt: number, endsAt: num
     const war = landDays + (start.hour >= ERA_RULES.lateStartHour ? 1 : 0);
     return {
       warAt: opening(war),
-      secretsAt: opening(war + ERA_RULES.secretsAfterDays),
       // The season's last day counts as one of the castle days.
       castleAt: opening(1 - ERA_RULES.castleDays, toLocal(endsAt, GAME_TIME_ZONE)),
     };
@@ -63,7 +60,6 @@ export function planEras(settings: SeasonSettings, startsAt: number, endsAt: num
   const day = settings.days >= 7 ? 86_400_000 / daySpeed(settings) : (endsAt - startsAt) / 7;
   return {
     warAt: Math.round(startsAt + landDays * day),
-    secretsAt: Math.round(startsAt + (landDays + ERA_RULES.secretsAfterDays) * day),
     castleAt: Math.round(endsAt - ERA_RULES.castleDays * day),
   };
 }
@@ -72,10 +68,8 @@ export function planEras(settings: SeasonSettings, startsAt: number, endsAt: num
 export function eraPlanFrom(config: unknown): EraPlan | null {
   const raw = config && typeof config === 'object' && 'eraPlan' in config ? config.eraPlan : null;
   if (!raw || typeof raw !== 'object') return null;
-  const { warAt, secretsAt, castleAt } = raw as Record<string, unknown>;
-  return typeof warAt === 'number' && typeof secretsAt === 'number' && typeof castleAt === 'number'
-    ? { warAt, secretsAt, castleAt }
-    : null;
+  const { warAt, castleAt } = raw as Record<string, unknown>;
+  return typeof warAt === 'number' && typeof castleAt === 'number' ? { warAt, castleAt } : null;
 }
 
 /** Legacy seasons keep their full roster. New seasons bind it to the server's start and end times. */
@@ -93,7 +87,7 @@ export function eraOfSeason(season: EraSeason, now: number): SeasonEraState {
   const index = now >= plan.castleAt ? 2 : now >= plan.warAt ? 1 : 0;
   const nextAt = index === 0 ? plan.warAt : index === 1 ? plan.castleAt : now;
   return {
-    era: { ...SEASON_ERAS_V2[index], trapsAndRelicsOpen: now >= plan.secretsAt },
+    era: SEASON_ERAS_V2[index],
     nextEra: SEASON_ERAS_V2[index + 1] ?? null,
     nextEraInMs: Math.max(0, nextAt - now),
     progress: Math.max(
@@ -108,16 +102,14 @@ export const eraPeaceUntil = (plan: EraPlan | null | undefined, now: number): nu
   plan && now < plan.warAt ? plan.warAt : null;
 
 /** What opens at a moment of the plan, for the push, the journal and the card on the map. */
-export type EraOpening = 'war' | 'secrets' | 'castle';
+export type EraOpening = 'war' | 'castle';
 export const eraOpenings = (plan: EraPlan): readonly { kind: EraOpening; at: number }[] => [
   { kind: 'war', at: plan.warAt },
-  ...(plan.secretsAt > 0 ? [{ kind: 'secrets' as const, at: plan.secretsAt }] : []),
   { kind: 'castle', at: plan.castleAt },
 ];
 
 export const ERA_OPENING_AR: Readonly<Record<EraOpening, { title: string; line: string }>> = {
   war: { title: 'الحرب اتفتحت', line: 'بدأ عصر العهود: الهجوم بين الممالك مسموح، وهدّام وبلسم اتفتحوا' },
-  secrets: { title: 'الفخاخ والآثار اتفتحت', line: 'جهّز أثر لجيشك وفخ لأرضك قبل ما القلعة تفتح' },
   castle: { title: 'القلعة اتفتحت', line: 'بدأ عصر القلعة: واحد بس اللي هيقعد فيها، وآخر ليلة نقطها بالضعف' },
 };
 

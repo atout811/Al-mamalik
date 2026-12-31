@@ -1,29 +1,24 @@
 /**
  * Tactical Ranks formation editor host: React mounts `FormationSceneRanks`, keeps the draft, talks to
- * the server through `v6api`, and shows the saved-template sheet, template name dialog, and Era-2
- * defender trap modal as in-game `PanelCanvas` panels over the Phaser canvas.
+ * the server through `v6api`, and shows the saved-template sheet, the template name dialog and the battle kit
+ * as in-game `PanelCanvas` panels over the Phaser canvas.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
 import {
-  ALL_TRAP_IDS,
   BATTLE_KIT,
   BATTLE_PLANS,
   FORMATION,
   FORMATION_V6,
-  LOADOUT_V12,
   countsOfRanks,
   lineWithout,
   totalV6,
   type BattlePlanId,
-  type CombatRanksTrapPlacement,
   type CountsV6,
   type FormationTemplateViewRanks,
   type RanksFormationSquad,
   type RegionFormationViewRanks,
-  type RuinGuardianSquad,
-  type TrapId,
   type V6Unit,
   placeKitTrap,
   trapPrice,
@@ -57,19 +52,14 @@ import { FormationSceneRanks, type TerrainV6 } from './FormationSceneRanks.ts';
 import { levelsState, refreshLevels, subscribeLevels } from './levelsV6.ts';
 import { v6api } from './v6api.ts';
 
-/** An army's attack formation (a march being planned, a standing army, or an instant PvE ruin practice). */
+/** An army's attack formation (a march being planned or a standing army). */
 export type AttackSourceV6 = {
   combat: 'v6';
-  practiceLevels?: Partial<Record<V6Unit, number>>;
   title: string;
   terrain: TerrainV6;
   armyId: string | null;
   scoutedRegionId?: string | null;
   templates: readonly FormationTemplateViewRanks[];
-  enemyPreview?: {
-    readonly squads: readonly RuinGuardianSquad[];
-    readonly trap?: CombatRanksTrapPlacement;
-  };
   load: () => Promise<{ units: CountsV6; squads: readonly RanksFormationSquad[] }>;
   save: (
     squads: readonly RanksFormationSquad[],
@@ -88,16 +78,8 @@ export type AttackSourceV6 = {
 /** Seasons with a battle kit: what the player owns, and how the region's buff and trap are saved. */
 export type DefenceKitHost = {
   readonly gold: () => number;
-  readonly free: number;
   /** Throws when the server refuses. */
   readonly onSave: (regionId: string, kit: RegionKit) => Promise<void>;
-};
-
-/** Optional Era-2 trap inventory + persistence hook passed from SeasonMapScreen for region defence. */
-export type DefenceTrapHost = {
-  readonly open: boolean;
-  readonly charges: Partial<Record<TrapId, number>>;
-  readonly onPlace: (regionId: string, trap: CombatRanksTrapPlacement | null) => Promise<void>;
 };
 
 interface EditView {
@@ -108,7 +90,6 @@ interface EditView {
   templates: readonly FormationTemplateViewRanks[];
   templateId: string | null;
   autoSource: boolean;
-  trap: CombatRanksTrapPlacement | null;
   kit: RegionKit | null;
 }
 
@@ -116,7 +97,6 @@ type Menu =
   | { kind: 'templates' }
   | { kind: 'one'; id: string; confirmDelete?: boolean }
   | { kind: 'name' }
-  | { kind: 'trap' }
   | { kind: 'kit' };
 
 export function FormationEditorV6({
@@ -126,7 +106,6 @@ export function FormationEditorV6({
   onClose,
   onBarracks,
   attack,
-  defenceTrap,
   defenceKit,
   battlePlan = false,
   onGuided,
@@ -138,7 +117,6 @@ export function FormationEditorV6({
   onClose: () => void;
   onBarracks: () => void;
   attack?: AttackSourceV6;
-  defenceTrap?: DefenceTrapHost;
   defenceKit?: DefenceKitHost;
   /** Seasons with a battle plan: the board of plans, targets and orders in three words. */
   battlePlan?: boolean;
@@ -153,8 +131,6 @@ export function FormationEditorV6({
   const viewRef = useRef<EditView | null>(null);
   const draft = useRef<DraftV6>({ squads: [] });
   const saved = useRef<DraftV6>({ squads: [] });
-  const trapRef = useRef<CombatRanksTrapPlacement | null>(null);
-  const savedTrapRef = useRef<CombatRanksTrapPlacement | null>(null);
   const levels = useRef<Partial<Record<V6Unit, number>>>({});
   const noteRef = useRef('');
   /** The ready plan on the board, until the player changes something in it. */
@@ -171,8 +147,6 @@ export function FormationEditorV6({
   actions.current = { onClose, onBarracks };
   const attackRef = useRef(attack);
   attackRef.current = attack;
-  const trapHostRef = useRef(defenceTrap);
-  trapHostRef.current = defenceTrap;
   const kitHostRef = useRef(defenceKit);
   kitHostRef.current = defenceKit;
   const kitRef = useRef<RegionKit | null>(null);
@@ -205,8 +179,6 @@ export function FormationEditorV6({
     saved.current = d;
     if (!keepDraft) {
       draft.current = { squads: [...d.squads] };
-      trapRef.current = v.trap ? { ...v.trap } : null;
-      savedTrapRef.current = v.trap ? { ...v.trap } : null;
       kitRef.current = savedKitRef.current = v.kit;
     }
     scene.current?.refresh();
@@ -221,7 +193,6 @@ export function FormationEditorV6({
       templates: f.templates,
       templateId: f.templateId,
       autoSource: f.source === 'auto',
-      trap: f.trap ?? null,
       kit: f.kit ?? null,
     },
     { squads: f.squads },
@@ -242,7 +213,6 @@ export function FormationEditorV6({
               templates: a.templates.filter((t) => t.kind === 'attack'),
               templateId: null,
               autoSource: !r.squads.length,
-              trap: null,
               kit: null,
             },
             { squads },
@@ -262,10 +232,6 @@ export function FormationEditorV6({
   }, [roomId, regionId, adopt]);
 
   useEffect(() => {
-    if (attackRef.current?.practiceLevels) {
-      levels.current = attackRef.current.practiceLevels;
-      return;
-    }
     levels.current = levelsState().levels;
     const unsub = subscribeLevels(() => {
       levels.current = levelsState().levels;
@@ -325,14 +291,6 @@ export function FormationEditorV6({
   const reloadRegion = async (): Promise<[EditView, DraftV6]> =>
     fromRegion((await v6api.regionFormation(roomId, regionId)).formation);
 
-  const trapChanged = () => {
-    const a = trapRef.current;
-    const b = savedTrapRef.current;
-    if (!a && !b) return false;
-    if (!a || !b) return true;
-    return a.id !== b.id || a.x !== b.x || a.y !== b.y;
-  };
-
   const save = useCallback(
     async (after?: () => void) => {
       const v = viewRef.current;
@@ -346,20 +304,13 @@ export function FormationEditorV6({
             return [v, { squads }] as [EditView, DraftV6];
           }
           const savedRes = await v6api.saveFormation(roomId, regionId, draft.current.squads);
-          if (trapChanged() && trapHostRef.current) {
-            await trapHostRef.current.onPlace(regionId, trapRef.current);
-            savedTrapRef.current = trapRef.current ? { ...trapRef.current } : null;
-          }
           const kit = kitRef.current;
           if (kit && kitChanged() && kitHostRef.current) {
             await kitHostRef.current.onSave(regionId, kit);
             savedKitRef.current = kit;
           }
           const [nv, nd] = fromRegion(savedRes.formation);
-          return [{ ...nv, trap: trapRef.current ? { ...trapRef.current } : null, kit }, nd] as [
-            EditView,
-            DraftV6,
-          ];
+          return [{ ...nv, kit }, nd] as [EditView, DraftV6];
         },
         a ? 'اتحفظت تشكيلة الهجوم' : kitRef.current ? 'اتحفظ دفاعك' : 'اتحفظت التشكيلة',
       );
@@ -377,10 +328,6 @@ export function FormationEditorV6({
   const preview = useCallback(async () => {
     const a = attackRef.current;
     if (busy.current) return;
-    if (a?.practiceLevels) {
-      say('احفظ ترتيبك وارجع للأطلال عشان تواجه الحراس', 'info');
-      return;
-    }
     if (!draft.current.squads.length) {
       say('حط جنود الأول', 'bad');
       return;
@@ -474,20 +421,6 @@ export function FormationEditorV6({
           saved: () => saved.current,
           busy: () => busy.current,
           note: () => noteRef.current || (attackRef.current?.fixedNote ?? ''),
-          enemyPreview: () => attackRef.current?.enemyPreview ?? null,
-          trapState: () => {
-            const th = trapHostRef.current;
-            const hasCharge = ALL_TRAP_IDS.some((id) => (th?.charges[id] ?? 0) > 0);
-            return {
-              canPlace: !attackRef.current && !!th?.open && (hasCharge || !!trapRef.current),
-              current: trapRef.current,
-            };
-          },
-          onTrapMove: (x, y) => {
-            if (!trapRef.current) return;
-            trapRef.current = { ...trapRef.current, x, y };
-          },
-          onOpenTrapMenu: () => setMenu({ kind: 'trap' }),
           ...(attackRef.current?.kit || kitHostRef.current
             ? {
                 kit: () => {
@@ -520,10 +453,7 @@ export function FormationEditorV6({
                 extraSave: () => {
                   if (!kitRef.current || !kitChanged()) return null;
                   const price = trapPrice(savedKitRef.current?.trap ?? null, kitRef.current.trap);
-                  if (!price) return 'احفظ الدفاع';
-                  return (kitHostRef.current?.free ?? 0) > 0
-                    ? 'احفظ وحط الفخ ببلاش'
-                    : arDigits(`احفظ وادفع ${price} دهب`);
+                  return price ? arDigits(`احفظ وادفع ${price} دهب`) : 'احفظ الدفاع';
                 },
               }
             : {}),
@@ -736,55 +666,6 @@ export function FormationEditorV6({
     ];
   };
 
-  const trapBlocks = (): Block[] => {
-    const th = trapHostRef.current;
-    const cur = trapRef.current;
-    const blocks: Block[] = [
-      {
-        k: 'text',
-        text: 'اختار فخ للدفاع عن الإقليم ده، وبعدين اسحب علامته في وسط الميدان واضغط حفظ. الفخ بيشتغل مرة واحدة بس.',
-        size: 13,
-        tone: 'muted',
-      },
-    ];
-    for (const id of ALL_TRAP_IDS) {
-      const def = LOADOUT_V12.traps[id];
-      const count = th?.charges[id] ?? 0;
-      const isCurrent = cur?.id === id;
-      blocks.push({
-        k: 'row',
-        title: `${def.nameAr}${isCurrent ? ' · موضوع ✓' : ''}`,
-        subtitle: def.summaryAr,
-        value: isCurrent ? 'حالي' : `عندك ${arDigits(count)}`,
-        h: 72,
-        ...(isCurrent || count > 0
-          ? {
-              onTap: () => {
-                trapRef.current = { id, x: cur?.x ?? 200, y: cur?.y ?? 250 };
-                setMenu(null);
-                scene.current?.refresh();
-                say(`اتحط ${def.nameAr} — اسحبه للمكان اللي تحبه واضغط حفظ`, 'info');
-              },
-            }
-          : {}),
-      });
-    }
-    if (cur) {
-      blocks.push({
-        k: 'button',
-        label: 'شيل الفخ (بترجع الشحنة)',
-        color: 'red',
-        onTap: () => {
-          trapRef.current = null;
-          setMenu(null);
-          scene.current?.refresh();
-          say('اتشال الفخ — اضغط حفظ للتأكيد', 'info');
-        },
-      });
-    }
-    return blocks;
-  };
-
   const kitBlocks = (): Block[] => {
     const host = kitHostRef.current;
     const kit = kitRef.current;
@@ -808,29 +689,21 @@ export function FormationEditorV6({
       ...kitPicker('defence', defenceBuffChoices(), kitSeen.buff, kit.buff, (c) =>
         set({ ...kit, buff: c.id }, { buff: c.id }),
       ),
-      { k: 'heading', text: `الفخ · ${purseText(host.gold(), host.free)}` },
-      ...kitPicker(
-        'trap',
-        trapChoices(host.free, paid?.id ?? null),
-        kitSeen.trap,
-        kit.trap?.id ?? null,
-        (c) => {
-          // A second tap takes an unpaid trap back; the paid one stays in the ground.
-          if (kit.trap?.id === c.id) return set({ ...kit, trap: paid }, { trap: paid?.id ?? c.id });
-          if (trapPrice(paid, { id: c.id, x: 0, y: 0 }) > host.gold() && !host.free)
-            return set(kit, { trap: c.id, note: 'دهبك مش مكفّي الفخ ده.' });
-          set(
-            {
-              ...kit,
-              trap:
-                paid?.id === c.id
-                  ? paid
-                  : placeKitTrap(c.id, kit.trap?.x ?? 200, kit.trap?.y ?? 250, terrain),
-            },
-            { trap: c.id },
-          );
-        },
-      ),
+      { k: 'heading', text: `الفخ · ${purseText(host.gold())}` },
+      ...kitPicker('trap', trapChoices(paid?.id ?? null), kitSeen.trap, kit.trap?.id ?? null, (c) => {
+        // A second tap takes an unpaid trap back; the paid one stays in the ground.
+        if (kit.trap?.id === c.id) return set({ ...kit, trap: paid }, { trap: paid?.id ?? c.id });
+        if (trapPrice(paid, { id: c.id, x: 0, y: 0 }) > host.gold())
+          return set(kit, { trap: c.id, note: 'دهبك مش مكفّي الفخ ده.' });
+        set(
+          {
+            ...kit,
+            trap:
+              paid?.id === c.id ? paid : placeKitTrap(c.id, kit.trap?.x ?? 200, kit.trap?.y ?? 250, terrain),
+          },
+          { trap: c.id },
+        );
+      }),
       { k: 'text', text: trapNote, size: 14, tone: kitSeen.note ? 'bad' : 'gold', center: true },
       {
         k: 'button',
@@ -920,14 +793,6 @@ export function FormationEditorV6({
           ],
           onClose: () => setMenu(null),
         }}
-      />
-    );
-  else if (menu?.kind === 'trap')
-    panel = (
-      <PanelCanvas
-        mode="modal"
-        label="فخ الدفاع"
-        model={{ title: 'فخ الدفاع', maxHeight: 0.8, blocks: trapBlocks(), onClose: () => setMenu(null) }}
       />
     );
   else if (menu?.kind === 'kit')

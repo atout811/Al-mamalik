@@ -211,12 +211,8 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
       const read = await call('GET', `regions/${r.id}/formation`);
       const has = (read.body.formation as { kit?: { trap: unknown } } | undefined)?.kit?.trap;
       if (has) continue;
-      const { expedition } = (await call('GET', 'map')).body.map as SeasonMapView;
       const trap = placeKitTrap(anyOf(KIT_TRAP_IDS), 120 + bot.rng() * 160, 250, v6BattleTerrain(r.terrain));
-      await call('POST', 'expedition', {
-        revision: expedition?.revision ?? 0,
-        action: { kind: 'defence_kit', regionId: r.id, kit: { buff: anyOf(DEFENCE_BUFF_IDS), trap } },
-      });
+      await call('POST', 'region-kit', { regionId: r.id, kit: { buff: anyOf(DEFENCE_BUFF_IDS), trap } });
       break;
     }
   }

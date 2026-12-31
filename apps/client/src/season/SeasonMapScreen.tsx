@@ -80,20 +80,8 @@ import { regionCardModel, warmRegionCard, type BuildUi, type OwnRegionTabsUi } f
 import { demolishKey, type RegionTab } from './regionBuildCard.ts';
 import { bottomNavBlock, type BottomNavTab } from './bottomNav.ts';
 import { myArmiesSheet } from './myArmiesCard.ts';
-import {
-  computeExpeditionCharges,
-  eraOfSeason,
-  eraOpenings,
-  type EraOpening,
-  RUIN_DETACHMENT,
-  RUIN_LEVELS,
-  autoFormationRanks,
-  type RanksFormationSquad,
-  type ExpeditionCommand,
-  type RuinPuzzleDef,
-} from '@mamalik/shared';
+import { autoFormationRanks, eraOpenings, type EraOpening } from '@mamalik/shared';
 import { ReplayPlayerV6 } from '../replayV6/ReplayPlayerV6.tsx';
-import { ruinsSheet, ruinPlan } from './ruinsCard.ts';
 import { AssaultGame } from '../assault/AssaultGame.tsx';
 import { assaultSheet } from '../assault/assaultSheet.ts';
 import { useAssault } from '../assault/useAssault.ts';
@@ -318,17 +306,6 @@ export function SeasonMapScreen({
   const [deadlineRetry, setDeadlineRetry] = useState(0);
   const [stockOpen, setStockOpen] = useState(false);
   const [marketOpen, setMarketOpen] = useState(false);
-  const [ruinsOpen, setRuinsOpen] = useState(false);
-  const [ruinEditor, setRuinEditor] = useState<RuinPuzzleDef | null>(null);
-  const [puzzle, setPuzzle] = useState<RuinPuzzleDef | null>(null);
-  const [ruinDraft, setRuinDraft] = useState<readonly RanksFormationSquad[]>(() =>
-    autoFormationRanks(RUIN_DETACHMENT, 'plain'),
-  );
-  const expedition = map.expedition;
-  const chargeState = expedition
-    ? computeExpeditionCharges(expedition.charges, expedition.updatedAtMs, gameNow())
-    : null;
-  const hasRuins = map.season.ruins !== false;
   const [market, setMarket] = useState<MarketView | null>(null);
   const [marketQty, setMarketQty] = useState(1);
   const [arenaOpen, setArenaOpen] = useState(false);
@@ -549,25 +526,6 @@ export function SeasonMapScreen({
     } catch (err) {
       say(errorMessage(err), 'bad');
     } finally {
-      politicsPending.current = false;
-      setPoliticsBusy(false);
-    }
-  }
-
-  async function sendExpedition(action: ExpeditionCommand['action']) {
-    if (!expedition || politicsPending.current) return;
-    politicsPending.current = true;
-    setPoliticsBusy(true);
-    try {
-      const { battleId } = await api.expedition(roomId, { revision: expedition.revision, action });
-      if (battleId) {
-        setPuzzle(null);
-        openReplay(battleId, 'attacker');
-      } else say('اتحفظ التجهيز', 'good');
-    } catch (err) {
-      say(errorMessage(err), 'bad');
-    } finally {
-      await reload().catch(() => undefined);
       politicsPending.current = false;
       setPoliticsBusy(false);
     }
@@ -1752,7 +1710,6 @@ export function SeasonMapScreen({
   const closeEditor = () => {
     editorBack.current = null;
     setFormationFor(null);
-    setRuinEditor(null);
     setAttackEdit(null);
     nav.close('editor');
   };
@@ -1820,13 +1777,6 @@ export function SeasonMapScreen({
         }
         if (beastPhase === 'telling') beastWasSeen();
         setBeastPhase(null);
-        return true;
-      case 'ruins':
-        if (puzzle) {
-          setPuzzle(null);
-          return false;
-        }
-        setRuinsOpen(false);
         return true;
       case 'menu':
         setMenuOpen(false);
@@ -1905,7 +1855,6 @@ export function SeasonMapScreen({
         const ask = editorBack.current;
         if (ask && !ask()) return false;
         editorBack.current = null;
-        setRuinEditor(null);
         setFormationFor(null);
         setAttackEdit(null);
         return true;
@@ -2299,25 +2248,6 @@ export function SeasonMapScreen({
     };
   }
 
-  if (ruinEditor) {
-    attackSourceV6 = {
-      combat: 'v6',
-      title: ruinEditor.nameAr,
-      terrain: ruinEditor.terrain,
-      armyId: null,
-      practiceLevels: RUIN_LEVELS,
-      templates: [],
-      enemyPreview: {
-        squads: ruinEditor.guardianSquads,
-        ...(ruinEditor.trap ? { trap: ruinEditor.trap } : {}),
-      },
-      load: async () => ({ units: ruinEditor.playerRoster, squads: ruinDraft }),
-      save: async (squads) => {
-        setRuinDraft([...squads]);
-        return squads;
-      },
-    };
-  }
   const attackSource = attackSourceV6;
 
   const liveAid = (map.aid ?? []).filter((aid) => aid.status !== 'requested' || (aid.expiresAt ?? 0) > now);
@@ -3142,24 +3072,6 @@ export function SeasonMapScreen({
                 },
               ]
             : []),
-          ...(chargeState && !map.finalStandings
-            ? [
-                {
-                  k: 'row' as const,
-                  title: hasRuins ? 'الأطلال والعصور' : 'العصور',
-                  subtitle: hasRuins
-                    ? `${eraOfSeason(map.season, gameNow()).era.nameAr} · شحنات ${arDigits(chargeState.charges)} / 2`
-                    : eraOfSeason(map.season, gameNow()).era.nameAr,
-                  value: '‹',
-                  h: 64,
-                  onTap: () => {
-                    closeMenu();
-                    setRuinsOpen(true);
-                    nav.open('ruins');
-                  },
-                },
-              ]
-            : []),
           {
             k: 'row' as const,
             title: 'المخزون',
@@ -3307,7 +3219,6 @@ export function SeasonMapScreen({
     menuOpen ||
     stockOpen ||
     marketOpen ||
-    ruinsOpen ||
     shieldOpen ||
     decreeOpen ||
     pushMode ||
@@ -3403,22 +3314,9 @@ export function SeasonMapScreen({
         : nextTip(map, guide, {
             clock: seasonClock(),
             now,
-            charges: hasRuins ? (chargeState?.charges ?? 0) : 0,
             only: visitTip,
           }),
-    [
-      tipSpent,
-      atBorder,
-      guideStep,
-      awaySettled,
-      rawAdvisorAction,
-      map,
-      guide,
-      now,
-      chargeState?.charges,
-      hasRuins,
-      visitTip,
-    ],
+    [tipSpent, atBorder, guideStep, awaySettled, rawAdvisorAction, map, guide, now, visitTip],
   );
   const advisorVisible =
     !mapCovered && !anyModalOpen && !introVisible && !!(guideStep || tip || rawAdvisorAction);
@@ -3475,7 +3373,6 @@ export function SeasonMapScreen({
     menuOpen ||
     stockOpen ||
     marketOpen ||
-    ruinsOpen ||
     shieldOpen ||
     decreeOpen ||
     pushMode ||
@@ -3659,10 +3556,7 @@ export function SeasonMapScreen({
     onTipClose();
     setTipFollowed(t);
     if (t.id === 'market') openMarketRef.current();
-    else if (t.id === 'ruins') {
-      setRuinsOpen(true);
-      nav.open('ruins');
-    } else if (t.id === 'shield') {
+    else if (t.id === 'shield') {
       setShieldOpen(true);
       nav.open('shield');
     } else if (t.regionId) {
@@ -3951,28 +3845,13 @@ export function SeasonMapScreen({
               regionId={formationFor}
               battlePlan={!!map.season.battlePlan}
               color={mine?.color ?? 0}
-              {...(expedition && map.season.battleKit
+              {...(map.season.battleKit
                 ? {
                     defenceKit: {
                       gold: () => goldInStock(map, gameNow()),
-                      free: expedition.freeKits ?? 0,
                       onSave: async (rId: string, kit: RegionKit) => {
-                        await api.expedition(roomId, {
-                          revision: mapRef.current.expedition?.revision ?? expedition.revision,
-                          action: { kind: 'defence_kit', regionId: rId, kit },
-                        });
+                        await api.regionKit(roomId, { regionId: rId, kit });
                         await reload().catch(() => undefined);
-                      },
-                    },
-                  }
-                : {})}
-              {...(expedition && !map.season.battleKit
-                ? {
-                    defenceTrap: {
-                      open: eraOfSeason(map.season, gameNow()).era.trapsAndRelicsOpen,
-                      charges: expedition.trapCharges,
-                      onPlace: async (rId, trap) => {
-                        await sendExpedition({ kind: 'place_trap', regionId: rId, trap });
                       },
                     },
                   }
@@ -4446,47 +4325,6 @@ export function SeasonMapScreen({
             reload={reload}
             {...(toast ? { toast } : {})}
           />
-          {ruinsOpen && !card && !replay && !ruinEditor && expedition && chargeState && (
-            <PanelCanvas
-              mode="modal"
-              label={hasRuins ? 'الأطلال والعصور' : 'العصور'}
-              model={{
-                ...(puzzle
-                  ? ruinPlan(
-                      puzzle,
-                      ruinDraft,
-                      () => {
-                        setRuinEditor(puzzle);
-                        nav.open('editor');
-                      },
-                      () =>
-                        void sendExpedition({ kind: 'fight', puzzleId: puzzle.id, squads: [...ruinDraft] }),
-                      () => setPuzzle(null),
-                      politicsBusy || !chargeState.charges,
-                      map.season.battleKit,
-                    )
-                  : ruinsSheet({
-                      eraState: eraOfSeason(map.season, gameNow()),
-                      ...(map.season.battleKit ? { kit: { free: expedition.freeKits ?? 0 } } : {}),
-                      charges: chargeState,
-                      ruins: hasRuins,
-                      unlockedRelics: expedition.unlockedRelics,
-                      selectedRelic: expedition.selectedRelic,
-                      clearedRuins: expedition.clearedRuins,
-                      onSelectRelic: (relic) => void sendExpedition({ kind: 'equip', relic }),
-                      onAttackRuin: (p) => {
-                        setPuzzle(p);
-                        setRuinDraft(autoFormationRanks(p.playerRoster, p.terrain));
-                      },
-                      onClose: () => {
-                        setRuinsOpen(false);
-                        nav.close('ruins');
-                      },
-                    })),
-                ...(toast ? { toast } : {}),
-              }}
-            />
-          )}
           {economy && marketOpen && !card && (
             <PanelCanvas
               mode="modal"

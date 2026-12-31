@@ -24,7 +24,6 @@ import {
   type V6Unit,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
-import { readCombatLoadout } from './expeditions.ts';
 import { hiddenOnMarch, kingdomHasBattleKit, withLevel } from './battleKit.ts';
 import { ApiError } from '../errors.ts';
 import { armyUnits } from './armyRoster.ts';
@@ -67,7 +66,6 @@ export async function previewV6(
   seasonId: string,
   req: PreviewV6Request,
   baseSeed: string,
-  at: number,
 ): Promise<PreviewV6Result> {
   if (!(await seasonIsCombatV6(db, seasonId))) throw new ApiError(409, 'bad_request');
   const games = Math.min(PREVIEW_V6.maxSeeds, Math.max(1, Math.floor(req.seeds ?? PREVIEW_V6.defaultSeeds)));
@@ -137,8 +135,6 @@ export async function previewV6(
 
   if (totalV6(comp) < 1 || totalV6(comp) > FORMATION_V6.maxFighters) throw new ApiError(400, 'bad_request');
   const enemy = toCombatRanksSide(autoFormationRanks(comp, terrain), {});
-  // Never probe a real defender's hidden equipment through hypothetical previews.
-  const loadout = await readCombatLoadout(db, kingdomId, null, null, at, false);
   const kit =
     chosen.success && (await kingdomHasBattleKit(db, kingdomId))
       ? {
@@ -161,7 +157,7 @@ export async function previewV6(
         defenderFortLevel: fortLevel,
       },
       undefined,
-      loadout,
+      undefined,
       kit,
     );
     if (result.winner === 'attacker') wins += 1;

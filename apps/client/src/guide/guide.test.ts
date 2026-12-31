@@ -282,10 +282,10 @@ describe('tips', () => {
   const clock = { speed: 3, truce: true, paced: true } as const;
   const H = 3_600_000;
   const quiet: GuideState = { ...G, done: true };
-  const tip = (o: Opts, g: Partial<GuideState> = {}, only: TipId | null = null, charges = 0) =>
-    nextTip(makeMap(o), { ...quiet, ...g }, { clock, now: T0, charges, only });
+  const tip = (o: Opts, g: Partial<GuideState> = {}, only: TipId | null = null) =>
+    nextTip(makeMap(o), { ...quiet, ...g }, { clock, now: T0, only });
   const plan = (hours: number) => ({
-    eraPlan: { warAt: T0 + hours * H, secretsAt: T0 + 99 * H, castleAt: T0 + 99 * H },
+    eraPlan: { warAt: T0 + hours * H, castleAt: T0 + 99 * H },
   });
 
   it('waits for the guide, honours the off switch, and also serves players who skipped', () => {
@@ -306,15 +306,6 @@ describe('tips', () => {
     expect(tip(o, { tips: ['pact'] }, 'pact')).toBeNull();
     expect(tip(o, {}, 'market')?.id).toBe('market');
   });
-  it('offers the ruins only with a charge ready and none cleared', () => {
-    const o = (clearedRuins: string[]) => ({
-      season: plan(40),
-      extra: { expedition: { clearedRuins, freeKits: 0 } },
-    });
-    expect(tip(o([]), {}, null, 1)?.id).toBe('ruins');
-    expect(tip(o([]), {}, null, 0)).toBeNull();
-    expect(tip(o(['wind_spire']), {}, null, 1)).toBeNull();
-  });
   it('lights a pact length that outlives the opening of the war', () => {
     expect(pactChoice(makeMap({ season: plan(20) }), clock, T0)).toBe(2);
     expect(pactChoice(makeMap({ season: plan(5) }), clock, T0)).toBe(1);
@@ -327,7 +318,7 @@ describe('the book', () => {
     const ui = { now: T0, page: null, tipsOn: true, onPage: vi.fn(), onTips: vi.fn(), onClose: vi.fn() };
     const list = (o: Opts) => JSON.stringify(guideBookSheet({ map: makeMap(o), ...ui }).blocks);
     expect(list({})).not.toContain('العصور');
-    expect(list({ season: { eraPlan: { warAt: 1, secretsAt: 2, castleAt: 3 } } })).toContain('العصور');
+    expect(list({ season: { eraPlan: { warAt: 1, castleAt: 3 } } })).toContain('العصور');
     expect(bookLines('win', makeMap()).join()).not.toContain('القلعة');
     expect(bookLines('win', makeMap({ extra: { landmarks: { places: [] } } })).join()).toContain('القلعة');
   });

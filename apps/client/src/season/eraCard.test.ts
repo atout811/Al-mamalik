@@ -4,7 +4,7 @@ import { eraSoonText, markOpeningsSeen, unseenOpenings } from './eraCard.ts';
 import { attackOption, marchTargets } from './marchView.ts';
 
 const HOUR = 3_600_000;
-const plan = { warAt: 100 * HOUR, secretsAt: 124 * HOUR, castleAt: 172 * HOUR };
+const plan = { warAt: 100 * HOUR, castleAt: 172 * HOUR };
 const memory = () => {
   const m = new Map<string, string>();
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
@@ -14,8 +14,8 @@ describe('era card', () => {
   it('shows each opening once, newest first, and nothing in a season without a plan', () => {
     const s = memory();
     expect(unseenOpenings(s, 'a', plan, plan.warAt - 1)).toEqual([]);
-    expect(unseenOpenings(s, 'a', plan, plan.secretsAt)).toEqual(['secrets', 'war']);
-    markOpeningsSeen(s, 'a', plan.secretsAt);
+    expect(unseenOpenings(s, 'a', plan, plan.castleAt)).toEqual(['castle', 'war']);
+    markOpeningsSeen(s, 'a', plan.warAt);
     expect(unseenOpenings(s, 'a', plan, plan.castleAt - 1)).toEqual([]);
     expect(unseenOpenings(s, 'a', plan, plan.castleAt)).toEqual(['castle']);
     expect(unseenOpenings(s, 'a', undefined, plan.castleAt)).toEqual([]);

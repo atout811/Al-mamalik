@@ -1,22 +1,17 @@
 /**
  * Tactical Ranks arrival (`sim_version: 15`): battle resolution on arrival (both win paths, reserve retreat & refill,
- * 1h protection, terrain mapping, determinism, 35–90 bandits, 150 return cap, expeditions + trap placement/consumption)
+ * 1h protection, terrain mapping, determinism, 35–90 bandits, 150 return cap)
  * and read-only preview.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   V6_UNITS,
-  autoFormationRanks,
   banditsToV6,
-  computeExpeditionCharges,
-  newExpedition,
   simulateCombatRanks,
-  toCombatRanksSide,
   v6BattleTerrain,
   type SeasonMapView,
 } from '@mamalik/shared';
-import { resolveExpedition } from './services/expeditions.ts';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { setBattleSeedSource } from './services/battles.ts';
@@ -173,75 +168,12 @@ describe('terrain mapping and bandit scaling (shared)', () => {
 });
 
 describe('Tactical Ranks arrival resolution', () => {
-  it('persists an expedition exactly once, keeps losses free, and rejects early gear', async () => {
+  it('fights once however often the event runs, and serves the same v15 log to both players', async () => {
     await setup();
-    // The ruin's seed holds the random season id, so this army must win on any seed (40 of 40 sampled).
-    const strongRoster = async () =>
-      toCombatRanksSide(autoFormationRanks({ shieldbearer: 40, sapper: 60 }, 'plain'), {
-        shieldbearer: 4,
-        sapper: 4,
-      });
-    await expect(resolveExpedition(db, kA, 'djinn_crucible', 0, clock, strongRoster)).rejects.toMatchObject({
-      code: 'unit_unavailable',
-    });
-    const weak = async () => toCombatRanksSide(autoFormationRanks({ archer: 5 }, 'plain'), {});
-    await resolveExpedition(db, kA, 'phalanx_tomb', 0, clock, weak);
-    expect((await getMap()).expedition).toMatchObject({ revision: 1, charges: 2, unlockedRelics: [] });
-
-    const win = () => resolveExpedition(db, kA, 'phalanx_tomb', 1, clock, strongRoster);
-    const tries = await Promise.allSettled([win(), win()]);
-    expect(tries.filter((t) => t.status === 'fulfilled')).toHaveLength(1);
-    const state = (await getMap()).expedition;
-    expect(state).toMatchObject({
-      charges: 1,
-      revision: 2,
-      unlockedRelics: ['iron_tether'],
-      clearedRuins: ['phalanx_tomb'],
-      trapCharges: { quicksand_sigil: 1 },
-    });
-    expect((await getMap(B)).expedition).toMatchObject({ charges: 2, unlockedRelics: [] });
-    expect(
-      (await post('expedition', { revision: 2, action: { kind: 'equip', relic: 'iron_tether' } })).statusCode,
-    ).toBe(409);
-    expect(await db.query("select id from battles where kind = 'training'")).toHaveLength(2);
-    if (!state) throw new Error('no state');
-    expect(computeExpeditionCharges(state.charges, state.updatedAtMs, clock + 12 * HOUR).charges).toBe(2);
-  });
-
-  it('freezes the dispatched relic, places & consumes the defence trap once and serves the same v15 log to both players', async () => {
-    await setup();
-    clock += 7 * 24 * HOUR;
-    await run();
     await ownTargetForB(false);
     await setGarrison(home, { shieldbearer: 40, archer: 40 });
     await setGarrison(target, { halberdier: 50, shieldbearer: 30 });
-    const trap = { id: 'quicksand_sigil' as const, x: 200, y: 245 };
-    const equip = (who: string, relic: string, revision = 0) =>
-      post('expedition', { revision, action: { kind: 'equip', relic } }, who);
-    expect((await equip(A, 'iron_tether')).statusCode).toBe(409);
-    for (const [kid, unlockedRelics, trapCharges] of [
-      [kA, ['iron_tether', 'ember_banner'], {}],
-      [kB, ['mirage_veil'], { quicksand_sigil: 1 }],
-    ] as const) {
-      await db.query('update kingdoms set expedition = $2::jsonb where id = $1', [
-        kid,
-        JSON.stringify({ ...newExpedition(T0), unlockedRelics, trapCharges }),
-      ]);
-    }
-    const concurrent = await Promise.all([equip(A, 'iron_tether'), equip(A, 'iron_tether')]);
-    expect(concurrent.map((r) => r.statusCode).sort()).toEqual([200, 409]);
-    expect((await getMap(A)).expedition?.selectedRelic).toBe('iron_tether');
-    expect((await getMap(B)).expedition?.selectedRelic).toBeNull();
-    expect((await equip(B, 'mirage_veil')).statusCode).toBe(200);
-    // Place trap via the real expedition command
-    expect(
-      (await post('expedition', { revision: 1, action: { kind: 'place_trap', regionId: target, trap } }, B))
-        .statusCode,
-    ).toBe(200);
-    expect((await getMap(B)).expedition?.trapCharges.quicksand_sigil).toBe(0);
-
     const army = await attack({ shieldbearer: 40, archer: 40 }, 'raid');
-    expect((await equip(A, 'ember_banner', 1)).statusCode).toBe(200);
     clock = army.arrivesAt;
     await run();
     await run();
@@ -251,16 +183,7 @@ describe('Tactical Ranks arrival resolution', () => {
     expect(rows).toHaveLength(1);
     const [stored] = rows;
     if (!stored) throw new Error('missing battle');
-    expect(stored).toMatchObject({
-      sim_version: 15,
-      log: {
-        sim_version: 15,
-        loadout: { attackerRelic: 'iron_tether', defenderRelic: 'mirage_veil', defenderTrap: trap },
-      },
-    });
-    expect(await db.query('select defence_trap from regions where id = $1', [target])).toEqual([
-      { defence_trap: null },
-    ]);
+    expect(stored).toMatchObject({ sim_version: 15, log: { sim_version: 15 } });
     for (const who of [A, B]) {
       const replay = await app.inject({ method: 'GET', url: `/battles/${stored.id}`, headers: as(who) });
       expect(replay.statusCode).toBe(200);

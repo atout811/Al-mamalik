@@ -249,10 +249,10 @@ export function TrialBattle() {
                     ...kitPicker('attack', attackBuffChoices(), my.attack, my.attack, (c) =>
                       setMy({ ...my, attack: c.id }),
                     ),
-                    { k: 'heading' as const, text: `التجهيزة · ${purseText(my.gold, 0)}` },
+                    { k: 'heading' as const, text: `التجهيزة · ${purseText(my.gold)}` },
                     ...kitPicker(
                       'prep',
-                      planPrepChoices(0, at(GROUNDS, setup.ground).id),
+                      planPrepChoices(at(GROUNDS, setup.ground).id),
                       seen.prep,
                       my.prep,
                       (c) => {
@@ -272,7 +272,7 @@ export function TrialBattle() {
                     ...kitPicker('defence', defenceBuffChoices(), my.defence, my.defence, (c) =>
                       setMy({ ...my, defence: c.id }),
                     ),
-                    { k: 'heading' as const, text: `الفخ · ${purseText(my.gold, 0)}` },
+                    { k: 'heading' as const, text: `الفخ · ${purseText(my.gold)}` },
                     ...kitPicker('trap', trapChoices(), seen.trap, my.trap?.id ?? null, (c) => {
                       setSeen({ ...seen, trap: c.id });
                       const gold = my.gold + (my.trap ? BATTLE_KIT.traps[my.trap.id].gold : 0);

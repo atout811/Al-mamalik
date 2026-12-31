@@ -68,9 +68,7 @@ export function kitPicker<Id extends string>(
     },
     {
       k: 'text',
-      text: arDigits(
-        shown.price ? `${shown.price === 'ببلاش' ? '' : 'بـ '}${shown.price}: ${shown.effect}` : shown.effect,
-      ),
+      text: arDigits(shown.price ? `بـ ${shown.price}: ${shown.effect}` : shown.effect),
       size: 15,
       center: true,
     },

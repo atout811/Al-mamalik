@@ -302,7 +302,7 @@ it('leaving the game is not a second try: what was done counts, and the rest nev
   expect((await post('assaults/start', { assaultId: one.id })).json().error).toBe('assault_over');
 });
 
-it('whoever opens it and does nothing goes home without a fifth of his men', async () => {
+it('whoever opens it and does nothing goes home without half of his men', async () => {
   const one = await atBorder();
   await open(one.id);
   await run(one.at + 10 * MIN);

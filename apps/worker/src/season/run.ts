@@ -31,7 +31,7 @@ const dailyClash = process.argv.includes('--daily-clash');
 const landmarks = process.argv.includes('--landmarks');
 /** The land, pact and castle eras (2026-12-23) instead of the older table. */
 const eras = process.argv.includes('--eras');
-/** Buffs, paid traps and preparations (2026-12-23) instead of relics. */
+/** Buffs, paid traps and preparations (2026-12-23). */
 const battleKit = process.argv.includes('--kit');
 /** With --kit: targets, newer cues, the side ambush and the scout in words (2026-12-23). */
 const battlePlan = process.argv.includes('--plan');

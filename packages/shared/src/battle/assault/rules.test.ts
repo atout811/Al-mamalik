@@ -121,20 +121,20 @@ describe('assault', () => {
     expect(b.won).toBe(true);
   });
 
-  it('going home without the land costs a fifth of all who still stand, however the battle ended', () => {
+  it('going home without the land costs half of all who still stand, however the battle ended', () => {
     const b = start(duel(CAMPS.both), 1);
     drop(b, 'shieldbearer', { x: 25, y: 20 });
     run(b, 2000);
     retreat(b);
     expect([b.won, menHome(b)]).toEqual([false, 96]);
-    expect(menLeft(b)).toBe(96 - 20);
-    expect(menIn(outcome(b).lost.attacker)).toBe(20);
+    expect(menLeft(b)).toBe(48);
+    expect(menIn(outcome(b).lost.attacker)).toBe(48);
     // Every kind pays its share.
     expect(Object.keys(strays(b))).toHaveLength(6);
     // Waiting for the clock is no way around it, and one man alone may fall.
     const idle = start(duel(CAMPS.both), 1);
     while (idle.won === null) step(idle);
-    expect(menLeft(idle)).toBe(76);
+    expect(menLeft(idle)).toBe(48);
     const one = start(duel(CAMPS.both, { archer: 1 }), 1);
     retreat(one);
     expect(outcome(one).lost.attacker).toEqual({ archer: 1 });

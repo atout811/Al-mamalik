@@ -21,7 +21,7 @@ import { stockNow } from '../season/economyView.ts';
 import { beforeWar } from './guideSteps.ts';
 import type { GuideState } from './guideState.ts';
 
-export type TipId = 'pact' | 'scout' | 'trap' | 'market' | 'ruins' | 'castle' | 'shield';
+export type TipId = 'pact' | 'scout' | 'trap' | 'market' | 'castle' | 'shield';
 
 export type Tip = {
   id: TipId;
@@ -38,8 +38,6 @@ const LOW_STOCK = 0.06;
 type TipCtx = {
   clock: SeasonClock;
   now: number;
-  /** Ruin charges ready now. */
-  charges: number;
   /** The visit's tip is chosen: this one or none. */
   only?: TipId | null;
 };
@@ -103,13 +101,11 @@ export function nextTip(map: SeasonMapView, g: GuideState, ctx: TipCtx): Tip | n
     },
     trap: () => {
       const price = BATTLE_KIT.traps.fire_trench.gold;
-      const free = (map.expedition?.freeKits ?? 0) > 0;
       const guards = Object.values(capital.garrison ?? {}).reduce<number>((n, v) => n + (v ?? 0), 0);
-      if (!war || !map.season.battleKit || map.season.assault || guards < 10 || (!free && gold < price))
-        return null;
+      if (!war || !map.season.battleKit || map.season.assault || guards < 10 || gold < price) return null;
       return {
         regionId: capital.id,
-        text: `حط فخ في ${capital.name ?? 'عاصمتك'} ${free ? 'ببلاش' : `بـ ${arDigits(price)} دهب`} من «تجهيز». بيستنى لحد ما حد يدوسه، ومحدش يعرف بيه.`,
+        text: `حط فخ في ${capital.name ?? 'عاصمتك'} بـ ${arDigits(price)} دهب من «تجهيز». بيستنى لحد ما حد يدوسه، ومحدش يعرف بيه.`,
       };
     },
     market: () => {
@@ -119,12 +115,6 @@ export function nextTip(map: SeasonMapView, g: GuideState, ctx: TipCtx): Tip | n
         text: `ال${STOCK_RESOURCE_NAMES[low.id]} قرب يخلص. السوق بيبيعه بالدهب، وبيشتري منك الزيادة.`,
       };
     },
-    ruins: () =>
-      map.expedition && ctx.charges > 0 && !map.expedition.clearedRuins.length
-        ? {
-            text: `جرّب الأطلال: لغز بجنود تدريب، مش هتخسر فيه حد.${map.season.battleKit && !map.season.assault ? ' والفوز بيدّيك فخ أو تجهيزة ببلاش.' : ''}`,
-          }
-        : null,
     castle: () => {
       const castle = map.landmarks?.places.find((p) => p.kind === 'castle');
       const opens = map.season.eraPlan?.castleAt;
@@ -141,7 +131,7 @@ export function nextTip(map: SeasonMapView, g: GuideState, ctx: TipCtx): Tip | n
   };
 
   // Most urgent first: what is lost by not knowing it today.
-  for (const id of ['castle', 'pact', 'scout', 'market', 'trap', 'ruins', 'shield'] as const) {
+  for (const id of ['castle', 'pact', 'scout', 'market', 'trap', 'shield'] as const) {
     if (g.tips.includes(id) || (ctx.only && ctx.only !== id)) continue;
     const tip = make[id]();
     if (tip) return { id, ...tip };

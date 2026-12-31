@@ -94,7 +94,6 @@ export const API_ERRORS = [
   'unauthorized',
   'forbidden',
   'bad_request',
-  'expedition_changed',
   'not_found',
   'profile_required',
   'season_closed',

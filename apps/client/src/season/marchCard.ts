@@ -195,24 +195,23 @@ function kitBlocks(ui: MarchUi): Block[] {
   const picked: PrepChoice | null = ambush ? 'side_ambush' : kit.prep;
   const seen = d.kitSeen ?? { buff: kit.buff, prep: picked ?? 'war_drums' };
   const ground = v6BattleTerrain(map.regions.find((r) => r.id === d.target)?.terrain);
-  const free = map.expedition?.freeKits ?? 0;
   const gold = goldInStock(map, ui.now);
   return [
     { k: 'heading', text: 'ميزة الهجوم' },
     ...kitPicker('attack', attackBuffChoices(), seen.buff, kit.buff, (c) =>
       ui.onKit?.({ ...kit, buff: c.id }, { ...seen, buff: c.id }, ambush),
     ),
-    { k: 'heading', text: `التجهيزة · ${purseText(gold, free)}` },
+    { k: 'heading', text: `التجهيزة · ${purseText(gold)}` },
     ...kitPicker(
       'prep',
-      map.season.battlePlan ? planPrepChoices(free, ground) : (prepChoices(free) as KitChoice<PrepChoice>[]),
+      map.season.battlePlan ? planPrepChoices(ground) : (prepChoices() as KitChoice<PrepChoice>[]),
       seen.prep,
       picked,
       (c) => {
         const next = { ...seen, prep: c.id };
         const bare: MarchKit = { buff: kit.buff, prep: null };
         if (picked === c.id) return ui.onKit?.(bare, next, false);
-        if (!free && prepGold(c.id) > gold) {
+        if (prepGold(c.id) > gold) {
           ui.onKit?.(kit, next, ambush);
           ui.onExplain('دهبك مش مكفّي التجهيزة دي');
           return;
@@ -233,7 +232,7 @@ function kitBlocks(ui: MarchUi): Block[] {
     {
       k: 'text',
       text: picked
-        ? `${free ? 'التجهيزة دي ببلاش من الأطلال' : `هتدفع ${arDigits(prepGold(picked))} دهب لما الجيش يطلع`}، ومش هترجع حتى لو رجّعته.`
+        ? `هتدفع ${arDigits(prepGold(picked))} دهب لما الجيش يطلع، ومش هترجع حتى لو رجّعته.`
         : 'التجهيزة اختيارية، وبتخلص مع الهجمة.',
       size: 14,
       tone: picked ? 'gold' : 'muted',

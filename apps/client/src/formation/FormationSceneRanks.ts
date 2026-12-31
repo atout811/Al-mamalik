@@ -2,8 +2,7 @@
  * Tactical Ranks formation editor scene (Phaser 4): 400×540 vertical battlefield with painted Arabian Dawn
  * arenas, 4 spatial terrain zone overlays, 1–8 draggable/resizable/rotatable squads (up to 100 soldiers),
  * 6 tactical orders (`auto / hold / attack / left / right / protect`), 4 one-tap quick plans, split/disband/
- * reserve controls, optional revealed ruin guardians on the enemy half, and optional Era-2 defender trap
- * placement `(x, y)` on the midfield strip.
+ * reserve controls, and the enemy in sight on the other half in the training battle.
  */
 import { buffIconKey, loadBuffIcons, type BuffIcon } from '../ui/buffIcons.ts';
 import { TRAP_ICON } from '../ui/kitChoices.ts';
@@ -11,24 +10,20 @@ import Phaser from 'phaser';
 import {
   BATTLE_SIM_RANKS,
   FORMATION_V6,
-  LOADOUT_V12,
   V6_UNITS,
   V6_UNIT_NAMES,
-  validateTrapPlacementRanks,
   BATTLE_KIT,
   KIT_PATHS,
   placeKitTrap,
   type RanksTarget,
   type SideAmbush,
   type KitTrap,
-  type CombatRanksTrapPlacement,
   type CountsV6,
   type FormationKind,
   type RanksFormationSquad,
   type RanksCue,
   type RanksOrder,
   type RanksReshapeMode,
-  type RuinGuardianSquad,
   type V6Unit,
   type V6xTerrain,
 } from '@mamalik/shared';
@@ -53,12 +48,7 @@ import { ACTS, PLAN_LOOK, WHEN, WHOM, actOf, orderPaths, pathPoint, type OrderAc
 import { loadOrderIcons, orderIconKey, type OrderIcon } from '../ui/orderIcons.ts';
 import { createFieldCanvas, SoldierLayer } from '../replayV6/soldierArt.ts';
 import { drawFighterToken } from './fighterToken.ts';
-import {
-  drawRanksSquad,
-  drawTerrainZones,
-  drawTrapMarker,
-  preloadRanksAssets,
-} from '../replayV6/ranksCanvas.ts';
+import { drawRanksSquad, drawTerrainZones, preloadRanksAssets } from '../replayV6/ranksCanvas.ts';
 import {
   adjustSquadCount,
   deployFromReserve,
@@ -123,6 +113,16 @@ export interface BoardKit {
   readonly trap: KitTrap | null;
 }
 
+/** A squad of the enemy in sight, in its own frame. */
+export interface ShownSquad {
+  readonly unit: V6Unit;
+  readonly count: number;
+  readonly rows: number;
+  readonly level: number;
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface FormationSceneRanksOpts {
   readonly lab?: BoardLab;
   readonly kit?: () => BoardKit;
@@ -144,16 +144,8 @@ export interface FormationSceneRanksOpts {
   readonly saved: () => DraftV6;
   readonly busy: () => boolean;
   readonly note: () => string;
-  /** Optional revealed Ruin enemy squads & trap shown on the top half while planning. */
-  readonly enemyPreview?: () => {
-    readonly squads: readonly RuinGuardianSquad[];
-    readonly trap?: CombatRanksTrapPlacement;
-  } | null;
-  /** Optional Era-2 region defence trap state + placement trigger. */
-  readonly trapState?: () => {
-    readonly canPlace: boolean;
-    readonly current: CombatRanksTrapPlacement | null;
-  };
+  /** Training battle: the enemy stands in sight on the top half. */
+  readonly enemyPreview?: () => { readonly squads: readonly ShownSquad[] } | null;
   /**
    * Training battle: Sanad's line replaces the tools, only moving squads is possible, and `focus` says
    * which squad the hand drags where, or that the start button is next.
@@ -171,8 +163,6 @@ export interface FormationSceneRanksOpts {
     readonly onPlan: (id: string) => void;
     readonly active: () => string | null;
   };
-  readonly onTrapMove?: (x: number, y: number) => void;
-  readonly onOpenTrapMenu?: () => void;
   readonly onChange: (d: DraftV6) => void;
   readonly onSave: () => void;
   readonly onSaveAndClose: () => void;
@@ -192,12 +182,7 @@ type DragState =
     }
   | { kind: 'kitTrap' }
   /** The hidden squad, under the finger once it really moves. */
-  | { kind: 'hidden'; startFx: number; startFy: number; moved: boolean }
-  | {
-      kind: 'trap';
-      startFx: number;
-      startFy: number;
-    };
+  | { kind: 'hidden'; startFx: number; startFy: number; moved: boolean };
 
 export class FormationSceneRanks extends Phaser.Scene {
   private w = 0;
@@ -695,7 +680,6 @@ export class FormationSceneRanks extends Phaser.Scene {
     }
     const row2Y = actTop + this.actionsH - ACTIONS_H + 42;
     const resCount = roster ? totalReserveCount(this.draft, roster) : 0;
-    const trapSt = this.opts.trapState?.();
     const row2Items: {
       label: string;
       active?: boolean;
@@ -743,15 +727,6 @@ export class FormationSceneRanks extends Phaser.Scene {
         },
       },
     ];
-    if (this.opts.kind === 'defence' && trapSt?.canPlace && this.opts.onOpenTrapMenu) {
-      row2Items.push({
-        label: trapSt.current ? 'فخ ✓' : 'فخ',
-        tone: 'gold',
-        active: !!trapSt.current,
-        onTap: () => this.opts.onOpenTrapMenu?.(),
-      });
-    }
-
     if (this.opts.onOpenKit)
       row2Items.push({ label: 'تجهيز', tone: 'gold', active: true, onTap: () => this.opts.onOpenKit?.() });
 
@@ -1150,7 +1125,6 @@ export class FormationSceneRanks extends Phaser.Scene {
         ...(free ? [{ label: 'رجّعها احتياطي', onTap: () => this.disband() }] : []),
       ];
     }
-    const trap = this.opts.trapState?.();
     return [
       ...(spare > 0
         ? [
@@ -1172,9 +1146,6 @@ export class FormationSceneRanks extends Phaser.Scene {
             { label: 'جرّب', onTap: () => this.opts.onPreview() },
             { label: 'قوالب', onTap: () => this.opts.onTemplates() },
           ]),
-      ...(this.opts.kind === 'defence' && trap?.canPlace && this.opts.onOpenTrapMenu
-        ? [{ label: 'الفخ', onTap: () => this.opts.onOpenTrapMenu?.() }]
-        : []),
       ...(this.opts.onOpenKit ? [{ label: 'التجهيز', onTap: () => this.opts.onOpenKit?.() }] : []),
     ];
   }
@@ -1753,13 +1724,6 @@ export class FormationSceneRanks extends Phaser.Scene {
       return;
     }
 
-    // Check trap drag first on defence
-    const trap = this.opts.trapState?.().current;
-    if (trap && this.opts.onTrapMove && Math.hypot(pt.x - trap.x, pt.y - trap.y) <= 28) {
-      this.drag = { kind: 'trap', startFx: pt.x, startFy: pt.y };
-      return;
-    }
-
     // Protect target pick mode
     if (this.pickProtect && this.selected >= 0) {
       const hit = squadAtPoint(this.draft.squads, pt.x, pt.y);
@@ -1840,20 +1804,6 @@ export class FormationSceneRanks extends Phaser.Scene {
       this.updateSaveBtn();
       this.redrawField();
       markDirty(this.game);
-      return;
-    }
-
-    if (this.drag.kind === 'trap') {
-      const trap = this.opts.trapState?.().current;
-      if (!trap) return;
-      const z = LOADOUT_V12.trapZoneRanks;
-      const nx = Math.round(Math.max(z.xMin, Math.min(z.xMax, pt.x)));
-      const ny = Math.round(Math.max(z.yMin, Math.min(z.yMax, pt.y)));
-      if (validateTrapPlacementRanks({ id: trap.id, x: nx, y: ny }, terrain)) {
-        this.opts.onTrapMove?.(nx, ny);
-        this.redrawField();
-        markDirty(this.game);
-      }
       return;
     }
 
@@ -1959,7 +1909,7 @@ export class FormationSceneRanks extends Phaser.Scene {
     ground.fillStyle = '#ffebad';
     for (let x = xMin; x < xMax; x += 14) ground.fillRect(x, 269, Math.min(8, xMax - x), 2);
 
-    // Optional revealed Ruin enemy preview on top half (mirrored 180° from defender own-frame)
+    // The enemy in sight, turned around from its own frame.
     const enemy = this.opts.enemyPreview?.();
     if (enemy) {
       for (const g of enemy.squads) {
@@ -1971,7 +1921,7 @@ export class FormationSceneRanks extends Phaser.Scene {
           rows: g.rows,
           x: BATTLE_SIM_RANKS.width - g.x,
           y: BATTLE_SIM_RANKS.height - g.y,
-          angle: ((g.angle ?? 0) + 180) % 360,
+          angle: 180,
           level: g.level,
           mine: false,
           focus: false,
@@ -1983,16 +1933,6 @@ export class FormationSceneRanks extends Phaser.Scene {
           still: true,
           terrain,
         });
-      }
-      if (enemy.trap) {
-        drawTrapMarker(
-          ground,
-          enemy.trap,
-          BATTLE_SIM_RANKS.width - enemy.trap.x,
-          BATTLE_SIM_RANKS.height - enemy.trap.y,
-          false,
-          true,
-        );
       }
     } else if (this.opts.lab?.report) {
       this.drawReport(c);
@@ -2010,24 +1950,6 @@ export class FormationSceneRanks extends Phaser.Scene {
       ground.textBaseline = 'middle';
       ground.fillText('جهة العدو', 200, 29.5);
       ground.restore();
-    }
-
-    // Own placed defence trap (draggable in midfield strip y: 200..300)
-    const trap = this.opts.trapState?.().current;
-    if (trap) {
-      const z = LOADOUT_V12.trapZoneRanks;
-      ground.save();
-      ground.strokeStyle = 'rgba(242,193,78,0.40)';
-      ground.lineWidth = 1.2;
-      ground.setLineDash([4, 4]);
-      ground.strokeRect(
-        Math.max(xMin, z.xMin),
-        z.yMin,
-        Math.min(xMax, z.xMax) - Math.max(xMin, z.xMin),
-        z.yMax - z.yMin,
-      );
-      ground.restore();
-      drawTrapMarker(ground, trap, trap.x, trap.y, this.drag?.kind === 'trap', false);
     }
 
     this.drawPaths(ground, c);

@@ -1,9 +1,9 @@
 /** Hostile marches, battle resolution and returns for persistent armies. */
 import { randomUUID } from 'node:crypto';
-import { equipMarch, readCombatLoadout } from './expeditions.ts';
 import {
   ambushForMarch,
   clearSprungTrap,
+  departWithKit,
   hiddenOnMarch,
   kingdomHasBattleKit,
   marchKitFrom,
@@ -769,7 +769,7 @@ export async function startMarch(
     const storedCells = f ? f.map(toStoredSquadRanks) : null;
 
     const armyId = 'armyId' in cmd ? cmd.armyId : await musterFromRegion(tx, kingdomId, home, units, now);
-    await equipMarch(tx, kingdomId, armyId, cmd.kit, now);
+    await departWithKit(tx, kingdomId, armyId, cmd.kit, now);
     const clock = await seasonClock(tx, seasonId);
     const times =
       returning && redirect
@@ -1551,10 +1551,7 @@ async function completeArrivalV6(
             defenderFortLevel: defence.fortLevel,
           },
           undefined,
-          // Only consume a trap for an actual fight, never during a protection delay or walkover.
-          withKit
-            ? undefined
-            : await readCombatLoadout(tx, a.kingdom_id, defenderId, region.id, firesAt, true, a.id),
+          undefined,
           withKit ? await readBattleKit(tx, a.id, region.id, defenderId, hidden) : undefined,
         )
       : null;

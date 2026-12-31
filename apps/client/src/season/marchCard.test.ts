@@ -85,13 +85,12 @@ const lines = (clock: SeasonClock, opts: Opts = {}) =>
 
 describe('what the army carries (battle kit)', () => {
   const HOUR = 60 * MIN;
-  const kitUi = (gold: number, free = 0) => {
+  const kitUi = (gold: number) => {
     const base = draftUi({ speed: 1, truce: false } as SeasonClock);
     const line = { amount: 0, ratePerHour: 0, cap: 5000 };
     const map = {
       ...base.map,
       season: { ...base.map.season, battleKit: true, endsAt: NOW + 24 * HOUR },
-      expedition: { freeKits: free },
       economy: {
         updatedAt: NOW,
         stock: { food: line, wood: line, stone: line, iron: line, gold: { ...line, amount: gold } },
@@ -105,11 +104,9 @@ describe('what the army carries (battle kit)', () => {
       .blocks.flatMap((b) => ('text' in b ? [b.text] : []))
       .join('\n');
 
-  it('names the purse and what the preparation costs, or that it is free', () => {
+  it('names the purse and what the preparation costs', () => {
     expect(words(kitUi(400))).toContain(arDigits('معاك 400 دهب'));
     expect(words(kitUi(400))).toContain(arDigits('هتدفع 150 دهب'));
-    expect(words(kitUi(400, 2))).toContain(arDigits('معاك 400 دهب و2 ببلاش'));
-    expect(words(kitUi(400, 2))).not.toContain('هتدفع');
     expect(marchSheet(kitUi(400)).buffArt).toBe(true);
   });
 
@@ -126,7 +123,6 @@ describe('side ambush in the march sheet (battle plan)', () => {
     const map = {
       ...base.map,
       season: { ...base.map.season, battleKit: true, battlePlan: true },
-      expedition: { freeKits: 1 },
       regions: base.map.regions.map((r) => (r.id === 'b' ? { ...r, terrain } : r)),
     } as unknown as SeasonMapView;
     return { ...base, map, draft: { ...base.draft, kit, ...draft } };

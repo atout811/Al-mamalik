@@ -5,8 +5,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
-import type { RanksReplayView, CountsV6, RuinGuardianSquad } from '@mamalik/shared';
-import { FormationSceneRanks } from '../formation/FormationSceneRanks.ts';
+import type { RanksReplayView, CountsV6 } from '@mamalik/shared';
+import { FormationSceneRanks, type ShownSquad } from '../formation/FormationSceneRanks.ts';
 import type { DraftV6 } from '../formation/draftV6.ts';
 import { ReplayPlayerV6 } from '../replayV6/ReplayPlayerV6.tsx';
 import { destroyGame, renderOnDemand } from '../ui/gameLife.ts';
@@ -24,7 +24,7 @@ import {
 
 const ROSTER: CountsV6 = { shieldbearer: 30, archer: 20 };
 const ENEMY = {
-  squads: LESSON_ENEMY.map(({ unit, count, rows, x, y }): RuinGuardianSquad => ({
+  squads: LESSON_ENEMY.map(({ unit, count, rows, x, y }): ShownSquad => ({
     unit,
     count,
     rows,

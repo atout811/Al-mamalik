@@ -42,7 +42,7 @@ describe('assault orders', () => {
     expect([goesOn([a], [a, c]), goesOn([a, c], [a]), goesOn([a], [c])]).toEqual([true, false, false]);
   });
 
-  it("nobody sent in is a fifth lost on the way home, and none of them the ally's", () => {
+  it("nobody sent in is half lost on the way home, and none of them the ally's", () => {
     const o = outcome(replay(setup, 1, []));
     expect(o).toMatchObject({ won: false, lost: { defender: {} }, allies: { attacker: 20, defender: 0 } });
     expect(menIn(o.lost.attacker)).toBe(Math.ceil(menIn(setup.attack.army) * ASSAULT_RETREAT));
