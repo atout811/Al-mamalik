@@ -1,8 +1,8 @@
 /** A finished battle that did not reach the server: kept on this phone until it does. */
-import { assault, type AssaultOrdersCommand } from '@mamalik/shared';
+import { assault, den, type WaitingOrdersCommand } from '@mamalik/shared';
 
 const KEY = 'assault-unsent';
-export interface Unsent extends AssaultOrdersCommand {
+export interface Unsent extends WaitingOrdersCommand {
   readonly roomId: string;
 }
 export function keepUnsent(store: Storage | null, u: Unsent): void {
@@ -15,7 +15,9 @@ export function keepUnsent(store: Storage | null, u: Unsent): void {
 export function unsent(store: Storage | null, roomId: string): Unsent | null {
   try {
     const u = JSON.parse(store?.getItem(KEY) ?? 'null') as Unsent | null;
-    return u && u.roomId === roomId && assault.OrdersSchema.safeParse(u.orders).success ? u : null;
+    if (!u || u.roomId !== roomId) return null;
+    const known = [assault.OrdersSchema, den.OrdersSchema].some((s) => s.safeParse(u.orders).success);
+    return known ? u : null;
   } catch {
     return null;
   }

@@ -57,6 +57,7 @@ import {
   v6OutcomeHint,
   WARNING_SHEET_MAX_HEIGHT,
 } from './marchView.ts';
+import { denCard } from './denCard.ts';
 import { SITE_NAME, TERRAIN_NAME } from './siteArt.ts';
 import { countTotal, UNIT_PLURAL } from './trainView.ts';
 import { unitsLine } from './armyCard.ts';
@@ -250,11 +251,11 @@ export const goldInStock = (map: SeasonMapView, now: number): number =>
   map.economy ? (stockNow(map.economy, now).find((s) => s.id === 'gold')?.amount ?? 0) : 0;
 
 /** Which formation the army fights in, in seasons whose battles run by themselves. */
-function formationBlocks(ui: MarchUi): Block[] {
+function formationBlocks(ui: MarchUi, title = 'التشكيلة'): Block[] {
   const { draft: d } = ui;
   const attack = ui.templates.filter((t) => t.kind === 'attack');
   return [
-    { k: 'heading', text: 'التشكيلة' },
+    { k: 'heading', text: title },
     {
       k: 'chips',
       items: [
@@ -379,7 +380,23 @@ export function marchSheet(ui: MarchUi): PanelModel {
     });
   }
 
-  if (map.season.assault)
+  if (target?.den)
+    blocks.push(
+      denCard(target.den),
+      ...formationBlocks(ui, 'الفرق'),
+      {
+        k: 'text',
+        text: 'كل فرقة ليها دورها في الاقتحام. مكانهم في التشكيلة مابيفرقش هنا، المهم الفرق وعددها.',
+        size: 14,
+        tone: 'muted',
+      },
+      {
+        k: 'text',
+        text: 'لما الجيش يوصل هيستناك على الباب ساعة: ادخل اقتحم بإيدك، ولو اتأخرت هيهجم لوحده.',
+        size: 15,
+      },
+    );
+  else if (map.season.assault)
     blocks.push({
       k: 'text',
       text: 'لما الجيش يوصل هيستناك على الباب ساعة: ادخل اهجم بإيدك، ولو اتأخرت هيهجم لوحده.',

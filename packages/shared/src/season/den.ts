@@ -1,6 +1,6 @@
 /** Dens as a season's rule (owner decision 2026-12-31): which free lands hold one, how large it is, and what waits. */
 import { z } from 'zod';
-import { DEN, type Shape } from '../config/den.ts';
+import type { DEN, Shape } from '../config/den.ts';
 import { banditsFor, denOf } from '../battle/den/rules.ts';
 import { OrdersSchema, type Order, type Setup } from '../battle/den/orders.ts';
 import type { AssaultOpening } from './assault.ts';

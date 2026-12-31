@@ -1,4 +1,4 @@
-/** Hosts the assault's canvas over the map: a battle, or the owner's preparation of his land. */
+/** Hosts the assault's canvas over the map: a battle, a bandits' den, or the owner's preparation of his land. */
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
@@ -6,10 +6,13 @@ import { PAINTED_ART_CONFIG } from '../ui/gameArt.ts';
 import { destroyGame } from '../ui/gameLife.ts';
 import { setBattleMusic } from '../ui/sound.ts';
 import { AssaultScene } from './AssaultScene.ts';
+import { DenScene } from '../beast/den/DenScene.ts';
+import type { DenFight } from '../beast/den/fight.ts';
 import type { Fight } from './fight.ts';
 import { PlanScene, type Defence } from './PlanScene.ts';
 
-export type AssaultShown = { readonly fight: Fight } | { readonly defence: Defence };
+export type AssaultShown =
+  { readonly fight: Fight } | { readonly den: DenFight } | { readonly defence: Defence };
 
 /** `shown` is read once: a battle that goes on is never begun again by a new render. */
 export function AssaultGame({ shown }: { shown: AssaultShown }) {
@@ -52,7 +55,9 @@ export function AssaultGame({ shown }: { shown: AssaultShown }) {
           postBoot: (g) => {
             g.scene.add('assault', AssaultScene, false);
             g.scene.add('plan', PlanScene, false);
+            g.scene.add('den', DenScene, false);
             if ('fight' in what) g.scene.start('assault', what.fight);
+            else if ('den' in what) g.scene.start('den', what.den);
             else g.scene.start('plan', what.defence);
           },
         },

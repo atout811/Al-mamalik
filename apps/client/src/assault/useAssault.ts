@@ -9,10 +9,12 @@ import {
   type AssaultOpening,
   type BattleReplayView,
   type DefencePlansView,
+  type DenOpening,
   type SeasonMapView,
 } from '@mamalik/shared';
 import { api, ApiRequestError } from '../api.ts';
 import { errorMessage } from '../format.ts';
+import type { Order as DenOrder } from '../beast/den/den.ts';
 import type { AssaultShown } from './AssaultGame.tsx';
 import { CAMPS, GARRISON, type Army, type Order, type Plan } from './engine.ts';
 import type { Fight } from './fight.ts';
@@ -126,7 +128,7 @@ export function useAssault(o: {
   }, [flush]);
 
   const finish = useCallback(
-    async (assaultId: string, orders: readonly Order[]): Promise<string> => {
+    async (assaultId: string, orders: readonly unknown[]): Promise<string> => {
       keepUnsent(store(), { roomId, assaultId, orders: [...orders] });
       for (let i = 0; ; i++)
         try {
@@ -156,11 +158,11 @@ export function useAssault(o: {
     async (assaultId: string) => {
       setBusy(true);
       try {
-        const it: AssaultOpening = await api.startAssault(roomId, assaultId);
+        const it: AssaultOpening | DenOpening = await api.startAssault(roomId, assaultId);
         // One message at a time, always with everything so far.
         let sending = false;
-        let last: readonly Order[] | null = null;
-        const save = (orders: readonly Order[]) => {
+        let last: readonly (Order | DenOrder)[] | null = null;
+        const save = (orders: readonly (Order | DenOrder)[]) => {
           last = [...orders];
           if (sending) return;
           sending = true;
@@ -173,24 +175,23 @@ export function useAssault(o: {
             sending = false;
           })();
         };
-        open({
-          fight: {
-            mode: 'play',
-            setup: it.setup,
-            seed: it.seed,
-            orders: it.orders,
-            owner: false,
-            known: false,
-            title: it.regionName,
-            closesAt: it.closesAt,
-            save,
-            done: (orders) => {
-              last = null;
-              return finish(assaultId, orders);
-            },
-            back: { label: 'ارجع للخريطة', go: close },
+        const both = {
+          title: it.regionName,
+          closesAt: it.closesAt,
+          save,
+          done: (orders: readonly (Order | DenOrder)[]) => {
+            last = null;
+            return finish(assaultId, orders);
           },
-        });
+          back: { label: 'ارجع للخريطة', go: close },
+        };
+        if ('den' in it) {
+          const { setup, seed, orders } = it;
+          open({ den: { ...both, setup, seed, orders, title: `وكر ${it.regionName}` } });
+          return;
+        }
+        const { setup, seed, orders } = it;
+        open({ fight: { ...both, mode: 'play', setup, seed, orders, owner: false, known: false } });
       } catch (err) {
         now.current.say(errorMessage(err), 'bad');
         void now.current.reload().catch(() => undefined);

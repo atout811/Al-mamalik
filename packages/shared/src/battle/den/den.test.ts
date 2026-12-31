@@ -308,11 +308,11 @@ describe('the bandits den', () => {
       Array.from({ length: 12 }, (_, lands) => banditsFor(lands, riches));
     for (const row of [at('poor'), at('normal'), at('rich')])
       row.forEach((men, i) => expect(men).toBeGreaterThanOrEqual(row[i - 1] ?? 0));
-    expect(at('normal').slice(0, 3)).toEqual([25, 25, 25]);
-    expect(at('normal')[10]).toBe(100);
+    expect(at('normal').slice(0, 3)).toEqual([40, 40, 52]);
+    expect(at('normal')[6]).toBe(100);
     for (const r of ['poor', 'normal', 'rich'] as const) {
-      expect(banditsFor(0, r)).toBeGreaterThanOrEqual(20);
-      expect(banditsFor(0, r)).toBeLessThanOrEqual(30);
+      expect(banditsFor(0, r)).toBeGreaterThanOrEqual(30);
+      expect(banditsFor(0, r)).toBeLessThanOrEqual(50);
     }
     at('poor').forEach((men, i) => expect(men).toBeLessThan(at('rich')[i] ?? 0));
   });

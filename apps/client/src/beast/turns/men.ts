@@ -277,6 +277,18 @@ export class Men {
     }
   }
 
+  /** So many of a squad lay there before the screen opened. */
+  lay(who: number, n: number, place: (m: Man) => Place): void {
+    for (const m of this.of(who).slice(0, n)) {
+      m.up = false;
+      m.goal = null;
+      m.clip = 'death';
+      m.since = -10_000;
+      const at = place(m);
+      [m.x, m.y] = [at.x, at.y];
+    }
+  }
+
   /** Men around the blow who stay on their feet still feel it. */
   shove(at: { x: number; y: number }, reach: number, force: number): void {
     for (const m of this.standing()) {

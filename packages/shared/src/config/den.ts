@@ -125,9 +125,10 @@ export const DEN = {
   /**
    * How many bandits hold a free land: `first` against a kingdom that has taken fewer than `free` lands, then more
    * with every land, up to a full den at `whole`. A poor land has fewer, a rich one more. `own`: what every kingdom
-   * begins with, which it never took.
+   * begins with, which it never took. Fitted to the maps of the game (three to seven free lands for each player) and
+   * to the armies that march there: fifty or seventy-five men on the first day, a hundred later.
    */
-  held: { own: 3, first: 25, free: 3, whole: 10, rich: { poor: 0.85, normal: 1, rich: 1.2 } },
+  held: { own: 1, first: 40, free: 2, whole: 6, rich: { poor: 0.85, normal: 1, rich: 1.2 } },
   /** What a post of each place takes before it falls, and the chief. */
   life: { road: 80, entry: 95, yard: 60, chief: 210 },
   /** Share of a blow that reaches the post itself: this much when nobody guards it, less for every man there. */
