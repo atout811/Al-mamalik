@@ -14,7 +14,14 @@ import {
   seasonMapMaker,
 } from '../../../server/src/services/seasonMap.ts';
 import { setBattleSeedSource } from '../../../server/src/services/battles.ts';
-import { ASSAULT_VERSION, MAX_SEASON_PLAYERS, ROOM, toLocal, type SeasonMapView } from '@mamalik/shared';
+import {
+  ASSAULT_VERSION,
+  DEN_VERSION,
+  MAX_SEASON_PLAYERS,
+  ROOM,
+  toLocal,
+  type SeasonMapView,
+} from '@mamalik/shared';
 import { PERSONALITIES, getMap, hashSeed, mulberry32, visit, type Bot, type Ctx } from './bots.ts';
 import { renderV6, v6DayRow, type V6Day } from './reportV6.ts';
 import { checkInvariants, collectStats, renderReport, type DayRow } from './report.ts';
@@ -38,6 +45,8 @@ const battlePlan = process.argv.includes('--plan');
 const warRules = process.argv.includes('--war');
 /** Battles over land led by hand (2026-12-31): the bots that come in time lead theirs, the rest attack alone. */
 const byHand = process.argv.includes('--assault');
+/** With --assault: free land is held by dens stormed in turns (2026-12-31). */
+const dens = process.argv.includes('--den');
 /** Bots that look in every hour from 09:00 to 23:00 Cairo, the way the real friends play, instead of 2 or 3 visits. */
 const keen = process.argv.includes('--keen');
 /** All seasons run Tactical Ranks (up to 100v100, sim_version 15). */
@@ -65,6 +74,7 @@ const app = buildApp({
   battlePlan,
   warRules,
   assault: byHand,
+  den: dens,
   makeMap:
     {
       kingdoms: kingdomsMapMaker,
@@ -205,9 +215,14 @@ console.log(
   `March battles by sim_version: ${simVersions.map((r) => `v${r.v} x${r.n}`).join(', ') || 'none'}`,
 );
 // A walk into land nobody guards is still a fight of the ranks.
-if (simVersions.some((r) => r.v !== 15 && !(byHand && r.v === ASSAULT_VERSION)))
+if (
+  simVersions.some(
+    (r) => r.v !== 15 && !(byHand && r.v === ASSAULT_VERSION) && !(dens && r.v === DEN_VERSION),
+  )
+)
   violations.push(`a season fought a battle of another version: ${simVersions.map((r) => r.v).join(', ')}`);
 if (byHand) await printAssaults();
+if (dens) await printDens();
 const stats = await renderReport({
   db,
   seasonId,
@@ -245,6 +260,23 @@ async function printAssaults() {
     [seasonId],
   );
   console.log(`assaults: ${JSON.stringify({ battles: rows, status: left })}`);
+}
+
+/** The dens: how large they were and who won, by who led and by the lands the kingdom had taken. */
+async function printDens() {
+  const rows = await db.query<Record<string, unknown>>(
+    `select a.opened_at is not null as led, (b.log->'setup'->>'size')::int / 25 * 25 as "from",
+       count(*)::int as n, count(*) filter (where b.result = 'attacker')::int as won,
+       round(avg((b.log->'setup'->>'size')::int))::int as den,
+       round(avg((select sum((t->>'men')::int) from jsonb_array_elements(b.log->'setup'->'troops') t)))::int as army,
+       round(avg((b.log->'summary'->>'left')::int))::int as "left",
+       round(avg((b.log->'summary'->>'turns')::int))::int as turns
+     from battles b join assaults a on a.battle_id = b.id
+     where b.season_id = $1 and b.sim_version = $2 group by 1, 2 order by 1, 2`,
+    [seasonId, DEN_VERSION],
+  );
+  console.log('dens:');
+  console.table(rows);
 }
 
 /** Districts map: how long free land lasts, when neighbours first fight, and where. */

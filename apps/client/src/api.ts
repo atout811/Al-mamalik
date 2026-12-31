@@ -2,7 +2,8 @@ import type {
   assault,
   AssaultEnd,
   AssaultOpening,
-  AssaultOrdersCommand,
+  DenOpening,
+  WaitingOrdersCommand,
   DefencePlansView,
   MessagePage,
   MessageThreadsView,
@@ -198,10 +199,10 @@ const realApi = {
   beastFinish: (roomId: string, body: BeastFinishCommand) =>
     request<{ damage: number; left: number; slain: boolean }>('POST', `/rooms/${roomId}/beast/finish`, body),
   startAssault: (roomId: string, assaultId: string) =>
-    request<AssaultOpening>('POST', `/rooms/${roomId}/assaults/start`, { assaultId }),
-  saveAssault: (roomId: string, body: AssaultOrdersCommand) =>
+    request<AssaultOpening | DenOpening>('POST', `/rooms/${roomId}/assaults/start`, { assaultId }),
+  saveAssault: (roomId: string, body: WaitingOrdersCommand) =>
     request<{ saved: number }>('POST', `/rooms/${roomId}/assaults/orders`, body),
-  finishAssault: (roomId: string, body: AssaultOrdersCommand) =>
+  finishAssault: (roomId: string, body: WaitingOrdersCommand) =>
     request<AssaultEnd>('POST', `/rooms/${roomId}/assaults/finish`, body),
   defence: (roomId: string) => request<DefencePlansView>('GET', `/rooms/${roomId}/defence`),
   saveDefence: (roomId: string, body: { regionId: string | null; plan: assault.Plan | null }) =>

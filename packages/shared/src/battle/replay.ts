@@ -5,6 +5,7 @@
 import type { BattleAlly } from '../aid.ts';
 import { DUMMY_IDS, type DummyId } from '../config/arena.ts';
 import type { AssaultLog } from './assault/orders.ts';
+import type { DenLog } from './den/orders.ts';
 import type { CombatHexLog } from './hex/types.ts';
 import type { CombatRanksLog } from './ranks/types.ts';
 
@@ -54,7 +55,7 @@ export interface BattleReplayView {
   readonly goal: 'occupy' | 'raid' | null;
   readonly effect: ReplayEffectView;
   readonly foughtAt: number;
-  readonly log: CombatHexLog | CombatRanksLog | AssaultLog;
+  readonly log: CombatHexLog | CombatRanksLog | AssaultLog | DenLog;
   /** Objective points this battle paid the viewer. */
   readonly objectives?: readonly ReplayObjectiveView[];
 }

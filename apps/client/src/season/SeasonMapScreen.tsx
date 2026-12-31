@@ -56,6 +56,8 @@ import {
   ERA_RULES,
   fixedHoursMs,
   assault,
+  den,
+  type AssaultView,
 } from '@mamalik/shared';
 import { api, ApiRequestError, getPlaytestClock, shareUrl, type JournalEntry } from '../api.ts';
 import { shareOrCopy } from '../share/text.ts';
@@ -83,6 +85,7 @@ import { myArmiesSheet } from './myArmiesCard.ts';
 import { autoFormationRanks, eraOpenings, type EraOpening } from '@mamalik/shared';
 import { ReplayPlayerV6 } from '../replayV6/ReplayPlayerV6.tsx';
 import { AssaultGame } from '../assault/AssaultGame.tsx';
+import { denResult, denSheet } from './denCard.ts';
 import { assaultSheet } from '../assault/assaultSheet.ts';
 import { useAssault } from '../assault/useAssault.ts';
 import { BeastEvent, beastCovers, type BeastPhase } from '../beast/BeastEvent.tsx';
@@ -1652,6 +1655,21 @@ export function SeasonMapScreen({
     practise: assaults.practise,
   };
   const assaultView = map.assaults?.find((a) => a.id === assaultId && a.role === 'attacker');
+  const waitingSheet = (view: AssaultView) => {
+    const both = {
+      map,
+      now,
+      busy: assaults.busy,
+      onStart: () => void assaults.start(view.id),
+      onClose: () => {
+        setAssaultId(null);
+        nav.close('assault');
+      },
+    };
+    return view.den
+      ? denSheet({ ...both, view: { ...view, den: view.den } })
+      : assaultSheet({ ...both, view, onPractise: assaults.practise });
+  };
   // It was fought meanwhile (the hour passed): the sheet has nothing to open.
   useEffect(() => {
     if (!assaultId || assaultView || assaults.shown) return;
@@ -2632,6 +2650,7 @@ export function SeasonMapScreen({
         )
       : undefined;
   const canScout =
+    !selRegion?.den &&
     !!map.myKingdomId &&
     map.roads.some(([a, b]) => {
       const other = a === selected ? b : b === selected ? a : null;
@@ -3814,24 +3833,20 @@ export function SeasonMapScreen({
                 mode="modal"
                 label="المعركة"
                 model={{
-                  ...assaultSheet({
-                    map,
-                    view: assaultView,
-                    now,
-                    busy: assaults.busy,
-                    onStart: () => void assaults.start(assaultView.id),
-                    onPractise: assaults.practise,
-                    onClose: () => {
-                      setAssaultId(null);
-                      nav.close('assault');
-                    },
-                  }),
+                  ...waitingSheet(assaultView),
                   ...(toast ? { toast } : {}),
                 }}
               />
             )
           )}
-          {replay && !assault.isAssaultLog(replay.battle.log) && (
+          {replay && den.isDenLog(replay.battle.log) ? (
+            <PanelCanvas
+              mode="modal"
+              label="نتيجة الاقتحام"
+              model={denResult(replay.battle, replay.battle.log, { label: 'تمام', go: closeReplay })}
+            />
+          ) : null}
+          {replay && !assault.isAssaultLog(replay.battle.log) && !den.isDenLog(replay.battle.log) && (
             <ReplayPlayerV6
               battle={replay.battle}
               log={replay.battle.log}

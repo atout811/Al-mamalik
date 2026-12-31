@@ -6,6 +6,7 @@ import {
   ASSAULT_SEASON,
   afterNightTruce,
   assault,
+  type den,
   isV6Unit,
   seasonHasAssault,
   v6BattleTerrain,
@@ -40,6 +41,14 @@ export async function assaultBusyUntil(q: Queryable, regionId: string): Promise<
 }
 
 /** A battle played by hand (or by the army alone), on its way back to the arrival that waited for it. */
+export type Fought = FoughtAssault | FoughtDen;
+export interface FoughtDen {
+  readonly den: true;
+  readonly seed: string;
+  readonly setup: den.Setup;
+  readonly outcome: den.Outcome;
+  readonly log: den.DenLog;
+}
 export interface FoughtAssault {
   readonly seed: string;
   readonly setup: assault.Setup;

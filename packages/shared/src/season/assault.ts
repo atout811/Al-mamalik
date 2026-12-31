@@ -5,6 +5,7 @@ import { OrdersSchema } from '../battle/assault/orders.ts';
 import { fair, type Plan } from '../battle/assault/plan.ts';
 import { CELLS } from '../battle/assault/nav.ts';
 import type { Setup } from '../battle/assault/rules.ts';
+import type { DenView } from './den.ts';
 import { ASSAULT_PIECES } from '../config/assault.ts';
 
 /** `seasons.config.assault`: set when the season starts, never changed after. */
@@ -23,6 +24,8 @@ export interface AssaultView {
   readonly dueAt: number;
   /** The attacker's own: he began it and did not finish. */
   readonly open?: true;
+  /** Bandits in their den, stormed in turns (seasons with `config.den`). */
+  readonly den?: DenView;
 }
 
 /** What the phone needs to play it. */
@@ -85,3 +88,9 @@ export interface DefencePlansView {
 export const AssaultStartCommand = z.strictObject({ assaultId: z.string().uuid() });
 export const AssaultOrdersCommand = z.strictObject({ assaultId: z.string().uuid(), orders: OrdersSchema });
 export type AssaultOrdersCommand = z.infer<typeof AssaultOrdersCommand>;
+/** Of an assault or of a den: which of the two is known only by the battle itself. */
+export const WaitingOrdersCommand = z.strictObject({
+  assaultId: z.string().uuid(),
+  orders: z.array(z.unknown()).max(48),
+});
+export type WaitingOrdersCommand = z.infer<typeof WaitingOrdersCommand>;

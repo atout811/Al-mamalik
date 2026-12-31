@@ -62,7 +62,11 @@ export function computeNextAction(
     return a.role === 'attacker'
       ? {
           id: `assault:${a.id}`,
-          text: a.open ? `معركة ${place} لسه مفتوحة: كمّلها` : `جيشك على باب ${place}: ادخل اهجم`,
+          text: a.open
+            ? `معركة ${place} لسه مفتوحة: كمّلها`
+            : a.den
+              ? `جيشك على باب وكر ${place}: ادخل اقتحم`
+              : `جيشك على باب ${place}: ادخل اهجم`,
           tone: 'gold',
           target: { kind: 'assault', regionId: a.regionId, assaultId: a.id },
         }
@@ -155,7 +159,10 @@ export function computeNextAction(
       .sort(
         (a, b) => (rankRichness[a.richness ?? 'normal'] ?? 1) - (rankRichness[b.richness ?? 'normal'] ?? 1),
       )[0];
-    if (bandit && totalSoldiers >= countTotal(FIRST_ARMY[bandit.richness ?? 'normal'])) {
+    if (
+      bandit &&
+      totalSoldiers >= (bandit.den?.size ?? countTotal(FIRST_ARMY[bandit.richness ?? 'normal']))
+    ) {
       candidates.push({
         id: `onboard:expand:${bandit.id}`,
         text: `خطوة ${arDigits(3)}/${arDigits(3)}: وسّع مملكتك — هاجم ${bandit.name ?? 'أرض قطاع الطرق'}`,
