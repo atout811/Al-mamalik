@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { duel, HABITS, lead } from './bots.ts';
-import { goesOn, OrdersSchema, play, replay, type Order } from './orders.ts';
+import { goesOn, OrdersSchema, play, replay, resume, type Order } from './orders.ts';
 import { built, CAMPS, fair } from './plan.ts';
 import { ARMY, GARRISON, menIn, outcome, pick, start, type Setup } from './rules.ts';
 
@@ -26,8 +26,10 @@ describe('assault orders', () => {
 
   it('a phone that comes back goes on from where it was', () => {
     const { b, orders } = recorded(setup, 3);
-    const half = play(start(setup, 3), orders.slice(0, 4), orders[3]?.t ?? 0);
-    expect(play(half, orders.slice(3))).toEqual(b);
+    const half = resume(setup, 3, orders.slice(0, 4));
+    expect(half.t).toBe(orders[3]?.t);
+    expect(play(half, orders.slice(4))).toEqual(b);
+    expect(resume(setup, 3, [])).toEqual(start(setup, 3));
   });
 
   it('orders only grow', () => {

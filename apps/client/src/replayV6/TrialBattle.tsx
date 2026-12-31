@@ -29,7 +29,7 @@ import {
   simulateCombatRanks,
   toCombatRanksSide,
   planFormation,
-  type BattleReplayView,
+  type RanksReplayView,
   type CountsV6,
   type RanksFormationSquad,
   type BattlePlanId,
@@ -146,7 +146,7 @@ function battleKit(s: Setup, my: MyKit, seed: string): BattleKit {
   };
 }
 
-function fight(s: Setup, mine: readonly RanksFormationSquad[], my: MyKit, seed: string): BattleReplayView {
+function fight(s: Setup, mine: readonly RanksFormationSquad[], my: MyKit, seed: string): RanksReplayView {
   const terrain = at(GROUNDS, s.ground).id;
   const own = toCombatRanksSide(mine, {});
   const enemy = toCombatRanksSide(enemyLine(s), {});
@@ -189,7 +189,7 @@ export function TrialBattle() {
   });
   const [note, setNote] = useState('');
   const [draft, setDraft] = useState<DraftV6>({ squads: [] });
-  const [battle, setBattle] = useState<BattleReplayView | null>(null);
+  const [battle, setBattle] = useState<RanksReplayView | null>(null);
   const round = useRef(0);
 
   const afterBattle = () => {

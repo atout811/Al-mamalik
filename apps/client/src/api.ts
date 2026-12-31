@@ -1,4 +1,9 @@
 import type {
+  assault,
+  AssaultEnd,
+  AssaultOpening,
+  AssaultOrdersCommand,
+  DefencePlansView,
   MessagePage,
   MessageThreadsView,
   PrivateMessage,
@@ -191,6 +196,15 @@ const realApi = {
     request<{ fightId: string; seed: string; health: number }>('POST', `/rooms/${roomId}/beast/start`, body),
   beastFinish: (roomId: string, body: BeastFinishCommand) =>
     request<{ damage: number; left: number; slain: boolean }>('POST', `/rooms/${roomId}/beast/finish`, body),
+  startAssault: (roomId: string, assaultId: string) =>
+    request<AssaultOpening>('POST', `/rooms/${roomId}/assaults/start`, { assaultId }),
+  saveAssault: (roomId: string, body: AssaultOrdersCommand) =>
+    request<{ saved: number }>('POST', `/rooms/${roomId}/assaults/orders`, body),
+  finishAssault: (roomId: string, body: AssaultOrdersCommand) =>
+    request<AssaultEnd>('POST', `/rooms/${roomId}/assaults/finish`, body),
+  defence: (roomId: string) => request<DefencePlansView>('GET', `/rooms/${roomId}/defence`),
+  saveDefence: (roomId: string, body: { regionId: string | null; plan: assault.Plan | null }) =>
+    request<DefencePlansView>('PUT', `/rooms/${roomId}/defence`, body),
   expedition: (roomId: string, body: ExpeditionCommand) =>
     request<{ battleId: string | null }>('POST', `/rooms/${roomId}/expedition`, body),
   me: () => request<Me>('GET', '/me'),

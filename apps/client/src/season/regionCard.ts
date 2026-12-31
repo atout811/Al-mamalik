@@ -316,11 +316,11 @@ export function regionCardModel(
         if (train.onFormation) {
           blocks.push({
             k: 'button',
-            label: 'رتّب تشكيلة الدفاع',
+            label: map.season.assault ? 'جهّز دفاع الأرض' : 'رتّب تشكيلة الدفاع',
             color: 'blue',
             onTap: train.onFormation,
           });
-          if (map.season.battleKit)
+          if (map.season.battleKit && !map.season.assault)
             blocks.push({
               k: 'text',
               text: 'ومن جوّه «تجهيز»: ميزة الدفاع والفخ.',

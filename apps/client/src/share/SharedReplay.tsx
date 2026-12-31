@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { isCombatHexLog, isCombatRanksLog, type BattleReplayView } from '@mamalik/shared';
 import { api } from '../api.ts';
+import { AssaultGame } from '../assault/AssaultGame.tsx';
+import { watching } from '../assault/useAssault.ts';
 import { ReplayPlayerV6 } from '../replayV6/ReplayPlayerV6.tsx';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { TITLE_LEAD } from '../ui/panel/shared.ts';
@@ -32,6 +34,11 @@ export function SharedReplay({ token }: { token: string }) {
     };
   }, [token]);
 
+  const fight = useMemo(
+    () => battle && watching(battle, null, { label: 'افتح اللعبة', go: home }),
+    [battle],
+  );
+  if (fight) return <AssaultGame shown={{ fight }} />;
   if (battle && (isCombatRanksLog(battle.log) || isCombatHexLog(battle.log)))
     return (
       <ReplayPlayerV6

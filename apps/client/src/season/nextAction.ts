@@ -20,7 +20,10 @@ export type NextAction = {
   tone: 'gold' | 'info';
   target:
     | { kind: 'region'; regionId: string; tab: RegionTab; slot?: number }
-    | { kind: 'bandit'; regionId: string };
+    | { kind: 'bandit'; regionId: string }
+    /** An army stands at a border: mine to lead, or somebody else's at my own land. */
+    | { kind: 'assault'; regionId: string; assaultId: string }
+    | { kind: 'defend'; regionId: string };
 };
 
 function findAffordableBuildRegion(map: SeasonMapView, now: number): MapViewRegion | null {
@@ -52,6 +55,24 @@ export function computeNextAction(
   const economy = map.economy;
   const myId = map.myKingdomId;
   if (!economy || !myId) return null;
+  for (const a of map.assaults ?? []) {
+    if (dismissed?.has(`assault:${a.id}`)) continue;
+    const place = map.regions.find((r) => r.id === a.regionId)?.name ?? 'الأرض';
+    const by = map.kingdoms.find((k) => k.id === a.otherKingdomId)?.name ?? '';
+    return a.role === 'attacker'
+      ? {
+          id: `assault:${a.id}`,
+          text: a.open ? `معركة ${place} لسه مفتوحة: كمّلها` : `جيشك على باب ${place}: ادخل اهجم`,
+          tone: 'gold',
+          target: { kind: 'assault', regionId: a.regionId, assaultId: a.id },
+        }
+      : {
+          id: `assault:${a.id}`,
+          text: `جيش ${by} على باب ${place}: راجع دفاعك`,
+          tone: 'gold',
+          target: { kind: 'defend', regionId: a.regionId },
+        };
+  }
   if (activeWarnings(map, now).length > 0) return null;
 
   const ownRegions = map.regions.filter((r) => r.ownerId === myId && r.fog !== 'unseen');

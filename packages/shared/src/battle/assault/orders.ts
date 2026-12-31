@@ -35,6 +35,14 @@ export function play(b: Battle, orders: readonly Order[], until = Infinity): Bat
 export const replay = (setup: Setup, seed: number, orders: readonly Order[]): Battle =>
   play(start(setup, seed), orders);
 
+/** The battle as it stood when its last order was given. */
+export function resume(setup: Setup, seed: number, orders: readonly Order[]): Battle {
+  const last = orders.at(-1);
+  const b = play(start(setup, seed), orders.slice(0, -1), last?.t ?? 0);
+  if (last) obey(b, last);
+  return b;
+}
+
 /** By what they say: the database gives the same order back with its words in another order. */
 const same = (a: Order, b: Order | undefined): boolean =>
   !!b &&

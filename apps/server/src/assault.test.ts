@@ -292,7 +292,7 @@ it('leaving the game is not a second try: what was done counts, and the rest nev
   // He opens it again: the same battle, from where he was.
   clock += MIN;
   expect(await open(one.id)).toEqual({ ...o, orders: two });
-  await run(one.at + 5 * MIN);
+  await run(one.at + 10 * MIN);
   const [row] = await battles();
   expect(row?.log.orders).toEqual(two);
   expect((await post('assaults/start', { assaultId: one.id })).json().error).toBe('assault_over');
@@ -301,7 +301,7 @@ it('leaving the game is not a second try: what was done counts, and the rest nev
 it('whoever opens it and does nothing loses nobody and goes home', async () => {
   const one = await atBorder();
   await open(one.id);
-  await run(one.at + 5 * MIN);
+  await run(one.at + 10 * MIN);
   expect((await battles())[0]?.result).toBe('defender');
   expect(await armies()).toEqual([{ id: one.armyId, status: 'returning', n: total(ARMY) }]);
   expect(await troops(front)).toEqual(GUARDS);

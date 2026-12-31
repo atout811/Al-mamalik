@@ -6,7 +6,7 @@
 import {
   simulateCombatRanks,
   toCombatRanksSide,
-  type BattleReplayView,
+  type RanksReplayView,
   type RanksFormationSquad,
 } from '@mamalik/shared';
 
@@ -31,7 +31,7 @@ export function lessonReady(squads: readonly RanksFormationSquad[]): boolean {
   return !!shields && !!archers && archers.y - shields.y >= 40;
 }
 
-export function fightLesson(squads: readonly RanksFormationSquad[], seed = 'sanad-1'): BattleReplayView {
+export function fightLesson(squads: readonly RanksFormationSquad[], seed = 'sanad-1'): RanksReplayView {
   const { log, result } = simulateCombatRanks({
     attacker: toCombatRanksSide(squads, {}),
     defender: toCombatRanksSide(LESSON_ENEMY, {}),

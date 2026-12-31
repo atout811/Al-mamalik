@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
-import type { BattleReplayView, CountsV6, RuinGuardianSquad } from '@mamalik/shared';
+import type { RanksReplayView, CountsV6, RuinGuardianSquad } from '@mamalik/shared';
 import { FormationSceneRanks } from '../formation/FormationSceneRanks.ts';
 import type { DraftV6 } from '../formation/draftV6.ts';
 import { ReplayPlayerV6 } from '../replayV6/ReplayPlayerV6.tsx';
@@ -35,7 +35,7 @@ const ENEMY = {
 };
 
 export function TrainingBattle({ onClose, nextLabel = 'تمام' }: { onClose: () => void; nextLabel?: string }) {
-  const [battle, setBattle] = useState<BattleReplayView | null>(null);
+  const [battle, setBattle] = useState<RanksReplayView | null>(null);
   const [watched, setWatched] = useState(false);
   const start = useCallback((d: DraftV6) => setBattle(fightLesson(d.squads)), []);
   const seen = useCallback(() => setWatched(true), []);

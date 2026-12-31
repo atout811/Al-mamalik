@@ -33,6 +33,8 @@ export interface AssaultOpening {
   readonly defenderName: string | null;
   readonly setup: Setup;
   readonly seed: number;
+  /** The server settles it then with what was done, played or not. */
+  readonly closesAt: number;
   /** What he already did, if he comes back to it. */
   readonly orders: readonly Order[];
 }

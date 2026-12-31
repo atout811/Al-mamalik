@@ -1,0 +1,265 @@
+/**
+ * The assault over a season's map: opens a waiting battle, sends what the player does in it, watches a stored one, and
+ * opens the owner's defence. The server fights every battle again; nothing here says who won.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  assault,
+  v6BattleTerrain,
+  type AssaultOpening,
+  type BattleReplayView,
+  type DefencePlansView,
+  type SeasonMapView,
+} from '@mamalik/shared';
+import { api, ApiRequestError } from '../api.ts';
+import { errorMessage } from '../format.ts';
+import type { AssaultShown } from './AssaultGame.tsx';
+import { CAMPS, GARRISON, type Army, type Order, type Plan } from './engine.ts';
+import type { Fight } from './fight.ts';
+import { dropUnsent, keepUnsent, unsent } from './left.ts';
+
+const store = (): Storage | null => {
+  try {
+    return localStorage;
+  } catch {
+    return null;
+  }
+};
+/** Refused for good; anything else is tried again. */
+const final = (err: unknown): boolean =>
+  err instanceof ApiRequestError &&
+  err.status >= 400 &&
+  err.status < 500 &&
+  err.status !== 401 &&
+  err.status !== 429;
+
+/** A stored battle to watch again; null when today's rules cannot fight it as it was. */
+export function watching(
+  battle: BattleReplayView,
+  role: 'attacker' | 'defender' | null,
+  back: { label: string; go: () => void },
+): Fight | null {
+  const { log } = battle;
+  if (!assault.isAssaultLog(log) || !assault.canReplay(log)) return null;
+  return {
+    mode: 'watch',
+    setup: log.setup,
+    seed: log.seed,
+    orders: log.orders,
+    owner: role === 'defender',
+    known: role === 'defender',
+    title: battle.regionName ? `معركة ${battle.regionName}` : 'المعركة',
+    back,
+  };
+}
+
+export interface AssaultUi {
+  readonly shown: AssaultShown | null;
+  readonly busy: boolean;
+  readonly start: (assaultId: string) => Promise<void>;
+  /** The same army on a camp of the computer's: nothing counts. */
+  readonly practise: (army: Army) => void;
+  readonly watch: (battle: BattleReplayView, role: 'attacker' | 'defender' | null) => void;
+  readonly defend: (regionId: string) => Promise<void>;
+  readonly close: () => void;
+}
+
+export function useAssault(o: {
+  roomId: string;
+  map: SeasonMapView;
+  say: (text: string, kind?: 'good' | 'bad' | 'info') => void;
+  reload: () => Promise<unknown>;
+  opened: () => void;
+  /** `tried`: it was only training, so what was open before it comes back. */
+  closed: (tried: boolean) => void;
+}): AssaultUi {
+  const [shown, setShown] = useState<AssaultShown | null>(null);
+  const [busy, setBusy] = useState(false);
+  const onScreen = useRef<AssaultShown | null>(null);
+  const now = useRef(o);
+  now.current = o;
+  const { roomId } = o;
+  /** What waits to be saved in the editor, sent a moment after the last touch and when it closes. */
+  const pending = useRef(new Map<string | null, Plan | null>());
+  const timer = useRef(0);
+
+  const open = useCallback((what: AssaultShown) => {
+    onScreen.current = what;
+    setShown(what);
+    now.current.opened();
+  }, []);
+  const flush = useCallback(async () => {
+    window.clearTimeout(timer.current);
+    const all = [...pending.current];
+    pending.current.clear();
+    for (const [regionId, plan] of all)
+      try {
+        await api.saveDefence(roomId, { regionId, plan });
+      } catch (err) {
+        // A newer change of the same plan goes in its place.
+        if (!final(err) && !pending.current.has(regionId)) pending.current.set(regionId, plan);
+        now.current.say(final(err) ? errorMessage(err) : 'الدفاع لسه ماتحفظش: النت قاطع', 'bad');
+      }
+  }, [roomId]);
+  // The phone was locked or the game left a moment after the last piece was placed.
+  useEffect(() => {
+    const away = () => document.visibilityState === 'hidden' && void flush();
+    document.addEventListener('visibilitychange', away);
+    return () => document.removeEventListener('visibilitychange', away);
+  }, [flush]);
+  const close = useCallback(() => {
+    const last = onScreen.current;
+    onScreen.current = null;
+    setShown(null);
+    now.current.closed(!!last && 'fight' in last && last.fight.mode === 'try');
+    void flush();
+    void now.current.reload().catch(() => undefined);
+  }, [flush]);
+
+  const finish = useCallback(
+    async (assaultId: string, orders: readonly Order[]): Promise<string> => {
+      keepUnsent(store(), { roomId, assaultId, orders: [...orders] });
+      for (let i = 0; ; i++)
+        try {
+          await api.finishAssault(roomId, { assaultId, orders: [...orders] });
+          dropUnsent(store());
+          return 'النتيجة وصلت';
+        } catch (err) {
+          if (final(err)) {
+            dropUnsent(store());
+            return errorMessage(err);
+          }
+          if (i >= 3) return 'النت قاطع. معركتك محفوظة وهتتبعت لوحدها';
+          await new Promise((r) => window.setTimeout(r, 1500 * (i + 1)));
+        }
+    },
+    [roomId],
+  );
+
+  // A battle left behind goes as soon as the map is back.
+  useEffect(() => {
+    const u = unsent(store(), roomId);
+    if (!u) return;
+    void finish(u.assaultId, u.orders).then(() => now.current.reload().catch(() => undefined));
+  }, [roomId, finish]);
+
+  const start = useCallback(
+    async (assaultId: string) => {
+      setBusy(true);
+      try {
+        const it: AssaultOpening = await api.startAssault(roomId, assaultId);
+        // One message at a time, always with everything so far.
+        let sending = false;
+        let last: readonly Order[] | null = null;
+        const save = (orders: readonly Order[]) => {
+          last = [...orders];
+          if (sending) return;
+          sending = true;
+          void (async () => {
+            while (last) {
+              const now = last;
+              last = null;
+              await api.saveAssault(roomId, { assaultId, orders: [...now] }).catch(() => undefined);
+            }
+            sending = false;
+          })();
+        };
+        open({
+          fight: {
+            mode: 'play',
+            setup: it.setup,
+            seed: it.seed,
+            orders: it.orders,
+            owner: false,
+            known: false,
+            title: it.regionName,
+            closesAt: it.closesAt,
+            save,
+            done: (orders) => {
+              last = null;
+              return finish(assaultId, orders);
+            },
+            back: { label: 'ارجع للخريطة', go: close },
+          },
+        });
+      } catch (err) {
+        now.current.say(errorMessage(err), 'bad');
+        void now.current.reload().catch(() => undefined);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [roomId, open, close, finish],
+  );
+
+  const practise = useCallback(
+    (army: Army) =>
+      open({
+        fight: {
+          mode: 'try',
+          setup: {
+            plan: CAMPS.both,
+            terrain: 'plain',
+            attack: { army: assault.pick(army) },
+            defence: { army: GARRISON },
+          },
+          seed: Math.floor(Math.random() * 1e9),
+          orders: [],
+          owner: false,
+          known: false,
+          title: 'تدريب',
+          back: { label: 'ارجع للخريطة', go: close },
+        },
+      }),
+    [open, close],
+  );
+
+  const watch = useCallback(
+    (battle: BattleReplayView, role: 'attacker' | 'defender' | null) => {
+      const fight = watching(battle, role, { label: 'ارجع للخريطة', go: close });
+      if (fight) open({ fight });
+      else now.current.say('المعركة دي اتلعبت بقواعد أقدم، فمش هينفع تتعاد', 'info');
+    },
+    [open, close],
+  );
+
+  const defend = useCallback(
+    async (regionId: string) => {
+      const region = now.current.map.regions.find((r) => r.id === regionId);
+      if (!region) return;
+      setBusy(true);
+      try {
+        const plans: DefencePlansView = await api.defence(roomId);
+        const fort = (region.slots ?? []).reduce(
+          (n, s) => (s.building === 'fort' ? Math.max(n, s.level) : n),
+          0,
+        );
+        open({
+          defence: {
+            region: {
+              name: region.name ?? 'الأرض دي',
+              terrain: v6BattleTerrain(region.terrain ?? undefined),
+              fort,
+              garrison: assault.pick((region.garrison ?? {}) as Army),
+            },
+            kingdom: plans.kingdom,
+            own: plans.regions[regionId] ?? null,
+            save: (scope, plan) => {
+              pending.current.set(scope === 'region' ? regionId : null, plan);
+              window.clearTimeout(timer.current);
+              timer.current = window.setTimeout(() => void flush(), 1200);
+            },
+            close,
+          },
+        });
+      } catch (err) {
+        now.current.say(errorMessage(err), 'bad');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [roomId, open, close, flush],
+  );
+
+  return { shown, busy, start, practise, watch, defend, close };
+}

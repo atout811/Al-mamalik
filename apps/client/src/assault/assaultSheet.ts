@@ -1,0 +1,76 @@
+/** What a player reads before he opens a battle that waits for him: it is one try, so nothing here is a surprise. */
+import {
+  ASSAULT_TUNE,
+  V6_UNIT_NAMES,
+  isV6Unit,
+  v6BattleTerrain,
+  type AssaultView,
+  type SeasonMapView,
+} from '@mamalik/shared';
+import { arDigits } from '../digits.ts';
+import { chipTime } from '../season/marchView.ts';
+import type { PanelModel } from '../ui/panel/blocks.ts';
+import type { Army } from './engine.ts';
+import { LAND_LINE } from './words.ts';
+
+const regionName = (map: SeasonMapView, id: string): string =>
+  map.regions.find((r) => r.id === id)?.name ?? 'الأرض';
+export const kingdomName = (map: SeasonMapView, id: string | null): string =>
+  map.kingdoms.find((k) => k.id === id)?.name ?? 'قطاع الطرق';
+
+export function assaultSheet(o: {
+  map: SeasonMapView;
+  view: AssaultView;
+  now: number;
+  busy: boolean;
+  onStart: () => void;
+  onPractise: (army: Army) => void;
+  onClose: () => void;
+}): PanelModel {
+  const { map, view, now } = o;
+  const region = map.regions.find((r) => r.id === view.regionId);
+  const units = map.armies.find((a) => a.id === view.armyId)?.units ?? {};
+  const army: Army = Object.fromEntries(Object.entries(units).filter(([u, n]) => isV6Unit(u) && (n ?? 0) > 0));
+  const list = Object.entries(army).map(([u, n]) => `${arDigits(n ?? 0)} ${V6_UNIT_NAMES[u as keyof Army].nameAr}`);
+  return {
+    onClose: o.onClose,
+    blocks: [
+      { k: 'title', text: `معركة ${regionName(map, view.regionId)}`, color: 'red' },
+      {
+        k: 'text',
+        text: view.open
+          ? 'المعركة لسه مفتوحة، واللي عملته فيها محفوظ.'
+          : `جيشك واقف قدام ${kingdomName(map, view.otherKingdomId)}. هيهجم لوحده بعد ${chipTime(view.dueAt - now)}.`,
+        size: 16,
+        center: true,
+      },
+      { k: 'card', title: 'جيشك', children: [{ k: 'text', text: list.join('، ') || 'مفيش جنود', size: 15 }] },
+      ...(region?.terrain
+        ? [{ k: 'text' as const, text: LAND_LINE[v6BattleTerrain(region.terrain)], size: 15, center: true }]
+        : []),
+      {
+        k: 'text',
+        text: `المعركة ${arDigits(ASSAULT_TUNE.limit / 60_000)} دقيقة بالكتير، ومرة واحدة بس. لو قفلت اللعبة في النص بيتحسب اللي عملته.`,
+        size: 14,
+        tone: 'muted',
+        center: true,
+      },
+      {
+        k: 'button',
+        label: view.open ? 'كمّل المعركة' : 'ادخل المعركة',
+        color: 'red',
+        onTap: () => !o.busy && o.onStart(),
+      },
+      ...(view.open
+        ? []
+        : [
+            {
+              k: 'button' as const,
+              label: 'جرّب بجيشك على معسكر تدريب',
+              color: 'blue' as const,
+              onTap: () => !o.busy && o.onPractise(army),
+            },
+          ]),
+    ],
+  };
+}

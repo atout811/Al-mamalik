@@ -32,6 +32,8 @@ function armyAction(map: SeasonMapView, a: MapArmyView): string {
   if (a.status === 'marching') {
     return `هجوم على ${regionName(map, a.targetRegionId ?? a.to)}`;
   }
+  if (map.assaults?.some((q) => q.armyId === a.id))
+    return `على باب ${regionName(map, a.targetRegionId ?? a.to)}: مستنيك`;
   if (a.status === 'fighting') return `بيحارب في ${regionName(map, a.targetRegionId ?? a.to)}`;
   return `راجع لـ ${regionName(map, a.targetRegionId ?? a.to)}`;
 }
@@ -42,6 +44,8 @@ export function myArmiesSheet(opts: {
   onFocusArmy: (army: MapArmyView) => void;
   onFocusRegion: (regionId: string, tab: RegionTab) => void;
   onFocusWarning: (warning: MapWarningView) => void;
+  /** Opens the battle an army of mine waits for. */
+  onAssault: (assaultId: string) => void;
   onClose: () => void;
 }): PanelModel {
   const { map, now } = opts;
@@ -90,7 +94,11 @@ export function myArmiesSheet(opts: {
         subtitle: shortUnits(unitsOf(a)),
         value: a.arrivesAt && a.arrivesAt > now ? chipTime(a.arrivesAt - now) : '‹',
         h: 68,
-        onTap: () => opts.onFocusArmy(a),
+        onTap: () => {
+          const waits = map.assaults?.find((q) => q.armyId === a.id);
+          if (waits) opts.onAssault(waits.id);
+          else opts.onFocusArmy(a);
+        },
       });
     }
   }

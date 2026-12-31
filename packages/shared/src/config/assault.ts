@@ -10,8 +10,8 @@ export const ASSAULT_VERSION = 101;
 export const ASSAULT_SEASON = {
   /** The army stands at the border this long for its owner, then attacks by itself. Real time at every season speed. */
   waitMs: 60 * 60_000,
-  /** From opening the battle to its last word: the battle is two minutes, the rest is for a slow connection. */
-  openMs: 5 * 60_000,
+  /** From opening the battle to its last word: the battle is two minutes, the rest is for looking at the land. */
+  openMs: 10 * 60_000,
   /** An army that comes near the end of the season waits less. */
   beforeEndMs: 10 * 60_000,
 } as const;

@@ -55,6 +55,7 @@ import {
   BATTLE_KIT,
   ERA_RULES,
   fixedHoursMs,
+  assault,
 } from '@mamalik/shared';
 import { api, ApiRequestError, getPlaytestClock, shareUrl, type JournalEntry } from '../api.ts';
 import { shareOrCopy } from '../share/text.ts';
@@ -93,6 +94,9 @@ import {
 } from '@mamalik/shared';
 import { ReplayPlayerV6 } from '../replayV6/ReplayPlayerV6.tsx';
 import { ruinsSheet, ruinPlan } from './ruinsCard.ts';
+import { AssaultGame } from '../assault/AssaultGame.tsx';
+import { assaultSheet } from '../assault/assaultSheet.ts';
+import { useAssault } from '../assault/useAssault.ts';
 import { BeastEvent, beastCovers, type BeastPhase } from '../beast/BeastEvent.tsx';
 import { beastRow } from '../beast/beastSheet.ts';
 import { beastNew, beastSeen, markBeastSeen, omenShown } from '../beast/beastState.ts';
@@ -255,6 +259,9 @@ function safeInset(side: 'top' | 'bottom'): number {
   const css = getComputedStyle(el);
   return Number.parseFloat(side === 'top' ? css.top : css.paddingBottom) || 0;
 }
+
+const roleIn = (b: BattleReplayView, me: string | undefined) =>
+  b.attacker.name === me ? 'attacker' : b.defender.name === me ? 'defender' : null;
 
 export function SeasonMapScreen({
   map: rawMap,
@@ -565,12 +572,19 @@ export function SeasonMapScreen({
     }
   }
 
+  /** Set on every render below, where the map and the navigation are known. */
+  const assaultRef = useRef<{
+    open: (assaultId: string) => void;
+    watch: (battle: BattleReplayView, role: 'attacker' | 'defender' | null) => void;
+    defend: (regionId: string) => void;
+  } | null>(null);
   const openReplay = useCallback(
     (battleId: string, viewer?: SimSideId, why = false) => {
       api
         .replay(battleId)
         .then(({ battle }) => {
           const me = initialMap.kingdoms.find((k) => k.id === initialMap.myKingdomId)?.name;
+          if (assault.isAssaultLog(battle.log)) return assaultRef.current?.watch(battle, roleIn(battle, me));
           setReplay({
             battle,
             viewer:
@@ -591,6 +605,7 @@ export function SeasonMapScreen({
         .sharedReplay(token)
         .then(({ battle }) => {
           const me = initialMap.kingdoms.find((k) => k.id === initialMap.myKingdomId)?.name;
+          if (assault.isAssaultLog(battle.log)) return assaultRef.current?.watch(battle, roleIn(battle, me));
           setReplay({
             battle,
             viewer:
@@ -618,6 +633,14 @@ export function SeasonMapScreen({
       const q = params.toString();
       history.replaceState(history.state, '', `${location.pathname}${q ? `?${q}` : ''}${location.hash}`);
       openJournal.current();
+    }
+    // An army that arrived opens "/?assault=<id>".
+    const waits = params.get('assault');
+    if (waits) {
+      params.delete('assault');
+      const q = params.toString();
+      history.replaceState(history.state, '', `${location.pathname}${q ? `?${q}` : ''}${location.hash}`);
+      assaultRef.current?.open(waits);
     }
     // A message push opens "/?chat=<kingdom>".
     const chatWith = params.get('chat');
@@ -1638,6 +1661,38 @@ export function SeasonMapScreen({
     };
   }, [kid]);
   // What opened since the last visit: one card, after the away card and never over another sheet.
+  const quietSay = useCallback((text: string, kind?: Toast['kind']) => say(text, kind, false), [say]);
+  /** The battle that waits, on its sheet; the battle itself and the defence editor are `assaults.shown`. */
+  const [assaultId, setAssaultId] = useState<string | null>(null);
+  const assaults = useAssault({
+    roomId,
+    map,
+    say: quietSay,
+    reload,
+    opened: () => {
+      if (nav.top() !== 'assault') nav.open('assault');
+    },
+    closed: (tried) => {
+      // Training was opened from the sheet, which is still there.
+      if (tried && assaultId) return;
+      setAssaultId(null);
+      nav.close('assault');
+    },
+  });
+  const openAssault = (id: string) => {
+    if (!mapRef.current.assaults?.some((a) => a.id === id && a.role === 'attacker'))
+      return say('المعركة دي خلصت.', 'info');
+    setAssaultId(id);
+    nav.open('assault');
+  };
+  assaultRef.current = { open: openAssault, watch: assaults.watch, defend: (id) => void assaults.defend(id) };
+  const assaultView = map.assaults?.find((a) => a.id === assaultId && a.role === 'attacker');
+  // It was fought meanwhile (the hour passed): the sheet has nothing to open.
+  useEffect(() => {
+    if (!assaultId || assaultView || assaults.shown) return;
+    setAssaultId(null);
+    nav.close('assault');
+  }, [assaultId, assaultView, assaults.shown, nav]);
   const beastSay = useCallback((text: string, kind?: Toast['kind']) => say(text, kind, false), [say]);
   const openBeast = (phase: BeastPhase) => {
     setBeastPhase(phase);
@@ -1697,7 +1752,9 @@ export function SeasonMapScreen({
   const openEditor = (regionId: string) => {
     // Seasons without the board of plans have no lesson on the board itself: opening it is enough.
     const g = guideRef.current;
-    if (!mapRef.current.season.battlePlan && g.intro === 'yes' && !g.done) markGuide({ defended: true });
+    const { battlePlan, assault: byHand } = mapRef.current.season;
+    if ((!battlePlan || byHand) && g.intro === 'yes' && !g.done) markGuide({ defended: true });
+    if (byHand) return assaultRef.current?.defend(regionId);
     setFormationFor(regionId);
     nav.open('editor');
   };
@@ -1737,6 +1794,17 @@ export function SeasonMapScreen({
       case 'market':
         setMarketOpen(false);
         return true;
+      case 'assault': {
+        const { shown } = assaults;
+        // A battle is left by its own button, never by a slip of the thumb.
+        if (shown && 'fight' in shown && shown.fight.mode === 'play') return false;
+        if (!shown) setAssaultId(null);
+        else {
+          assaults.close();
+          return !assaultId;
+        }
+        return true;
+      }
       case 'beast':
         // Back from the squads or the fight is her sheet; nothing goes back into Sanad's news.
         if (beastPhase === 'pick' || beastCovers(beastPhase)) {
@@ -3021,6 +3089,10 @@ export function SeasonMapScreen({
             if (loc) scene.current?.focusRegion(loc);
           }
         },
+        onAssault: (id) => {
+          closeArmies();
+          openAssault(id);
+        },
         onFocusRegion: (rid, tab) => {
           closeArmies();
           scene.current?.focusRegion(rid);
@@ -3183,6 +3255,7 @@ export function SeasonMapScreen({
     formationFor ||
     replay ||
     arenaOpen ||
+    assaults.shown ||
     beastCovers(beastPhase)
   );
   mapCoveredRef.current = mapCovered;
@@ -3211,6 +3284,8 @@ export function SeasonMapScreen({
     warningModel ||
     attackSource ||
     replay ||
+    assaultId ||
+    assaults.shown ||
     beastPhase ||
     armyOrder
   );
@@ -3475,6 +3550,8 @@ export function SeasonMapScreen({
     if (!act) return;
     const tg = act.target;
     scene.current?.focusRegion(tg.regionId);
+    if (tg.kind === 'assault') return assaultRef.current?.open(tg.assaultId);
+    if (tg.kind === 'defend') return assaultRef.current?.defend(tg.regionId);
     if (tg.kind === 'region') {
       open(tg.regionId, {
         tab: tg.tab,
@@ -3805,7 +3882,32 @@ export function SeasonMapScreen({
               onBarracks={closeEditor}
             />
           )}
-          {replay && (
+          {assaults.shown ? (
+            <AssaultGame shown={assaults.shown} />
+          ) : (
+            assaultView && (
+              <PanelCanvas
+                mode="modal"
+                label="المعركة"
+                model={{
+                  ...assaultSheet({
+                    map,
+                    view: assaultView,
+                    now,
+                    busy: assaults.busy,
+                    onStart: () => void assaults.start(assaultView.id),
+                    onPractise: assaults.practise,
+                    onClose: () => {
+                      setAssaultId(null);
+                      nav.close('assault');
+                    },
+                  }),
+                  ...(toast ? { toast } : {}),
+                }}
+              />
+            )
+          )}
+          {replay && !assault.isAssaultLog(replay.battle.log) && (
             <ReplayPlayerV6
               battle={replay.battle}
               log={replay.battle.log}

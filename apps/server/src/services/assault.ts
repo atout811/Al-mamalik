@@ -132,13 +132,14 @@ export async function startAssault(
        from regions r left join kingdoms k on k.id = r.owner_kingdom_id where r.id = $1`,
       [row.region_id],
     );
+    let closesAt = row.due_at.getTime();
     if (row.status === 'waiting') {
       const clock = await seasonClock(tx, seasonId);
       if (clock.truce && row.defender_kingdom_id && isNightTruce(at))
         throw new ApiError(409, 'assault_truce');
       row.seed = newSeed();
       row.setup = await readSetup(tx, row.army_id, row.region_id, at);
-      const due = at + ASSAULT_SEASON.openMs;
+      const due = (closesAt = at + ASSAULT_SEASON.openMs);
       await tx.query(
         `update assaults set status = 'open', opened_at = $2, due_at = $3, seed = $4, setup = $5::jsonb where id = $1`,
         [row.id, iso(at), iso(due), row.seed, JSON.stringify(row.setup)],
@@ -157,6 +158,7 @@ export async function startAssault(
       defenderName: names?.owner ?? null,
       setup: row.setup,
       seed: assaultSeed(row.seed),
+      closesAt,
       orders: row.orders,
     };
   });

@@ -93,3 +93,6 @@ export function publicEffect(raw: unknown): ReplayEffectView {
     out.dummy = e.dummy as DummyId;
   return out;
 }
+
+/** A battle that was fought and drawn on this phone: always today's ranks. */
+export type RanksReplayView = BattleReplayView & { readonly log: CombatRanksLog };
