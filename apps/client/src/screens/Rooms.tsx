@@ -16,7 +16,6 @@ import {
   SEASON_PACES,
   seasonEndFor,
   seasonRealMs,
-  STOCKPILE,
   type SeasonSettings,
 } from '@mamalik/shared';
 import { api, type InvitePreview, type RoomLobby, type RoomSummary, type SeasonMapView } from '../api.ts';
@@ -116,7 +115,7 @@ export function seasonPaceText(s: SeasonSettings): string {
   const truce = s.truce
     ? ` مفيش معارك بين اللاعبين من ${ar(NIGHT_TRUCE.startHour)} بالليل لـ ${ar(NIGHT_TRUCE.endHour)} الصبح.`
     : '';
-  return `${feel} المخزن بيشيل إنتاج ${ar(STOCKPILE.hours)} ساعة، وأي هجوم على لاعب بياخد ${ar(MIN_MARCH_HOURS)} ساعات على الأقل.${truce}`;
+  return `${feel} أي هجوم على لاعب بياخد ${ar(MIN_MARCH_HOURS)} ساعات على الأقل.${truce}`;
 }
 
 const cardError = (text: string | null): Block[] => (text ? [{ k: 'text', text, tone: 'bad' }] : []);

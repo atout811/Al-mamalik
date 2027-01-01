@@ -305,6 +305,19 @@ describe('tips', () => {
     expect(tip(o, { tips: ['pact'] }, 'pact')).toBeNull();
     expect(tip(o, {}, 'market')?.id).toBe('market');
   });
+  it('tells once about the camps, an empty place for a skill and the corridor, where there are any', () => {
+    const tries = { amount: 6, most: 12, nextAt: null, untilChest: 3 };
+    const extra = { camps: { tries, camps: [], open: null }, skills: [] } as never;
+    expect(tip({ season: plan(40), extra })?.id).toBe('camps');
+    expect(tip({ season: plan(40), extra }, { tips: ['camps'] })).toBeNull();
+    const map = makeMap({ season: plan(40), extra });
+    const at = (levels: object) => nextTip(map, quiet, { clock, now: T0, levels })?.id;
+    expect(at({ shieldbearer: 2 })).toBe('skill');
+    expect(at({ shieldbearer: 1, archer: 4 })).toBe('camps');
+    const storm = { power: 'storm', stage: 0, beastLeft: null, tried: false };
+    const walk = { corridors: [storm], corridorNow: { open: null, beastAt: T0, doors: [{}] } } as never;
+    expect(tip({ season: plan(40), extra: walk })?.id).toBe('power');
+  });
   it('lights a pact length that outlives the opening of the war', () => {
     expect(pactChoice(makeMap({ season: plan(20) }), clock, T0)).toBe(2);
     expect(pactChoice(makeMap({ season: plan(5) }), clock, T0)).toBe(1);
@@ -318,6 +331,11 @@ describe('the book', () => {
     const list = (o: Opts) => JSON.stringify(guideBookSheet({ map: makeMap(o), ...ui }).blocks);
     expect(list({})).not.toContain('العصور');
     expect(list({ season: { eraPlan: { warAt: 1, castleAt: 3 } } })).toContain('العصور');
+    expect(list({})).not.toContain('المعسكرات والقدرات');
+    expect(list({ season: { skills: true } })).toContain('المعسكرات والقدرات');
+    const quests = (season: object) => bookLines('quests', makeMap({ season })).join();
+    expect(quests({ skills: true })).not.toContain('الدهليز');
+    expect(quests({ powers: true, activeEconomy: true })).toContain('الدهليز');
     expect(bookLines('win', makeMap()).join()).not.toContain('القلعة');
     expect(bookLines('win', makeMap({ extra: { landmarks: { places: [] } } })).join()).toContain('القلعة');
   });

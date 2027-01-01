@@ -5,7 +5,7 @@
 import {
   ERA_RULES,
   SITE_BUILDINGS,
-  STORAGE_HOURS,
+  stockpileOf,
   V6_TRAIN_BATCH_PRESETS,
   V6_UNIT_NAMES,
   type MapViewRegion,
@@ -182,7 +182,7 @@ export function computeGuideStep(map: SeasonMapView, g: GuideState, now: number)
         siteStep(`الثكنة بتتبني، وعندك بنّا تاني فاضي. رقّي «${siteName}» عشان مواردك تزيد كل ساعة.`) ?? {
           id: 'barracks_wait',
           n: 2,
-          text: `الثكنة بتتبني حتى وانت قافل اللعبة. مواردك كمان بتزيد لوحدها، والمخزن بيشيل إنتاج ${arDigits(STORAGE_HOURS)} ساعة.`,
+          text: `الثكنة بتتبني حتى وانت قافل اللعبة. مواردك كمان بتزيد لوحدها، والمخزن بيشيل إنتاج ${arDigits(stockpileOf(map.season.activeEconomy === true).hours)} ساعة.`,
           regionId: queued.regionId,
           ...(queued.completesAt ? { until: queued.completesAt } : {}),
         }

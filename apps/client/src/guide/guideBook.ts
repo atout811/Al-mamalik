@@ -14,8 +14,13 @@ import {
   NON_AGGRESSION,
   SCORE_V6,
   SCOUT,
-  STORAGE_HOURS,
+  SKILL_PICKS,
+  CAMPS,
+  CORRIDOR,
+  EXPEDITION,
+  ACTIVE_ECONOMY,
   V6_UNITS,
+  stockpileOf,
   type SeasonMapView,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
@@ -23,16 +28,23 @@ import { countersLine } from '../formation/countersText.ts';
 import { eraBlocks } from '../season/eraCard.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 
-export type BookPage = 'win' | 'economy' | 'soldiers' | 'battle' | 'politics' | 'eras' | 'away';
+export type BookPage = 'win' | 'economy' | 'soldiers' | 'battle' | 'quests' | 'politics' | 'eras' | 'away';
 
 const TITLES: Readonly<Record<BookPage, readonly [title: string, subtitle: string]>> = {
   win: ['إزاي تكسب', 'النقط بتيجي منين'],
   economy: ['الموارد والبنا', 'إنتاج، مخزن، ومرتبات'],
   soldiers: ['الجنود', 'مين بيغلب مين'],
   battle: ['المعركة', 'الهجوم والدفاع والفخاخ'],
+  quests: ['المعسكرات والقدرات', 'معارك ليك لوحدك'],
   politics: ['العهود والسياسة', 'أصحابك وأعداءك'],
   eras: ['العصور', 'إيه بيفتح وإمتى'],
   away: ['وانت مش موجود', 'إيه اللي بيحميك'],
+};
+
+/** Pages for what only some seasons have. */
+const HAS: Readonly<Partial<Record<BookPage, (map: SeasonMapView) => boolean>>> = {
+  eras: (map) => !!map.season.eraPlan,
+  quests: ({ season }) => !!(season.activeEconomy || season.powers || season.skills),
 };
 
 const SO = SCORE_V6.objectives;
@@ -63,7 +75,13 @@ export function bookLines(page: Exclude<BookPage, 'eras'>, map: SeasonMapView): 
     case 'economy':
       return [
         'الأكل والخشب والحجر والحديد والدهب بييجوا من مواقع الموارد في أرضك. النجوم هي غنى الموقع.',
-        `المخزن بيشيل إنتاج ${STORAGE_HOURS} ساعة. لو اتملى، الزيادة بتضيع.`,
+        `المخزن بيشيل إنتاج ${stockpileOf(season.activeEconomy === true).hours} ساعة. لو اتملى، الزيادة بتضيع.`,
+        ...(season.activeEconomy
+          ? [
+              'المباني بتديك نص دخلك بس. الباقي من اللعب: المعسكرات والبعثة والغارات.',
+              `كل جندي يرجع من غارة بيشيل ${ACTIVE_ECONOMY.loot.perSoldier} من الموارد.`,
+            ]
+          : []),
         'المباني بتتدفع خشب وحجر وحديد. الدهب للمرتبات والسوق والتجهيزات.',
         'كل جندي بياكل وليه مرتب كل ساعة. لو الدهب خلص، العساكر بتهرب.',
         `عندك ${BUILD_LANES.main.active} بنّايين للمملكة كلها، و${BUILD_LANES.capital.active} زيادة للعاصمة بس. ماتسيبهمش فاضيين.`,
@@ -110,6 +128,30 @@ export function bookLines(page: Exclude<BookPage, 'eras'>, map: SeasonMapView): 
           : []),
         'أرض المعركة بتفرق: دوس على اسمها فوق اللوح وشوف مين أقوى فيها.',
       ];
+    case 'quests':
+      return [
+        ...(season.activeEconomy
+          ? [
+              `معاك ${CAMPS.tries.first} محاولات في الأول، وبترجع واحدة كل ${CAMPS.tries.everyHours} ساعة لحد ${CAMPS.tries.most}.`,
+              `المعسكر معركة قصيرة بـ ${CAMPS.army} جندي ببلاش، ومحدش من جيشك بيموت. الأصعب بياخد محاولات أكتر وبيكسّبك أكتر.`,
+              `كل ${CAMPS.chestEvery} محاولات كسبانة بيجيلك صندوق.`,
+              `البعثة مرة في اليوم: ${EXPEDITION.roads.safe.soldiers} جندي يغيبوا ${EXPEDITION.hours} ساعات ويرجعوا بصندوق. الطريق الخطر بيكسّب أكتر، وممكن يموت فيه ناس.`,
+            ]
+          : []),
+        ...(season.powers
+          ? [
+              `الدهليز ${CORRIDOR.stages} مراحل آخرها وحش، واللي يغلبه ياخد قدرة لمملكته لآخر الموسم.`,
+              `بعد المرحلة ${CORRIDOR.trialAfter} تقدر تجرّب القدرة في معركة واحدة.`,
+              'قدرة واحدة في كل معركة، ومرة واحدة فيها. في الدفاع بتحطها في «دفاعك» وبتشتغل لوحدها.',
+            ]
+          : []),
+        ...(season.skills
+          ? [
+              `سند بيتعلم مهارتين: واحدة بمستوى ${SKILL_PICKS.opensAt[0]} وواحدة بمستوى ${SKILL_PICKS.opensAt[1]}. اختارهم من «تطوير الجنود».`,
+              'المهارات بتشتغل لوحدها وبتفضل لآخر الموسم، وليك تبديل واحد بس.',
+            ]
+          : []),
+      ];
     case 'politics':
       return [
         'عهد عدم اعتداء: مش هتهاجموا بعض طول المدة.',
@@ -145,7 +187,7 @@ export function guideBookSheet(o: {
 }): PanelModel {
   const { page, map } = o;
   if (!page) {
-    const pages = (Object.keys(TITLES) as BookPage[]).filter((p) => p !== 'eras' || map.season.eraPlan);
+    const pages = (Object.keys(TITLES) as BookPage[]).filter((p) => HAS[p]?.(map) ?? true);
     return {
       title: 'دليل اللعبة',
       maxHeight: 0.88,

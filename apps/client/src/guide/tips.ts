@@ -11,17 +11,23 @@ import {
   fixedHoursMs,
   paceRules,
   timedActive,
+  SKILL_PICKS,
+  UNIT_SKILLS,
+  V6_UNITS,
+  picksOf,
   type MapViewRegion,
   type SeasonClock,
   type SeasonMapView,
+  type V6Unit,
 } from '@mamalik/shared';
+import { NAMES } from '../assault/words.ts';
 import { arDigits } from '../digits.ts';
 import { activeWarnings, marchTargets } from '../season/marchView.ts';
 import { stockNow } from '../season/economyView.ts';
 import { beforeWar } from './guideSteps.ts';
 import type { GuideState } from './guideState.ts';
 
-export type TipId = 'pact' | 'scout' | 'trap' | 'market' | 'castle' | 'shield';
+export type TipId = 'camps' | 'skill' | 'power' | 'pact' | 'scout' | 'trap' | 'market' | 'castle' | 'shield';
 
 export type Tip = {
   id: TipId;
@@ -40,6 +46,8 @@ type TipCtx = {
   now: number;
   /** The visit's tip is chosen: this one or none. */
   only?: TipId | null;
+  /** The characters' levels; missing: not known yet. */
+  levels?: Readonly<Partial<Record<V6Unit, number>>>;
 };
 
 export function nextTip(map: SeasonMapView, g: GuideState, ctx: TipCtx): Tip | null {
@@ -124,6 +132,30 @@ export function nextTip(map: SeasonMapView, g: GuideState, ctx: TipCtx): Tip | n
         text: `القلعة اتفتحت. اللي ماسكها من ${arDigits(SCORE_V6.holdHour - 12 - LANDMARKS.minHeldHours)} لـ ${arDigits(SCORE_V6.holdHour - 12)} بالليل ياخد ${arDigits(LANDMARKS.points.castle)} نقطة ويختار قوة.`,
       };
     },
+    camps: () =>
+      (map.camps?.tries.amount ?? 0) >= 3
+        ? {
+            text: `عندك ${arDigits(map.camps?.tries.amount ?? 0)} محاولات في المعسكرات: معارك قصيرة بتكسّبك موارد، ومحدش من جيشك بيموت فيها.`,
+          }
+        : null,
+    skill: () => {
+      const unit = V6_UNITS.find(
+        (u) =>
+          UNIT_SKILLS[u] &&
+          picksOf(map.skills ?? [], u).picks.some(
+            (p, i) => !p && (ctx.levels?.[u] ?? 1) >= (SKILL_PICKS.opensAt[i] ?? Infinity),
+          ),
+      );
+      return map.skills && unit
+        ? { text: `${NAMES[unit]} جاهز يتعلم مهارة جديدة. اختارها من «تطوير الجنود».` }
+        : null;
+    },
+    power: () =>
+      map.corridors?.every((c) => c.stage === 0) && map.corridorNow?.doors.length
+        ? {
+            text: 'آخر دهليز العاصفة قدرة لمملكتك تفضل معاك لآخر الموسم. أول مرحلة بمحاولة واحدة.',
+          }
+        : null,
     shield: () =>
       war && (map.shieldHoursLeft ?? 0) > 0
         ? { text: 'لو هتغيب يوم، شغّل درع الغياب من «المزيد»: محدش يهاجمك، وانت كمان مش هتهاجم حد.' }
@@ -131,7 +163,17 @@ export function nextTip(map: SeasonMapView, g: GuideState, ctx: TipCtx): Tip | n
   };
 
   // Most urgent first: what is lost by not knowing it today.
-  for (const id of ['castle', 'pact', 'scout', 'market', 'trap', 'shield'] as const) {
+  for (const id of [
+    'castle',
+    'skill',
+    'pact',
+    'camps',
+    'scout',
+    'market',
+    'power',
+    'trap',
+    'shield',
+  ] as const) {
     if (g.tips.includes(id) || (ctx.only && ctx.only !== id)) continue;
     const tip = make[id]();
     if (tip) return { id, ...tip };

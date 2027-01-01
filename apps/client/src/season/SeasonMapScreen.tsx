@@ -3421,8 +3421,20 @@ export function SeasonMapScreen({
             clock: seasonClock(),
             now,
             only: visitTip,
+            levels: levelsV6.levels,
           }),
-    [tipSpent, atBorder, guideStep, awaySettled, rawAdvisorAction, map, guide, now, visitTip],
+    [
+      tipSpent,
+      atBorder,
+      guideStep,
+      awaySettled,
+      rawAdvisorAction,
+      map,
+      guide,
+      now,
+      visitTip,
+      levelsV6.levels,
+    ],
   );
   const advisorVisible =
     !mapCovered && !anyModalOpen && !introVisible && !!(guideStep || tip || rawAdvisorAction);
@@ -3657,12 +3669,19 @@ export function SeasonMapScreen({
   }, [markGuide]);
   const openMarketRef = useRef(openMarket);
   openMarketRef.current = openMarket;
+  const openUpgradesRef = useRef(openUpgrades);
+  openUpgradesRef.current = openUpgrades;
+  const openCorridorsRef = useRef(openCorridors);
+  openCorridorsRef.current = openCorridors;
   const onTipTap = useCallback(() => {
     const t = tipRef.current;
     if (!t) return;
     onTipClose();
     setTipFollowed(t);
     if (t.id === 'market') openMarketRef.current();
+    else if (t.id === 'camps') assaultRef.current?.camps();
+    else if (t.id === 'skill') openUpgradesRef.current();
+    else if (t.id === 'power') openCorridorsRef.current();
     else if (t.id === 'shield') {
       setShieldOpen(true);
       nav.open('shield');

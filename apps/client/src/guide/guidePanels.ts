@@ -3,7 +3,7 @@
  * and which control of the open sheet to light up. The sheets themselves know nothing about the guide.
  */
 import {
-  STORAGE_HOURS,
+  stockpileOf,
   V6_UNITS,
   V6_UNIT_NAMES,
   unitsAtSeasonTime,
@@ -17,7 +17,7 @@ import { everySecond } from '../season/buildUi.ts';
 import { countdown } from '../season/economyView.ts';
 import { gameNow } from '../season/gameClock.ts';
 import { defenceLabel, regionTabsGeometry, type RegionTab } from '../season/regionBuildCard.ts';
-import { seasonByHand } from '../season/seasonClock.ts';
+import { seasonActive, seasonByHand } from '../season/seasonClock.ts';
 import { gridRects } from '../season/trainCardV6.ts';
 import { COLORS, WORLD, kitText, setKitText } from '../ui/kit/index.ts';
 import type { Block, PanelModel, PanelSpot } from '../ui/panel/blocks.ts';
@@ -226,7 +226,7 @@ export function regionHint(
     return at(
       'up',
       i,
-      `دوس «رقّي». النجوم غنى الأرض، والمخزن بيشيل إنتاج ${arDigits(STORAGE_HOURS)} ساعة بس.`,
+      `دوس «رقّي». النجوم غنى الأرض، والمخزن بيشيل إنتاج ${arDigits(stockpileOf(seasonActive()).hours)} ساعة بس.`,
       {
         part: () => ({ x: 10, y: h - 46, w: 150, h: 40 }),
       },
