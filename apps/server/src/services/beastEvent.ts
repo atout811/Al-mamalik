@@ -1,24 +1,26 @@
 /**
- * The scorpion event (trial): one health for the whole season, a try for every kingdom every hour, and an end
- * that pays everybody who hurt her or takes half of the lands everybody took. A season without a `season_beasts` row
- * never sees any of it. The player leads the fight on the phone; here it is fought again from the orders alone.
+ * The scorpion's visit: one health for the whole season, a try for every kingdom every hour, and an end that pays
+ * everybody who hurt her or takes lands from everybody, the less from whoever did his part. A season without a
+ * `season_beasts` row never sees any of it. The fight is in turns and led by hand on the phone; here it is fought again
+ * from the orders alone.
  */
 import { randomBytes } from 'node:crypto';
 import {
   BEAST,
-  addStock,
   banditsFor,
   banditsToV6,
+  beastCoats,
   beastHealth,
   beastLandsLost,
+  beastLossShare,
   beastReward,
+  beastTries,
   nextBeastStrength,
-  nextBeastTry,
-  replayBeastFight,
+  scorpion,
   LANDMARKS,
   type BeastEventView,
   type BeastFinishCommand,
-  type BeastOrderRecord,
+  type BeastOpening,
   type BeastStartCommand,
   type InboxBeastData,
   type LandmarkKind,
@@ -26,12 +28,12 @@ import {
   type Richness,
   type StockAmounts,
   type UtcMillis,
-  type V6xType,
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { addToReserve } from './armyRoster.ts';
-import { lockStock, writeStock } from './build.ts';
+import { assaultSeed } from './assaultHold.ts';
+import { payPrize } from './chests.ts';
 import { addInbox } from './inbox.ts';
 import { loseLands } from './march.ts';
 import { enqueuePush } from './push.ts';
@@ -42,7 +44,6 @@ const MOMENTS = ['omen', 'opens', 'ends'] as const;
 type Moment = (typeof MOMENTS)[number];
 const HOUR = 3_600_000;
 const iso = (t: UtcMillis) => new Date(t).toISOString();
-const { event } = BEAST;
 
 interface Outcome {
   readonly reward: StockAmounts | null;
@@ -68,9 +69,9 @@ export async function placeBeast(
   seasonId: string,
   at: { opensAt: UtcMillis; omenAt?: UtcMillis; closesAt?: UtcMillis },
 ): Promise<void> {
-  const omenAt = at.omenAt ?? at.opensAt - event.omenHours * HOUR;
-  const closesAt = at.closesAt ?? at.opensAt + event.hours * HOUR;
-  const endsAt = closesAt + event.graceMinutes * 60_000;
+  const omenAt = at.omenAt ?? at.opensAt - BEAST.omenHours * HOUR;
+  const closesAt = at.closesAt ?? at.opensAt + BEAST.hours * HOUR;
+  const endsAt = closesAt + BEAST.graceMinutes * 60_000;
   const [season] = await tx.query<{ ends_at: Date | null; castle: boolean }>(
     `select ends_at, exists (select 1 from season_landmarks l where l.season_id = s.id and l.kind = 'castle') as castle
      from seasons s where id = $1`,
@@ -109,12 +110,16 @@ const fightersOf = async (q: Queryable, beastId: string) =>
     )
   ).map((r) => ({ kingdomId: r.kingdom_id, damage: r.damage }));
 
-const lastStart = async (q: Queryable, beastId: string, kingdomId: string): Promise<number | null> => {
-  const [row] = await q.query<{ at: Date | null }>(
-    'select max(started_at) as at from beast_fights where beast_id = $1 and kingdom_id = $2',
-    [beastId, kingdomId],
+const triesOf = async (q: Queryable, row: BeastRow, kingdomId: string, now: UtcMillis) => {
+  const spent = await q.query<{ at: Date }>(
+    'select started_at as at from beast_fights where beast_id = $1 and kingdom_id = $2',
+    [row.id, kingdomId],
   );
-  return row?.at ? new Date(row.at).getTime() : null;
+  return beastTries(
+    row.opens_at.getTime(),
+    spent.map((r) => new Date(r.at).getTime()),
+    now,
+  );
 };
 
 /** The latest event that has begun. Before the storm nothing at all is sent. */
@@ -130,7 +135,7 @@ export async function readBeast(
   );
   if (!row) return undefined;
   if (row.status === 'omen' || row.status === 'waiting') return { stage: 'omen', id: row.id };
-  if (row.ended_at && now >= row.ended_at.getTime() + event.afterHours * HOUR) return undefined;
+  if (row.ended_at && now >= row.ended_at.getTime() + BEAST.afterHours * HOUR) return undefined;
   const mine = kingdomId ? row.outcome[kingdomId] : undefined;
   return {
     stage: row.status,
@@ -140,7 +145,8 @@ export async function readBeast(
     health: row.health ?? 0,
     left: row.health_left ?? 0,
     fighters: await fightersOf(q, row.id),
-    nextAt: kingdomId ? nextBeastTry(await lastStart(q, row.id, kingdomId), now) : null,
+    ...(kingdomId ? await triesOf(q, row, kingdomId, now) : { tries: 0, nextAt: null }),
+    coats: beastCoats(seasonId),
     ...(mine ? { mine } : {}),
   };
 }
@@ -160,22 +166,21 @@ export async function startBeastFight(
   kingdomId: string,
   cmd: BeastStartCommand,
   at: UtcMillis,
-): Promise<{ fightId: string; seed: string; health: number }> {
+): Promise<BeastOpening> {
   return db.transaction(async (tx) => {
     const row = await lockHere(tx, await lockCommandSeason(tx, kingdomId, at));
     if (at >= row.closes_at.getTime()) throw new ApiError(409, 'beast_gone');
-    const wait = nextBeastTry(await lastStart(tx, row.id, kingdomId), at);
-    if (wait !== null) throw new ApiError(409, 'beast_wait');
+    if ((await triesOf(tx, row, kingdomId, at)).tries < 1) throw new ApiError(409, 'beast_wait');
     // A new secret for every try: her blows cannot be learnt by heart.
     const seed = randomBytes(16).toString('hex');
     const health = row.health_left ?? 0;
     const [fight] = await tx.query<{ id: string }>(
       `insert into beast_fights (beast_id, kingdom_id, seed, units, health, started_at)
        values ($1, $2, $3, $4::jsonb, $5, $6) returning id`,
-      [row.id, kingdomId, seed, JSON.stringify(cmd.units), health, iso(at)],
+      [row.id, kingdomId, seed, JSON.stringify(cmd.army), health, iso(at)],
     );
     if (!fight) throw new Error('beast fight was not written');
-    return { fightId: fight.id, seed, health };
+    return { fightId: fight.id, seed: assaultSeed(seed), health };
   });
 }
 
@@ -187,19 +192,23 @@ export async function finishBeastFight(
 ): Promise<{ damage: number; left: number; slain: boolean }> {
   const [fight] = await db.query<{
     beast_id: string;
+    season_id: string;
     seed: string;
-    units: V6xType[];
+    units: unknown;
     health: number;
-  }>('select beast_id, seed, units, health from beast_fights where id = $1 and kingdom_id = $2', [
-    cmd.fightId,
-    kingdomId,
-  ]);
+  }>(
+    `select f.beast_id, b.season_id, f.seed, f.units, f.health
+     from beast_fights f join season_beasts b on b.id = f.beast_id where f.id = $1 and f.kingdom_id = $2`,
+    [cmd.fightId, kingdomId],
+  );
   if (!fight) throw new ApiError(404, 'not_found');
   // Fought before anything is locked: it takes some time, and the others may be sending theirs.
-  const dealt = replayBeastFight(
-    { units: fight.units, seed: fight.seed, health: fight.health },
-    cmd.orders as BeastOrderRecord[],
-  ).beast.damage;
+  if (!scorpion.isArmy(fight.units)) throw new ApiError(409, 'beast_gone');
+  const setup = scorpion.setupOf(fight.units, beastCoats(fight.season_id), fight.health);
+  const { damage: dealt } = scorpion.resultOf(
+    scorpion.replay(setup, assaultSeed(fight.seed), cmd.orders),
+    setup,
+  );
   return db.transaction(async (tx) => {
     const seasonId = await lockCommandSeason(tx, kingdomId, at);
     const [row] = await tx.query<BeastRow>('select * from season_beasts where id = $1 for update', [
@@ -214,7 +223,7 @@ export async function finishBeastFight(
     // Sent twice (a weak connection): the same answer, counted once.
     if (done.damage !== null) return { damage: done.damage, left: had, slain: row.status === 'slain' };
     if (row.status !== 'here') throw new ApiError(409, 'beast_gone');
-    const damage = Math.min(had, Math.round(dealt));
+    const damage = Math.min(had, dealt);
     const left = had - damage;
     await tx.query(
       'update beast_fights set finished_at = $2, damage = $3, orders = $4::jsonb where id = $1',
@@ -261,7 +270,7 @@ async function settle(tx: Queryable, seasonId: string, beastId: string, at: UtcM
     for (const k of kingdoms) {
       const damage = fighters.find((f) => f.kingdomId === k.id)?.damage ?? 0;
       const reward = beastReward(damage, total, fighters.length);
-      if (reward) await writeStock(tx, k.id, addStock(await lockStock(tx, k.id), reward, at));
+      if (reward) await payPrize(tx, k.id, reward, `beast:${beastId}`, at);
       outcome[k.id] = { reward, lost: [] };
     }
   } else {
@@ -271,6 +280,14 @@ async function settle(tx: Queryable, seasonId: string, beastId: string, at: UtcM
         [seasonId],
       )
     ).map((r) => [r.a, r.b] as const);
+    const [her] = await tx.query<BeastRow>('select * from season_beasts where id = $1', [beastId]);
+    const fighters = await fightersOf(tx, beastId);
+    const share = (k: KingdomRow) =>
+      beastLossShare(
+        fighters.find((f) => f.kingdomId === k.id)?.damage ?? 0,
+        her?.health ?? 1,
+        her?.players ?? 1,
+      );
     // What everybody loses is settled before anything moves, so no kingdom's loss depends on another's.
     const plans: { k: KingdomRow; lost: string[] }[] = [];
     for (const k of kingdoms) {
@@ -291,6 +308,7 @@ async function settle(tx: Queryable, seasonId: string, beastId: string, at: UtcM
               k.capital_region_id,
               taken.map((r) => r.id),
               roads,
+              share(k),
             )
           : [],
       });
@@ -315,11 +333,11 @@ async function settle(tx: Queryable, seasonId: string, beastId: string, at: UtcM
       slain
         ? {
             title: 'أم العقارب وقعت!',
-            body: mine.reward ? 'نصيبك من الغنيمة وصل المخزن' : 'اللي هاجموها بس خدوا من الغنيمة',
+            body: mine.reward ? 'نصيبك من الغنيمة وصل' : 'اللي هاجموها بس خدوا من الغنيمة',
           }
         : {
             title: 'أم العقارب كسبت',
-            body: mine.lost.length ? `خسرت ${mine.lost.join('، ')}` : 'أراضيك سليمة المرة دي',
+            body: mine.lost.length ? `خسرت ${mine.lost.join('، ')}` : 'أقاليمك سليمة المرة دي',
           },
       at,
     );
@@ -400,16 +418,17 @@ async function activePlayers(tx: Queryable, seasonId: string, at: UtcMillis): Pr
   const [row] = await tx.query<{ n: number }>(
     `select count(*)::int as n from kingdoms k join players p on p.id = k.player_id
      where k.season_id = $1 and greatest(p.app_seen_at, p.app_active_until) >= $2`,
-    [seasonId, iso(at - event.activeHours * HOUR)],
+    [seasonId, iso(at - BEAST.activeHours * HOUR)],
   );
-  return Math.max(event.minPlayers, row?.n ?? 0);
+  return Math.max(BEAST.minPlayers, row?.n ?? 0);
 }
 
-/** From the last event this room finished, in this season or an earlier one. */
+/** From the last event this room finished, in this season or an earlier one of the same fight (not the trials of 2026). */
 async function learntStrength(tx: Queryable, row: BeastRow): Promise<number> {
   const [last] = await tx.query<BeastRow>(
     `select b.* from season_beasts b join seasons s on s.id = b.season_id
      where s.room_id = (select room_id from seasons where id = $1) and b.id <> $2 and b.ended_at is not null
+       and s.config->>'beasts' = 'true'
      order by b.ended_at desc limit 1`,
     [row.season_id, row.id],
   );

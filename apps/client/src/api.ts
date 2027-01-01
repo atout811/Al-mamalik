@@ -16,6 +16,7 @@ import type {
   BookOfKingsView,
   CastlePower,
   BeastFinishCommand,
+  BeastOpening,
   BeastStartCommand,
   RegionKit,
   RegionKitCommand,
@@ -199,7 +200,7 @@ let roomsInFlight: Promise<{ rooms: RoomSummary[] }> | null = null;
 
 const realApi = {
   beastStart: (roomId: string, body: BeastStartCommand) =>
-    request<{ fightId: string; seed: string; health: number }>('POST', `/rooms/${roomId}/beast/start`, body),
+    request<BeastOpening>('POST', `/rooms/${roomId}/beast/start`, body),
   beastFinish: (roomId: string, body: BeastFinishCommand) =>
     request<{ damage: number; left: number; slain: boolean }>('POST', `/rooms/${roomId}/beast/finish`, body),
   startAssault: (roomId: string, assaultId: string) =>

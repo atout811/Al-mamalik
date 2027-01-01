@@ -89,6 +89,8 @@ export const LIVE_SEASON = {
   den: true,
   /** Resources from playing (ECO-03), being built since 2027-01-01; closed until Hesham opens it. */
   activeEconomy: false,
+  /** The scorpion in turns, twice in a season. Built 2027-01-01; closed until Hesham opens it. */
+  beasts: false,
 } as const;
 
 /** Writes the plan's regions, roads, sites, slots and bandits; returns the new region ids by plan index. */

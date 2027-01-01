@@ -1,20 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { BeastFight, replayBeastFight } from '../battle/beast/live.ts';
+import * as scorpion from '../battle/scorpion/index.ts';
+import { BEAST } from '../config/beast.ts';
+import { toLocal } from '../time/zoned.ts';
 import {
   BeastFinishCommand,
   BeastStartCommand,
+  beastCoats,
   beastHealth,
   beastLandsLost,
+  beastLossShare,
   beastReward,
+  beastTries,
   nextBeastStrength,
-  nextBeastTry,
+  planBeasts,
 } from './beastEvent.ts';
 
 const HOUR = 3_600_000;
 const outcome = (over: object) =>
   nextBeastStrength({
     strength: 1,
-    health: 500_000,
+    health: 14_000,
     left: 0,
     opensAt: 0,
     closesAt: 24 * HOUR,
@@ -24,25 +29,25 @@ const outcome = (over: object) =>
 
 describe('scorpion event', () => {
   it('has health that follows the active players and what she learnt', () => {
-    expect(beastHealth(10)).toBe(500_000);
-    expect(beastHealth(6)).toBe(300_000);
-    expect(beastHealth(6, 1.25)).toBe(375_000);
+    expect(beastHealth(10)).toBe(14_000);
+    expect(beastHealth(6)).toBe(8_400);
+    expect(beastHealth(6, 1.25)).toBe(10_500);
     // An empty room still meets something.
-    expect(beastHealth(0)).toBe(100_000);
+    expect(beastHealth(0)).toBe(2_800);
   });
 
   it('comes stronger after a quick defeat and weaker after an easy win, a step at a time', () => {
     expect(nextBeastStrength(null)).toBe(1);
     expect(outcome({ endedAt: 20 * HOUR })).toBe(1.2);
     expect(outcome({ endedAt: 3 * HOUR })).toBe(1.5);
-    expect(outcome({ left: 100_000 })).toBe(0.8);
-    expect(outcome({ left: 480_000 })).toBe(0.6);
+    expect(outcome({ left: 2_800 })).toBe(0.8);
+    expect(outcome({ left: 13_400 })).toBe(0.6);
     expect(outcome({ strength: 2.8, endedAt: HOUR })).toBe(3);
-    expect(outcome({ strength: 0.5, left: 499_000 })).toBe(0.4);
+    expect(outcome({ strength: 0.5, left: 13_990 })).toBe(0.4);
   });
 
   it('settles near what a steady group can do, from either side', () => {
-    for (const can of [180_000, 420_000, 900_000]) {
+    for (const can of [5_000, 11_800, 25_200]) {
       let strength = 1;
       for (let n = 0; n < 8; n++) {
         const health = beastHealth(10, strength);
@@ -56,15 +61,56 @@ describe('scorpion event', () => {
           endedAt: left ? 24 * HOUR : (24 * HOUR * health) / can,
         });
       }
-      const near = Math.max(0.4, can / 500_000);
+      const near = Math.max(0.4, can / 14_000);
       expect(Math.abs(strength - near)).toBeLessThan(0.03);
     }
   });
 
-  it('gives a try every hour', () => {
-    expect(nextBeastTry(null, 5)).toBeNull();
-    expect(nextBeastTry(0, HOUR / 2)).toBe(HOUR);
-    expect(nextBeastTry(0, HOUR)).toBeNull();
+  it('gives a try every hour and keeps four for whoever was away', () => {
+    const at = (starts: number[], now: number) =>
+      beastTries(
+        0,
+        starts.map((h) => h * HOUR),
+        now * HOUR,
+      );
+    expect(at([], 0)).toEqual({ tries: 1, nextAt: HOUR });
+    expect(at([0], 0.5)).toEqual({ tries: 0, nextAt: HOUR });
+    expect(at([0], 1)).toEqual({ tries: 1, nextAt: 2 * HOUR });
+    expect(at([], 2.5)).toEqual({ tries: 3, nextAt: 3 * HOUR });
+    expect(at([], 20)).toEqual({ tries: 4, nextAt: null });
+    // Full until he goes: the next one is on its way from then.
+    expect(at([20.5], 20.5)).toEqual({ tries: 3, nextAt: 21.5 * HOUR });
+    expect(at([20.5, 20.6, 20.7, 20.8], 21)).toEqual({ tries: 0, nextAt: 21.5 * HOUR });
+    expect(at([20.5, 20.6, 20.7, 20.8], 23.6)).toEqual({ tries: 3, nextAt: 24.5 * HOUR });
+  });
+
+  it('comes twice in a week, at eight in the evening, and never so late that the season ends first', () => {
+    const start = Date.UTC(2027, 0, 9, 10);
+    const week = planBeasts(start, start + 7 * 24 * HOUR);
+    expect(week.map((t) => toLocal(t))).toMatchObject([
+      { day: 10, hour: 20, minute: 0 },
+      { day: 12, hour: 20, minute: 0 },
+    ]);
+    expect(planBeasts(start, start + 3 * 24 * HOUR)).toEqual(week.slice(0, 1));
+    expect(planBeasts(start, start + 24 * HOUR)).toEqual([]);
+  });
+
+  it('wears the same coats for the whole season', () => {
+    expect(beastCoats('a-season')).toEqual(beastCoats('a-season'));
+    const ways = new Set(Array.from({ length: 60 }, (_, i) => JSON.stringify(beastCoats(`season-${i}`))));
+    expect(ways.size).toBe(6);
+  });
+
+  it('takes less from whoever hurt her more', () => {
+    // Ten players, 14 000: his part is 1 400.
+    expect(beastLossShare(0, 14_000, 10)).toBe(0.5);
+    expect(beastLossShare(700, 14_000, 10)).toBeCloseTo(0.3);
+    expect(beastLossShare(1_400, 14_000, 10)).toBeCloseTo(0.1);
+    expect(beastLossShare(9_000, 14_000, 10)).toBeCloseTo(0.1);
+    const lands = Array.from({ length: 10 }, (_, i) => String(i));
+    const lost = (damage: number) =>
+      beastLandsLost('cap', lands, [], beastLossShare(damage, 14_000, 10)).length;
+    expect([0, 700, 1_400].map(lost)).toEqual([5, 3, 1]);
   });
 
   it('takes half of the taken lands, the furthest first', () => {
@@ -88,42 +134,54 @@ describe('scorpion event', () => {
   });
 
   it('reads a fight back from its orders after a trip through JSON', () => {
-    const input = {
-      units: ['shieldbearer', 'archer', 'cavalry', 'hakim'] as const,
-      seed: 'trip',
-      health: 500_000,
-    };
-    const live = new BeastFight(input);
-    while (!live.done) {
-      if (live.tick % 37 === 0)
-        live.order(live.tick % 4, { kind: 'move', x: 40.123456789 + live.tick / 3, y: 250.7 });
-      if (live.tick % 90 === 0) live.order(1, { kind: 'skill', at: { x: 199.3, y: 140.1 } });
-      if (live.tick % 70 === 0) live.order(0, { kind: 'attack', side: 'front' });
-      live.step();
+    const army = [
+      { squad: 'sanad', men: 30 },
+      { squad: 'haddam', men: 30 },
+      { squad: 'balsam', men: 15 },
+      { squad: 'watar', men: 25 },
+    ] as const;
+    const setup = scorpion.setupOf(army, beastCoats('s'), 9_000);
+    expect(setup.health).toBe(scorpion.DUEL.health);
+    for (let seed = 1; seed < 20; seed++) {
+      const { hunt, orders } = scorpion.lead(
+        setup,
+        seed,
+        scorpion.HANDS.average,
+        scorpion.reads,
+        scorpion.seeded(seed + 50),
+      );
+      const sent = BeastFinishCommand.parse(
+        JSON.parse(JSON.stringify({ fightId: '00000000-0000-4000-8000-000000000001', orders })),
+      );
+      const again = scorpion.replay(setup, seed, sent.orders);
+      expect(scorpion.resultOf(again, setup)).toEqual(scorpion.resultOf(hunt, setup));
+      expect(again.d).toEqual(hunt.d);
     }
-    const sent = BeastFinishCommand.parse(
-      JSON.parse(JSON.stringify({ fightId: '00000000-0000-4000-8000-000000000001', orders: live.orders })),
-    );
-    expect(live.orders.length).toBeGreaterThan(20);
-    expect(replayBeastFight(input, sent.orders as typeof live.orders).beast.damage).toBe(
-      live.log.beast.damage,
-    );
   });
 
-  it('refuses squads and orders that do not exist', () => {
-    const units = ['archer', 'archer', 'cavalry', 'hakim'];
-    expect(BeastStartCommand.safeParse({ units }).success).toBe(false);
-    expect(BeastStartCommand.safeParse({ units: units.slice(1) }).success).toBe(false);
-    const orders = (o: unknown) =>
-      BeastFinishCommand.safeParse({ fightId: '00000000-0000-4000-8000-000000000001', orders: o }).success;
-    expect(orders([[1, 9, { kind: 'skill' }]])).toBe(false);
-    expect(orders([[1, 0, { kind: 'win' }]])).toBe(false);
+  it('refuses armies and orders that do not exist', () => {
+    const may = (army: unknown) => BeastStartCommand.safeParse({ army }).success;
+    expect(may([{ squad: 'watar', men: 100 }])).toBe(true);
+    expect(may([{ squad: 'watar', men: 99 }])).toBe(false);
     expect(
-      orders([
-        [5, 0, { kind: 'skill' }],
-        [1, 0, { kind: 'skill' }],
+      may([
+        { squad: 'watar', men: 97 },
+        { squad: 'sanad', men: 3 },
       ]),
     ).toBe(false);
-    expect(orders([[1, 0, { kind: 'skill' }]])).toBe(true);
+    expect(
+      may([
+        { squad: 'watar', men: 50 },
+        { squad: 'watar', men: 50 },
+      ]),
+    ).toBe(false);
+    expect(may([{ squad: 'bandit', men: 100 }])).toBe(false);
+    const orders = (o: unknown) =>
+      BeastFinishCommand.safeParse({ fightId: '00000000-0000-4000-8000-000000000001', orders: o }).success;
+    expect(orders([{ do: 'win' }])).toBe(false);
+    expect(orders([{ do: 'hit', squad: 'watar', limb: 'head', grades: ['perfect'] }])).toBe(false);
+    expect(orders([{ do: 'hit', squad: 'watar', limb: 'tail', grades: ['perfect'] }])).toBe(true);
+    expect(orders(Array.from({ length: 40 }, () => ({ do: 'leave' })))).toBe(false);
+    expect(BEAST.stored).toBe(4);
   });
 });

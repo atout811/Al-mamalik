@@ -1,36 +1,28 @@
 /** Players made of numbers, for the tests of the scorpion fight: how sure the hand is, and how the squad is chosen. */
+import type { Limb } from '../../config/scorpion.ts';
+import { DUEL } from '../../config/scorpion.ts';
+import { beatsOf, endOf, obey, start, type Hunt, type Order, type Setup } from './orders.ts';
 import {
   attackOf,
-  burnTick,
+  calls,
   canAct,
   CLOSE,
   coatsOf,
-  DUEL,
-  endAttack,
   judge,
-  lieDown,
   lockAfter,
-  newDuel,
-  nextAttack,
-  nurse,
-  outcome,
   ranks,
   seeded,
   SQUADS,
-  strike,
-  takeBlow,
   targets,
-  tend,
   total,
   weight,
   worth,
   type Attack,
   type Duel,
   type Grade,
-  type Limb,
   type Rng,
   type Squad,
-} from './duel.ts';
+} from './rules.ts';
 
 export interface Hand {
   /** Times this hand taps during her turn. */
@@ -73,7 +65,7 @@ export const HANDS = {
   sleeper: { taps: () => [], hit: hits(0.8, 0.2), q: 0.96, take: 1 },
 } satisfies Record<string, Hand>;
 
-const acts = (d: Duel): Act[] => {
+export const acts = (d: Duel): Act[] => {
   const at = targets(d);
   const all = d.picked
     .filter((s) => canAct(d, s))
@@ -88,12 +80,14 @@ const best = (d: Duel, value: (a: Act) => number): Act =>
 /** Thinks one turn ahead: what the blow does, what it stops, and who will stand in front for hers. */
 export const reads: Head = (d, hand) =>
   best(d, ([s, limb]) => {
-    const man = 7;
-    const missing = DUEL.men * d.picked.length - total(d);
-    const thin = Math.max(0, 30 - total(d)) / 10;
+    // All in men of the usual sixty.
+    const scale = d.free?.scale ?? 1;
+    const man = 7 / scale;
+    const missing = SQUADS.reduce((n, k) => n + d.full[k], 0) - total(d);
+    const thin = Math.max(0, 30 - total(d) / scale) / 10;
     let v = 0;
     let stop = 0;
-    if (s === 'balsam') v = Math.min(12, d.wounded, missing) * man * 0.9 + thin * 40;
+    if (s === 'balsam') v = Math.min(calls(d), d.wounded, missing) * man * 0.9 + thin * 40;
     else {
       const w = worth(d, s, limb, hand.q);
       const part = limb && d.parts[limb];
@@ -101,16 +95,19 @@ export const reads: Head = (d, hand) =>
       if (part && limb === d.raised && (w.coated ? w.layers >= part.layers : part.life <= w.damage))
         stop = 0.8;
       if (s === 'shoela') v += Math.max(0, 2.4 - d.burn.turns) * 26;
-      if (s === 'sanad') v += Math.min(4, d.wounded, missing) * man;
+      if (s === 'sanad') v += Math.min(4 * scale, d.wounded, missing) * man;
     }
     const front = CLOSE.has(s) ? s : ranks(d).front;
     const kind = attackOf(d);
-    const cost = DUEL.blow[kind] * (kind === 'claw' ? 2 : 1) * weight(front, kind) * hand.take * (1 - stop);
+    const cost =
+      DUEL.blow[kind] * scale * (kind === 'claw' ? 2 : 1) * weight(front, kind) * hand.take * (1 - stop);
     return v - cost * man * (1 + thin);
   });
 /** Only counts damage. */
 export const greedy: Head = (d, hand) =>
-  best(d, ([s, limb]) => (s === 'balsam' ? (total(d) < 30 ? 200 : 0) : worth(d, s, limb, hand.q).damage));
+  best(d, ([s, limb]) =>
+    s === 'balsam' ? (total(d) < 30 * (d.free?.scale ?? 1) ? 200 : 0) : worth(d, s, limb, hand.q).damage,
+  );
 /** One after another, whatever she does. */
 export const rotates: Head = (d) => {
   const all = acts(d);
@@ -122,52 +119,69 @@ export const rotates: Head = (d) => {
   return all[0] as Act;
 };
 
-export function fight(picked: readonly Squad[], season: number, hand: Hand, head: Head, seed: number) {
-  const rng = seeded(seed);
-  const d = newDuel(picked, coatsOf(season), rng);
-  const uses: Partial<Record<Squad, number>> = {};
-  for (;;) {
-    const [s, limb] = head(d, hand);
-    uses[s] = (uses[s] ?? 0) + 1;
-    strike(
-      d,
-      s,
-      limb,
-      Array.from({ length: s === 'haddam' || s === 'sanad' ? 3 : 1 }, () => hand.hit(rng)),
-    );
-    if (s === 'balsam') {
-      const reach = { perfect: 12, ok: 9, miss: 5 }[hand.hit(rng)];
-      for (let i = 0; i < reach; i++) {
-        const low = [...d.picked].sort((a, b) => d.men[a] - d.men[b])[0] as Squad;
-        tend(d, low);
-      }
-    } else nurse(d);
-    if (d.health > 0) burnTick(d);
-    if (outcome(d)) break;
-    if (d.stopped) {
-      lieDown(d, rng);
-      continue;
-    }
-    const a = nextAttack(d, rng);
-    let free = 0;
-    let wasted = 0;
-    const real: number[] = [];
-    for (const t of hand.taps(a, rng).sort((x, y) => x - y)) {
-      if (t < free) continue;
-      real.push(t);
-      const met = a.blows.some((b) => judge(t - b.at, d.braced) !== 'miss');
-      wasted = met ? 0 : wasted + 1;
-      free = t + (met ? DUEL.guard.lockGood : lockAfter(wasted));
-    }
-    const grades = a.blows.map((b): Grade => {
+/** What this hand makes of his turn. */
+function blow(d: Duel, hand: Hand, [s, limb]: Act, rng: Rng): Order {
+  if (s !== 'balsam')
+    return {
+      do: 'hit',
+      squad: s,
+      limb: targets(d).length ? limb : null,
+      grades: Array.from({ length: beatsOf(s) }, () => hand.hit(rng)),
+    };
+  // The ones who miss most are reached first.
+  const n = Math.floor(calls(d) * { perfect: 1, ok: 0.75, miss: 0.42 }[hand.hit(rng)]);
+  const left = d.picked.map((k) => ({ k, gone: d.full[k] - d.men[k] }));
+  const men = Array.from({ length: n }, () => {
+    const worst = left.sort((a, b) => b.gone - a.gone)[0];
+    if (worst) worst.gone -= 1;
+    return worst?.k ?? s;
+  });
+  return { do: 'heal', men };
+}
+/** The shields: what comes of the taps of this hand. */
+function shields(d: Duel, a: Attack, hand: Hand, rng: Rng): Order {
+  let free = 0;
+  let wasted = 0;
+  const real: number[] = [];
+  for (const t of hand.taps(a, rng).sort((x, y) => x - y)) {
+    if (t < free) continue;
+    real.push(t);
+    const met = a.blows.some((b) => judge(t - b.at, d.braced) !== 'miss');
+    wasted = met ? 0 : wasted + 1;
+    free = t + (met ? DUEL.guard.lockGood : lockAfter(wasted));
+  }
+  return {
+    do: 'guard',
+    grades: a.blows.map((b): Grade => {
       const all = real.map((t) => judge(t - b.at, d.braced));
       return all.includes('perfect') ? 'perfect' : all.includes('ok') ? 'ok' : 'miss';
-    });
-    a.blows.forEach((b, i) => takeBlow(d, b, grades[i] as Grade));
-    endAttack(d, a, grades, rng);
-    if (outcome(d)) break;
+    }),
+  };
+}
+
+/** Plays a hunt to its end. */
+export function lead(setup: Setup, seed: number, hand: Hand, head: Head, rng: Rng) {
+  const h: Hunt = start(setup, seed);
+  const orders: Order[] = [];
+  while (!endOf(h)) {
+    const o = h.attack ? shields(h.d, h.attack, hand, rng) : blow(h.d, hand, head(h.d, hand), rng);
+    if (!obey(h, o)) throw new Error(`refused: ${JSON.stringify(o)}`);
+    orders.push(o);
   }
-  return { end: outcome(d), turns: d.turn, health: d.health, men: total(d), uses };
+  return { hunt: h, orders };
+}
+
+/** On the trial page: three squads of twenty. */
+export function fight(picked: readonly Squad[], season: number, hand: Hand, head: Head, seed: number) {
+  const { hunt, orders } = lead(
+    { army: picked, coats: coatsOf(season) },
+    seed,
+    hand,
+    head,
+    seeded(seed + 7919),
+  );
+  const { d } = hunt;
+  return { end: endOf(hunt), turns: d.turn, health: d.health, men: total(d), orders };
 }
 
 export const TRIOS = SQUADS.flatMap((a, i) =>

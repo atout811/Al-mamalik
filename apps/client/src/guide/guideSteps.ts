@@ -108,7 +108,7 @@ export const unitWhy = (unit: V6Unit): string =>
     : unit === 'halberdier'
       ? 'رمحه طويل، وبيقف جنب التروس.'
       : unit === 'cavalry'
-        ? 'خيّال، بيلفّ على الصف الخلفي.'
+        ? 'سريع، وبيكسر الرماة.'
         : 'بيقف قدام ويستحمل.';
 
 /** Lands a kingdom starts with: one big capital on the kingdoms and islands maps, a capital and two regions before. */

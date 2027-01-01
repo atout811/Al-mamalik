@@ -107,6 +107,7 @@ export class CampsScene extends DenScene {
       DOES,
       HANDS,
       true,
+      () => void this.prepare(),
     );
     keepArmy(this.army);
     await this.enter(camp);

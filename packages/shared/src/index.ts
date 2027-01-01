@@ -66,3 +66,5 @@ export * from './season/activeEconomy.ts';
 export * from './config/camps.ts';
 export * from './season/camps.ts';
 export * as den from './battle/den/index.ts';
+export { SCORPION_VERSION } from './config/scorpion.ts';
+export * as scorpion from './battle/scorpion/index.ts';

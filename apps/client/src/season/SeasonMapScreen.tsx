@@ -90,7 +90,7 @@ import { assaultSheet } from '../assault/assaultSheet.ts';
 import { useAssault } from '../assault/useAssault.ts';
 import { BeastEvent, beastCovers, type BeastPhase } from '../beast/BeastEvent.tsx';
 import { beastRow } from '../beast/beastSheet.ts';
-import { beastNew, beastSeen, markBeastSeen, omenShown } from '../beast/beastState.ts';
+import { beastNew, beastSeen, goesOn, keptFight, markBeastSeen, omenShown } from '../beast/beastState.ts';
 import type { HomeUiState } from './mapHomeUi.ts';
 import { buildableRegions, freeBuilders, tourPager, tourStep } from './buildTour.ts';
 import { bundlesText, marketSheet } from './marketCard.ts';
@@ -539,7 +539,6 @@ export function SeasonMapScreen({
     open: (assaultId: string) => void;
     watch: (battle: BattleReplayView, role: 'attacker' | 'defender' | null) => void;
     defend: (regionId: string) => void;
-    practise: (army: assault.Army) => void;
     camps: () => void;
   } | null>(null);
   const openReplay = useCallback(
@@ -1654,7 +1653,6 @@ export function SeasonMapScreen({
     open: openAssault,
     watch: assaults.watch,
     defend: (id) => void assaults.defend(id),
-    practise: assaults.practise,
     camps: assaults.camps,
   };
   const assaultView = map.assaults?.find((a) => a.id === assaultId && a.role === 'attacker');
@@ -1791,11 +1789,8 @@ export function SeasonMapScreen({
         return true;
       }
       case 'beast':
-        // Back from the squads or the fight is her sheet; nothing goes back into Sanad's news.
-        if (beastPhase === 'pick' || beastCovers(beastPhase)) {
-          if (beastPhase === 'pick') setBeastPhase('sheet');
-          return false;
-        }
+        // A fight is left by its own button, never by a slip of the thumb.
+        if (beastCovers(beastPhase)) return false;
         if (beastPhase === 'telling') beastWasSeen();
         setBeastPhase(null);
         return true;
@@ -3159,7 +3154,7 @@ export function SeasonMapScreen({
           {
             k: 'row' as const,
             title: 'معركة تدريب',
-            subtitle: 'اتعلم ترتّب جيشك مع سند، من غير خسارة',
+            subtitle: 'اقتحم أرض مع سند، من غير خسارة',
             value: '‹',
             h: 64,
             onTap: () => {
@@ -3311,6 +3306,17 @@ export function SeasonMapScreen({
     }, 1200);
     return () => window.clearTimeout(t);
   }, [eraClear, beastFresh, beastStage, landShowing]);
+  // He left a fight half way: back in the game, her sheet is the first thing he sees.
+  const beastBack = useRef(false);
+  useEffect(() => {
+    if (beastBack.current || !eraClear || !kid || beastFresh || landShowing || map.finalStandings) return;
+    const t = window.setTimeout(() => {
+      beastBack.current = true;
+      const kept = keptFight(safeStorage(), roomId);
+      if (kept && goesOn(kept, mapRef.current.beast, gameNow())) openBeastRef.current('sheet');
+    }, 900);
+    return () => window.clearTimeout(t);
+  }, [eraClear, kid, beastFresh, landShowing, map.finalStandings, roomId]);
   // The first battle's report is kept from the inbox, so it is not lost when its card is marked read.
   useEffect(() => {
     const result = guideResult(inbox, guide);
@@ -3523,14 +3529,9 @@ export function SeasonMapScreen({
   const guideStepRef = useRef(guideStep);
   guideStepRef.current = guideStep;
   const openTraining = useCallback(() => {
-    if (mapRef.current.season.assault) {
-      markGuide({ battle: true });
-      assaultRef.current?.practise(assault.ARMY);
-      return;
-    }
     setArenaOpen(true);
     nav.open('arena');
-  }, [nav, markGuide]);
+  }, [nav]);
   const onGuideTap = useCallback(() => {
     const step = guideStepRef.current;
     if (!step) return;

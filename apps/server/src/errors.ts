@@ -1,4 +1,4 @@
-import { BEAST, FORMATION_V6, type ApiErrorCode, type RefusalDetails } from '@mamalik/shared';
+import { FORMATION_V6, type ApiErrorCode, type RefusalDetails } from '@mamalik/shared';
 
 const hints: Record<RefusalDetails['code'], string> = {
   unauthorized: 'Sign in again.',
@@ -120,7 +120,7 @@ const hints: Record<RefusalDetails['code'], string> = {
   assault_over: 'This battle is over.',
   assault_truce: 'The night truce holds. The army waits until it ends.',
   assault_changed: 'Go on from the orders that were already sent.',
-  beast_wait: `You attacked her less than ${BEAST.event.everyHours === 1 ? 'an hour' : `${BEAST.event.everyHours} hours`} ago`,
+  beast_wait: 'No tries left against her. One more comes every hour',
   landmark_power_unavailable: 'No castle power to choose now',
   market_price_changed: 'The price rose since it was shown. Check the new price and try again.',
   market_not_enough_gold: 'Wait for more gold or buy fewer bundles.',

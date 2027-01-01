@@ -228,8 +228,8 @@ function detailCard(ui: TrainUi, d: Detail): Block {
         if (t.width > w / 2 - 16) t.setScale((w / 2 - 16) / t.width);
         card.add(t);
       };
-      half(w - 12, counters.beats ? `بيغلب: ${counters.beats}` : 'دعم: بيعالج', COLORS.good);
-      half(w / 2 - 4, `بيخسر قدام: ${counters.losesTo}`, COLORS.bad);
+      half(w - 12, counters.wins, COLORS.good);
+      half(w / 2 - 4, `بيخسر قدام ${counters.losesTo}`, COLORS.bad);
       parent.add(card);
       void ui;
     },

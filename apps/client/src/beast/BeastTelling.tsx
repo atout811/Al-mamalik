@@ -26,11 +26,10 @@ export type Tale =
       readonly players: number;
       readonly health: number;
       readonly hours: number;
-      /** The lesson comes next. */ readonly lesson: boolean;
     };
 
 export const thousands = (n: number): string =>
-  n >= 1000 ? `${arDigits(Math.round(n / 1000))} ألف` : arDigits(n);
+  n >= 10_000 && n % 1000 === 0 ? `${arDigits(n / 1000)} ألف` : arDigits(n);
 
 export const talesBeats = (tale: Tale): readonly Beat[] =>
   tale.of === 'storm'
@@ -43,23 +42,14 @@ export const talesBeats = (tale: Tale): readonly Beat[] =>
         { at: 'castle', say: 'دي مش حد يقدر عليها لوحده. لازم كلنا نهجم ونهزمها سوا.', next: 'كمّل' },
         {
           at: 'castle',
-          say: `إحنا ${arDigits(tale.players)}، ودمها ${thousands(tale.health)} علينا كلنا. كل واحد يهاجمها مرة كل ${arDigits(formatDuration(BEAST.event.everyHours * 3_600_000))}، واللي بينزل ما بيرجعش.`,
+          say: `إحنا ${arDigits(tale.players)}، ودمها ${thousands(tale.health)} علينا كلنا. بيجيلك محاولة كل ${arDigits(formatDuration(BEAST.everyHours * 3_600_000))}، ولو غبت بيتخزنلك لحد ${arDigits(BEAST.stored)}. واللي بينزل من دمها ما بيرجعش.`,
           next: 'كمّل',
         },
         {
           at: 'castle',
-          say: `قدامنا ${tale.hours > 1 ? `${arDigits(tale.hours)} ساعة` : 'أقل من ساعة'}. لو عدّت وهي واقفة، كل واحد هيخسر نص الأراضي اللي احتلها، إلا اللي عليه درع الغياب.`,
-          next: tale.lesson ? 'كمّل' : 'يلا',
+          say: `قدامنا ${tale.hours > 1 ? `${arDigits(tale.hours)} ساعة` : 'أقل من ساعة'}. لو عدّت وهي واقفة، اللي مضربهاش هيخسر نص الأقاليم اللي أخدها. وكل ما تضربها أكتر تخسر أقل.`,
+          next: 'يلا',
         },
-        ...(tale.lesson
-          ? [
-              {
-                at: 'castle' as const,
-                say: 'قبل ما تدخل عليها، تعالى أوريك بتقود فرقك إزاي.',
-                next: 'وريني',
-              },
-            ]
-          : []),
       ];
 
 /** Height of Sanad's sheet on the screen. */

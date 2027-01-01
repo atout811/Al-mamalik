@@ -2,7 +2,7 @@
  * Rooms (GDD §2): create, join by code or link, leave, lobby, and the owner starting a season.
  * Rules decided in docs/decisions.md (2026-12-01, step 2).
  */
-import { planEras, ROYAL_ARMY_NAME } from '@mamalik/shared';
+import { planBeasts, planEras, ROYAL_ARMY_NAME } from '@mamalik/shared';
 import { foundRoyalArmy } from './armyRoster.ts';
 import { randomInt, randomBytes } from 'node:crypto';
 import {
@@ -28,6 +28,7 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { placeBeast } from './beastEvent.ts';
 import { startKingdomEconomy } from './build.ts';
 import { scheduleEras } from './eras.ts';
 import { scheduleJournal } from './journal.ts';
@@ -349,6 +350,7 @@ export async function startSeason(
   assault = false,
   dens = false,
   activeEconomy = false,
+  beasts = false,
 ): Promise<RoomLobbyView> {
   await db.transaction(async (tx) => {
     const [room] = await tx.query('select 1 from rooms where id = $1 for update', [roomId]);
@@ -443,6 +445,7 @@ export async function startSeason(
           ...(assault ? { assault: true } : {}),
           ...(assault && dens ? { den: true } : {}),
           ...(activeEconomy ? { activeEconomy: true } : {}),
+          ...(beasts && landmarks ? { beasts: true } : {}),
         }),
       ],
     );
@@ -467,6 +470,9 @@ export async function startSeason(
     if (seasonCombatV6(season.config)) await startScoreReads(tx, seasonId, now);
     if (eraPlan) await scheduleEras(tx, seasonId, eraPlan);
     await scheduleSeasonEnds(tx, seasonId, null);
+    // Her days are real days: a test season that runs faster has none.
+    if (beasts && landmarks && speed === 1)
+      for (const opensAt of planBeasts(now, endsAt.getTime())) await placeBeast(tx, seasonId, { opensAt });
   });
   return getLobby(db, playerId, roomId);
 }

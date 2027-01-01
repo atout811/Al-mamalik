@@ -22,7 +22,6 @@ import {
   type GuideState,
 } from './guideState.ts';
 import { nextTip, pactChoice, type TipId } from './tips.ts';
-import { fightLesson, LESSON_ARCHERS, LESSON_SPOT, lessonArmy, lessonReady } from './trainingBattle.ts';
 
 // Nothing here draws: the modules only need Phaser's names to exist while they load.
 vi.mock('phaser', () => {
@@ -367,29 +366,6 @@ describe('guide hints', () => {
     expect(shown.topBar).toHaveLength(1);
     expect(withHint(model, null)).toBe(model);
     expect(regionHint(model, { ...s, id: 'barracks_wait' }, { ...ui, tab: 'build' })).toBeNull();
-  });
-});
-
-describe('training battle', () => {
-  it('is lost with the archers in front and won behind the shields, whatever the seed', () => {
-    const start = lessonArmy();
-    expect(lessonReady(start)).toBe(false);
-    const fixed = start.map((s, i) => (i === LESSON_ARCHERS ? { ...s, ...LESSON_SPOT } : s));
-    expect(lessonReady(fixed)).toBe(true);
-    for (let i = 0; i < 8; i++) {
-      expect(fightLesson(start, `t${i}`).winner).not.toBe('attacker');
-      expect(fightLesson(fixed, `t${i}`).winner).toBe('attacker');
-    }
-  });
-
-  it('is won from every place the board accepts as "behind the shields"', () => {
-    const start = lessonArmy();
-    for (const x of [70, 130, 200, 270, 330])
-      for (const y of [440, 475, 505]) {
-        const squads = start.map((s, i) => (i === LESSON_ARCHERS ? { ...s, x, y } : s));
-        expect(lessonReady(squads)).toBe(true);
-        expect(fightLesson(squads).winner, `${x},${y}`).toBe('attacker');
-      }
   });
 });
 

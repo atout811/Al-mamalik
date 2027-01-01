@@ -4,15 +4,23 @@
  */
 import { z } from 'zod';
 import { BEAST } from '../config/beast.ts';
-import { V6X_TYPES } from '../config/battleSimHex.ts';
+import { ArmySchema, OrdersSchema } from '../battle/scorpion/orders.ts';
+import { coatsOf } from '../battle/scorpion/rules.ts';
 import type { StockAmounts } from '../config/economy.ts';
+import type { Coat, Limb } from '../config/scorpion.ts';
+import { GAME_TIME_ZONE } from '../config/season.ts';
+import { addLocalDays, fromLocal, toLocal } from '../time/zoned.ts';
 
-const { event } = BEAST;
+const HOUR = 3_600_000;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** `seasons.config.beasts`: set when the season starts, never changed after. Such a season gets her visits on its own. */
+export const seasonHasBeasts = (config: unknown): boolean =>
+  !!config && typeof config === 'object' && 'beasts' in config && config.beasts === true;
 
 /** The one health all of a room's players bring down together: set when she appears, then fixed. */
 export const beastHealth = (activePlayers: number, strength = 1): number =>
-  Math.round((Math.max(event.minPlayers, activePlayers) * event.healthPerPlayer * strength) / 1000) * 1000;
+  Math.round((Math.max(BEAST.minPlayers, activePlayers) * BEAST.healthPerPlayer * strength) / 100) * 100;
 
 export interface BeastOutcome {
   readonly strength: number;
@@ -29,7 +37,7 @@ export interface BeastOutcome {
  */
 export function nextBeastStrength(last: BeastOutcome | null): number {
   if (!last) return 1;
-  const { stepMin, stepMax, min, max } = event.learn;
+  const { stepMin, stepMax, min, max } = BEAST.learn;
   const step =
     last.left <= 0
       ? (last.closesAt - last.opensAt) / Math.max(1, last.endedAt - last.opensAt)
@@ -37,18 +45,64 @@ export function nextBeastStrength(last: BeastOutcome | null): number {
   return Math.round(clamp(last.strength * clamp(step, stepMin, stepMax), min, max) * 100) / 100;
 }
 
-/** When a kingdom may attack again; null = now. */
-export function nextBeastTry(lastStart: number | null, now: number): number | null {
-  if (lastStart === null) return null;
-  const at = lastStart + event.everyHours * 3_600_000;
-  return at > now ? at : null;
+/** When she comes to a season that starts now: only to those that go by real days, and only if she is gone before the end. */
+export function planBeasts(startsAt: number, endsAt: number): number[] {
+  const start = toLocal(startsAt, GAME_TIME_ZONE);
+  return BEAST.days
+    .map((day) =>
+      fromLocal({ ...addLocalDays(start, day - 1), hour: BEAST.opensAt, minute: 0 }, GAME_TIME_ZONE),
+    )
+    .filter(
+      (at) =>
+        at - BEAST.omenHours * HOUR > startsAt &&
+        at + BEAST.hours * HOUR + BEAST.graceMinutes * 60_000 < endsAt,
+    );
 }
 
-/** Half of the lands a kingdom took (rounded down), those furthest from its capital by road first. */
+/** One try when she appears and one more every hour, `stored` at the most. `nextAt`: when another comes; null: full. */
+export function beastTries(
+  opensAt: number,
+  starts: readonly number[],
+  now: number,
+): { readonly tries: number; readonly nextAt: number | null } {
+  const every = BEAST.everyHours * HOUR;
+  let tries = 1;
+  let from = opensAt;
+  const until = (t: number) => {
+    const more = Math.min(BEAST.stored - tries, Math.floor((t - from) / every));
+    if (more <= 0) return;
+    tries += more;
+    from += more * every;
+  };
+  for (const at of [...starts].sort((a, b) => a - b)) {
+    until(at);
+    if (tries >= BEAST.stored) from = at;
+    tries -= 1;
+  }
+  until(now);
+  return { tries: Math.max(0, tries), nextAt: tries >= BEAST.stored ? null : from + every };
+}
+
+/** Which coats she wears: the same for everybody and for the whole season, so that friends can tell each other. */
+export function beastCoats(seasonId: string): Record<Limb, Coat> {
+  let n = 0;
+  for (const c of seasonId) n = (n * 31 + c.charCodeAt(0)) >>> 0;
+  return coatsOf(n);
+}
+
+/** Share of his taken lands a kingdom loses if she stays: the less, the nearer he came to his part of her health. */
+export function beastLossShare(damage: number, health: number, players: number): number {
+  const { most, least } = BEAST.loss;
+  const part = health / Math.max(1, players);
+  return most - (most - least) * clamp(damage / part, 0, 1);
+}
+
+/** That share of the lands a kingdom took (rounded down), those furthest from its capital by road first. */
 export function beastLandsLost(
   capital: string,
   taken: readonly string[],
   roads: readonly (readonly [string, string])[],
+  share: number = BEAST.loss.most,
 ): string[] {
   const next = new Map<string, string[]>();
   for (const [a, b] of roads) {
@@ -66,16 +120,16 @@ export function beastLandsLost(
   const steps = (id: string) => far.get(id) ?? Infinity;
   return [...taken]
     .sort((a, b) => (steps(a) === steps(b) ? (a < b ? -1 : 1) : steps(b) - steps(a)))
-    .slice(0, Math.floor(taken.length / 2));
+    .slice(0, Math.floor(taken.length * share + 1e-9));
 }
 
 /** What a fighter gets when she falls; null for whoever never hurt her. */
 export function beastReward(damage: number, total: number, fighters: number): StockAmounts | null {
   if (damage <= 0 || total <= 0) return null;
-  const { min, max } = event.rewardShare;
+  const { min, max } = BEAST.rewardShare;
   const share = clamp((damage * fighters) / total, min, max);
   const part = (n: number) => Math.round(n * share);
-  const { food, wood, stone, iron, gold } = event.reward;
+  const { food, wood, stone, iron, gold } = BEAST.reward;
   return { food: part(food), wood: part(wood), stone: part(stone), iron: part(iron), gold: part(gold) };
 }
 
@@ -92,44 +146,26 @@ export type BeastEventView =
       readonly left: number;
       /** Kingdoms that fought, most damage first. */
       readonly fighters: readonly { readonly kingdomId: string; readonly damage: number }[];
-      /** When I may attack again; null = now. */
+      /** How often I may attack now, and when one more try comes; null: no more can wait. */
+      readonly tries: number;
       readonly nextAt: number | null;
+      /** What she wears this season. */
+      readonly coats: Readonly<Record<Limb, Coat>>;
       /** After the end: what it brought me. */
       readonly mine?: { readonly reward: StockAmounts | null; readonly lost: readonly string[] };
     };
 
-const Unit = z.enum(V6X_TYPES as unknown as [string, ...string[]]);
-/** `POST /rooms/:id/beast/start`: the four squads. The try is spent here. */
-export const BeastStartCommand = z.strictObject({
-  units: z
-    .array(Unit)
-    .length(BEAST.squads)
-    .refine((u) => new Set(u).size === u.length),
-});
+/** `POST /rooms/:id/beast/start`: the hundred who go. The try is spent here. */
+export const BeastStartCommand = z.strictObject({ army: ArmySchema });
 export type BeastStartCommand = z.infer<typeof BeastStartCommand>;
+/** What the phone needs to play it. */
+export interface BeastOpening {
+  readonly fightId: string;
+  readonly seed: number;
+  /** What is left of her now; one fight takes a part of it at the most. */
+  readonly health: number;
+}
 
-const Spot = z.strictObject({ x: z.number().min(-1000).max(1000), y: z.number().min(-1000).max(1000) });
-const Order = z.union([
-  z.strictObject({ kind: z.literal('move'), x: Spot.shape.x, y: Spot.shape.y }),
-  z.strictObject({ kind: z.literal('attack'), side: z.enum(['front', 'left', 'right']) }),
-  z.strictObject({ kind: z.literal('skill'), at: Spot.optional() }),
-]);
 /** `POST /rooms/:id/beast/finish`: the orders alone. The server fights it again and counts the damage itself. */
-export const BeastFinishCommand = z.strictObject({
-  fightId: z.string().uuid(),
-  orders: z
-    .array(
-      z.tuple([
-        z.number().int().min(0).max(BEAST.maxTicks),
-        z
-          .number()
-          .int()
-          .min(0)
-          .max(BEAST.squads - 1),
-        Order,
-      ]),
-    )
-    .max(3000)
-    .refine((all) => all.every((o, i) => i === 0 || o[0] >= (all[i - 1]?.[0] ?? 0))),
-});
+export const BeastFinishCommand = z.strictObject({ fightId: z.string().uuid(), orders: OrdersSchema });
 export type BeastFinishCommand = z.infer<typeof BeastFinishCommand>;

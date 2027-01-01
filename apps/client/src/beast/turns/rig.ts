@@ -1,9 +1,8 @@
 /** The scorpion's painted parts, moved by the fight in turns. The scene sets the pose; `draw` puts every part in place. */
 import Phaser from 'phaser';
-import { tailPoints } from '../beastLayer.ts';
 import type { Coat, Duel, Limb } from './duel.ts';
 import { FX, FX_KEY } from './fx.ts';
-import { onHer, placeOn } from './shape.ts';
+import { onHer, placeOn, tailPoints } from './shape.ts';
 
 export interface ClawPose {
   dx: number;

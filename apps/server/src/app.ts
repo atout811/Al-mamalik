@@ -165,6 +165,8 @@ export interface AppDeps {
   readonly den?: boolean;
   /** Resources come from playing (ECO-03, 2027-01-01). Real rooms: `LIVE_SEASON`. */
   readonly activeEconomy?: boolean;
+  /** New seasons are visited by the scorpion, fought in turns (2027-01-01). Real rooms: `LIVE_SEASON`. */
+  readonly beasts?: boolean;
   readonly mapSeed?: () => string;
   /** Secret battle seeds (tests inject a fixed one). */
   readonly newSeed?: () => string;
@@ -350,6 +352,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         deps.assault,
         deps.den,
         deps.activeEconomy,
+        deps.beasts,
       ),
     };
   });

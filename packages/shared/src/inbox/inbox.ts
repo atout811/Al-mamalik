@@ -187,17 +187,17 @@ export function inboxText(item: InboxItemView): { title: string; detail: string 
       case 'here':
         return {
           title: 'أم العقارب ظهرت!',
-          detail: `دمها ${digits(Math.round(d.health / 1000))} ألف علينا كلنا. لازم نهزمها سوا`,
+          detail: `دمها ${digits(d.health)} علينا كلنا. لازم نهزمها سوا`,
         };
       case 'slain':
         return {
           title: 'أم العقارب وقعت!',
-          detail: d.reward ? `نصيبك وصل المخزن: ${inboxLootText(d.reward)}` : 'مهاجمتهاش، فمفيش نصيب',
+          detail: d.reward ? `نصيبك من الغنيمة: ${inboxLootText(d.reward)}` : 'مهاجمتهاش، فمفيش نصيب',
         };
       case 'survived':
         return {
           title: 'أم العقارب كسبت',
-          detail: d.lost.length ? `خسرت ${d.lost.join('، ')}` : 'أراضيك سليمة المرة دي',
+          detail: d.lost.length ? `خسرت ${d.lost.join('، ')}` : 'أقاليمك سليمة المرة دي',
         };
     }
   }

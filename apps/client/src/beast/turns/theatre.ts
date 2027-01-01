@@ -36,6 +36,9 @@ export abstract class Theatre extends Phaser.Scene {
   ring: Ring | null = null;
   readonly learned = new Set<Lore>();
   protected cards: Phaser.GameObjects.Container | null = null;
+  /** Calls the choice off: he goes home. */
+  protected away: (() => void) | null = null;
+  protected retreat: Phaser.GameObjects.Container | null = null;
   protected readonly cam = { x: WIDTH / 2, y: 0, zoom: 1, shake: 0 };
   /** What a finger does right now; the number is the fight's time. */
   onPress: ((at: number, p: Point) => void) | null = null;
@@ -251,6 +254,62 @@ export abstract class Theatre extends Phaser.Scene {
   protected fold(): void {
     this.cards?.destroy();
     this.cards = null;
+  }
+
+  /** Home with whoever is left: asked for twice, for it is the only try. */
+  protected makeRetreat(cost: () => string): void {
+    const g = this.add.graphics();
+    g.fillStyle(0x2a1206, 0.9).fillRoundedRect(-40, -18, 80, 36, 10);
+    g.fillStyle(0x7a4a2c, 1).fillRoundedRect(-37, -15, 74, 30, 8);
+    const words = kitText(this, 0, 0, 'انسحب', {
+      size: 16,
+      bold: true,
+      color: COLORS.cream,
+      align: 'center',
+    });
+    const hit = this.add.zone(0, 0, 92, 48).setInteractive({ useHandCursor: true });
+    hit.on('pointerdown', () => {
+      const { away } = this;
+      if (!away || !this.cards) return;
+      this.away = null;
+      play('tap');
+      const press = this.onPress;
+      this.onPress = null;
+      const veil = this.add.rectangle(0, 0, WIDTH, this.h, 0x1c0c04, 0.6).setOrigin(0).setInteractive();
+      this.card(
+        'تنسحب؟',
+        [cost()],
+        'انسحب',
+        {
+          label: 'كمّل',
+          go: () => {
+            veil.destroy();
+            this.away = away;
+            this.onPress = press;
+          },
+        },
+        () => {
+          veil.destroy();
+          away();
+        },
+      );
+    });
+    this.retreat = this.add.container(50, 92, [g, words, hit]).setVisible(false);
+  }
+
+  /** The card he touches, or null: he goes home. */
+  protected async orHome(cards: Promise<number>): Promise<number | null> {
+    this.retreat?.setVisible(true);
+    const home = new Promise<null>((done) => {
+      this.away = () => {
+        this.fold();
+        done(null);
+      };
+    });
+    const i = await Promise.race([cards, home]);
+    this.away = this.onPress = null;
+    this.retreat?.setVisible(false);
+    return i;
   }
 
   /** The squads as cards at the bottom, small ones in two rows when there are many; tells which was touched. */

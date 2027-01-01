@@ -45,6 +45,9 @@ import {
   TERRAIN_NAME,
 } from './siteArt.ts';
 
+/** The button that opens the defence of a land; the guide points at it by this name. */
+export const defenceLabel = (byHand: boolean): string => (byHand ? 'جهّز دفاع الأرض' : 'رتّب تشكيلة الدفاع');
+
 export type RegionTab = 'build' | 'train' | 'army';
 
 /** `confirmCancel` value while a slot building waits for the second demolish tap. */
