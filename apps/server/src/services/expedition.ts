@@ -32,7 +32,6 @@ import { newSeed } from './battles.ts';
 import { lockStock, recomputeEconomy, writeStock } from './build.ts';
 import { payPrize } from './chests.ts';
 import { kingdomClock } from './clock.ts';
-import { addInbox } from './inbox.ts';
 import { enqueuePush } from './push.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 
@@ -204,15 +203,6 @@ export async function completeExpedition(
   await placeWithCapitalOverflow(tx, k.season_id, row.kingdom_id, [home], alive, firesAt);
   await payPrize(tx, row.kingdom_id, row.pays, `expedition:${row.id}`, firesAt, { chest: true });
   await recomputeEconomy(tx, row.kingdom_id, firesAt);
-  const [region] = await tx.query<{ name: string }>('select name from regions where id = $1', [home]);
-  await addInbox(
-    tx,
-    row.kingdom_id,
-    'returned',
-    `expedition:${row.id}`,
-    { regionName: region?.name ?? '', loot: {} },
-    firesAt,
-  );
   await enqueuePush(tx, k.player_id, {
     kind: 'army',
     title: 'البعثة رجعت',

@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   assault,
+  unitsAtSeasonTime,
   v6BattleTerrain,
   type AssaultOpening,
   type BattleReplayView,
@@ -13,7 +14,11 @@ import {
   type SeasonMapView,
 } from '@mamalik/shared';
 import { api, ApiRequestError } from '../api.ts';
-import { v6Total } from '../season/trainV6.ts';
+import { levelsState, refreshLevels } from '../formation/levelsV6.ts';
+import { v6api } from '../formation/v6api.ts';
+import { stockNow } from '../season/economyView.ts';
+import { gameNow } from '../season/gameClock.ts';
+import { upgradeRows, v6Total } from '../season/trainV6.ts';
 import { errorMessage } from '../format.ts';
 import type { Order as DenOrder } from '../beast/den/den.ts';
 import type { AssaultShown } from './AssaultGame.tsx';
@@ -293,7 +298,8 @@ export function useAssault(o: {
     [roomId, open, close, flush],
   );
 
-  const camps = useCallback(() => {
+  const camps = useCallback(async () => {
+    if (!levelsState().loaded) await refreshLevels(roomId).catch(() => undefined);
     const save = latest((fightId: string, orders: readonly DenOrder[]) =>
       api.saveCamp(roomId, { fightId, orders: [...orders] }),
     );
@@ -311,6 +317,23 @@ export function useAssault(o: {
             .sort((a, b) => b.soldiers - a.soldiers);
         },
         send: async (regionId, road) => void (await api.sendExpedition(roomId, { regionId, road })),
+        upgrades: () => {
+          const { economy, season } = now.current.map;
+          const at = gameNow();
+          const have = { food: 0, wood: 0, stone: 0, iron: 0, gold: 0 };
+          if (economy) for (const s of stockNow(economy, at)) have[s.id] = s.amount;
+          const { levels, upgrade, loaded } = levelsState();
+          const units = unitsAtSeasonTime(season, at);
+          const rows = loaded ? upgradeRows(levels, upgrade, have, at) : [];
+          return { rows: rows.filter((r) => units.includes(r.unit)), have };
+        },
+        upgrade: async (unit) => {
+          try {
+            await v6api.upgrade(roomId, unit);
+          } finally {
+            await refreshLevels(roomId).catch(() => undefined);
+          }
+        },
         problem: errorMessage,
         start: (slot, goal, army) =>
           api.startCamp(roomId, { slot, goal, army: army.map(({ squad, men }) => ({ squad, men })) }),
@@ -327,7 +350,7 @@ export function useAssault(o: {
         openChest: async (id) => void (await api.openChest(roomId, id)),
         refresh: async () => {
           const was = now.current.map;
-          await now.current.reload();
+          await Promise.all([now.current.reload(), refreshLevels(roomId).catch(() => undefined)]);
           // The new map is here only after the next render.
           for (let i = 0; i < 20 && now.current.map === was; i++)
             await new Promise((r) => window.setTimeout(r, 30));

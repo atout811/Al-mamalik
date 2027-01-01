@@ -19,6 +19,8 @@ import { UNIT_PLURAL } from './trainView.ts';
 /** Shorter absences are not worth a card. */
 export const AWAY_MIN_MS = 60 * 60_000;
 const MAX_BATTLES = 3;
+/** Fewer tries than this are no news. */
+const WORTH_TELLING = 3;
 
 /** What the map remembers at the last visit: when, and the orders that were running. */
 export type AwaySnapshot = {
@@ -32,6 +34,7 @@ export type AwayTarget =
   | { kind: 'replay'; battleId: string }
   | { kind: 'journal' }
   | { kind: 'stock' }
+  | { kind: 'camps' }
   | { kind: 'inbox' };
 
 export type AwayRow = {
@@ -75,6 +78,9 @@ export type AwayInput = {
   inbox: readonly InboxItemView[];
   /** Journal entries published since the last visit. */
   newJournals: number;
+  /** Tries that wait for him, and what filled the chests that wait. */
+  tries?: number;
+  chests?: readonly string[];
 };
 
 export function buildAway(i: AwayInput): AwaySummary | null {
@@ -177,6 +183,22 @@ export function buildAway(i: AwayInput): AwaySummary | null {
       target: { kind: 'inbox' },
     });
     for (const b of back) seenIds.push(b.id);
+  }
+
+  const chests = i.chests ?? [];
+  const tries = i.tries ?? 0;
+  if (chests.length || tries >= WORTH_TELLING) {
+    const waits =
+      chests.length === 1 ? 'معاك صندوق' : chests.length ? `معاك ${arDigits(chests.length)} صناديق` : '';
+    const left = tries >= WORTH_TELLING ? `معاك ${arDigits(tries)} محاولات في المعسكرات` : '';
+    const title = chests.includes('expedition') ? 'البعثة رجعت بصندوق' : waits || left;
+    rows.push({
+      id: 'camps',
+      title,
+      ...(left && left !== title ? { subtitle: left } : {}),
+      tone: 'good',
+      target: { kind: 'camps' },
+    });
   }
 
   const full = i.economy ? stockNow(i.economy, now).filter((s) => s.full) : [];

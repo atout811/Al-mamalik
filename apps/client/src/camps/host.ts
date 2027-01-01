@@ -1,4 +1,7 @@
+import type { UpgradeRow } from '../season/trainV6.ts';
+import type { Stock } from './goal.ts';
 import type {
+  V6Unit,
   CampEnd,
   CampGoal,
   CampOpening,
@@ -18,6 +21,9 @@ export interface CampsHost {
   readonly lands: () => readonly { readonly id: string; readonly name: string; readonly soldiers: number }[];
   readonly send: (regionId: string, road: ExpeditionRoad) => Promise<void>;
   /** A word for a refusal, in the player's language. */
+  /** His upgrades as they stand, and what is in the storehouse now. */
+  readonly upgrades: () => { readonly rows: readonly UpgradeRow[]; readonly have: Stock };
+  readonly upgrade: (unit: V6Unit) => Promise<void>;
   readonly problem: (err: unknown) => string;
   readonly start: (slot: number, goal: CampGoal, army: Muster) => Promise<CampOpening>;
   readonly save: (fightId: string, orders: readonly Order[]) => void;

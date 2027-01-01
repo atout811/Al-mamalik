@@ -45,6 +45,8 @@ export function resources(
   x: number,
   y: number,
   a: StockCost,
+  /** Five different numbers need smaller ones. */
+  k = 1,
 ): void {
   const say = sayOn(scene);
   const have = STOCK_RESOURCES.filter((r) => (a[r] ?? 0) > 0);
@@ -54,15 +56,16 @@ export function resources(
     into.add(im.setScale(size / Math.max(im.width, im.height)));
     at -= size + 3;
   };
-  if (have.length === STOCK_RESOURCES.length) {
+  if (have.length === STOCK_RESOURCES.length && have.every((r) => a[r] === a[have[0] ?? 'food'])) {
     for (const r of have) put(r, 23);
     into.add(say(at - 2, y, arDigits(a[have[0] ?? 'food'] ?? 0), 18, COLORS.ink, { align: 'start' }));
     return;
   }
   for (const r of have) {
-    put(r, 28);
-    const t = say(at - 2, y, arDigits(a[r] ?? 0), 19, COLORS.ink, { align: 'start' });
+    put(r, (have.length > 4 ? 22 : 28) * k);
+    const size = (have.length > 4 ? 16 : 19) * (k < 1 ? 0.85 : 1);
+    const t = say(at - 2, y, arDigits(a[r] ?? 0), size, COLORS.ink, { align: 'start' });
     into.add(t);
-    at -= t.width + 12;
+    at -= t.width + (have.length > 4 ? 6 : 12);
   }
 }

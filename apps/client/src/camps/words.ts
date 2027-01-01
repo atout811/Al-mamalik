@@ -1,7 +1,10 @@
 /** What is said about the camps. No drawing here. */
 import {
+  DEN_UNIT,
   STOCK_RESOURCES,
   STOCK_RESOURCE_NAMES,
+  V6_UNIT_NAMES,
+  type V6Unit,
   type CampEnd,
   type CampGoal,
   type CampKind,
@@ -11,6 +14,8 @@ import {
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import type { End, Onset } from '../beast/den/den.ts';
+import type { Squad } from '../beast/turns/duel.ts';
+import { NAMES } from '../beast/turns/words.ts';
 
 export const KINDS: Record<CampKind, string> = {
   small: 'صغير',
@@ -66,6 +71,11 @@ export const goods = (a: StockCost): string => {
   return have.map((r) => `${arDigits(a[r] ?? 0)} ${STOCK_RESOURCE_NAMES[r]}`).join(' و');
 };
 
+/** The name he knows from the fights. */
+export const unitName = (unit: V6Unit): string => {
+  const squad = (Object.keys(DEN_UNIT) as Squad[]).find((s) => DEN_UNIT[s] === unit);
+  return squad ? NAMES[squad] : V6_UNIT_NAMES[unit].nameAr;
+};
 /** In one line: many different numbers are told as one. */
 export const holdsText = (a: StockCost): string => {
   const said = goods(a);

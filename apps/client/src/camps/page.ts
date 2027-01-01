@@ -1,16 +1,26 @@
 /** The camps on one page: how many tries he has, the four camps and what each pays, and the chests that wait. */
 import type Phaser from 'phaser';
-import { CAMPS, campSetup, type CampOffer, type CampGoal, type ChestView } from '@mamalik/shared';
+import {
+  type V6Unit,
+  CAMPS,
+  campSetup,
+  type CampOffer,
+  type CampGoal,
+  type ChestView,
+} from '@mamalik/shared';
 import { foeArt, kindArt } from '../beast/den/camp.ts';
 import { arDigits } from '../digits.ts';
 import { countdown } from '../season/economyView.ts';
 import { gameNow } from '../season/gameClock.ts';
 import { COLORS, kitButton, kitPanel, setKitText } from '../ui/kit/index.ts';
 import { play } from '../ui/sound.ts';
+import { goalUnit, nearer, percentOf, pinnable, savedFor, type Stock } from './goal.ts';
+import { askGoal } from './goalPage.ts';
 import type { CampsHost } from './host.ts';
+import type { UpgradeRow } from '../season/trainV6.ts';
 import { askRoad } from './expeditionPage.ts';
 import { cross, resources, sayOn } from './draw.ts';
-import { backText, GOALS, KINDS, goods, holdsText, triesText } from './words.ts';
+import { backText, GOALS, KINDS, goods, holdsText, triesText, unitName } from './words.ts';
 
 const WIDTH = 390;
 const PICTURES: Record<CampGoal, string> = {
@@ -54,6 +64,57 @@ export function chooseCamp(
       parts.rows,
     ]);
 
+    /** What he saves for, on a line of its own; when it is all there he starts it from here. */
+    const target = (goal: UpgradeRow | undefined, have: Stock, y: number) => {
+      const ready = goal?.state === 'available';
+      const share = goal ? savedFor(goal.cost, have) : 0;
+      const wide = Math.max(20, (WIDTH - 30) * share);
+      const g = scene.add.graphics();
+      g.fillStyle(0x2a1206, 1).fillRoundedRect(12, y - 19, WIDTH - 24, 38, 10);
+      if (goal && goal.state !== 'running')
+        g.fillStyle(ready ? 0x1f8a70 : 0x14564f, 1).fillRoundedRect(WIDTH - 15 - wide, y - 16, wide, 32, 8);
+      g.lineStyle(2, ready ? 0xf2c14e : 0x8a6a3a, 1).strokeRoundedRect(12, y - 19, WIDTH - 24, 38, 10);
+      const name = goal ? `${unitName(goal.unit)} لمستوى ${arDigits(goal.toLevel)}` : '';
+      const words = !goal
+        ? 'اختار هدف تجمع له'
+        : goal.state === 'running'
+          ? `${name}: الترقية شغالة`
+          : ready
+            ? `رقّي ${name} دلوقتي`
+            : `هدفك ${name}: ${arDigits(`${percentOf(share)}%`)}`;
+      const hit = scene.add.zone(WIDTH / 2, y, WIDTH - 24, 46).setInteractive({ useHandCursor: true });
+      hit.on('pointerdown', () => void (ready && goal ? raise(goal.unit) : aim()));
+      parts.rows.add([g, text(goal ? WIDTH / 2 + 26 : WIDTH / 2, y, words, 17, COLORS.cream), hit]);
+      if (!goal) return;
+      g.fillStyle(0xf4e4c4, 1).fillRoundedRect(17, y - 14, 58, 28, 8);
+      const other = scene.add.zone(46, y, 72, 46).setInteractive({ useHandCursor: true });
+      other.on('pointerdown', () => void aim());
+      parts.rows.add([text(46, y, 'غيّر', 15, COLORS.ink), other]);
+    };
+    const aim = async () => {
+      if (used || asking) return;
+      used = true;
+      play('tap');
+      await askGoal(scene, h, host);
+      used = false;
+      if (box.active) draw();
+    };
+    const raise = async (unit: V6Unit) => {
+      if (used || asking) return;
+      used = true;
+      try {
+        await host.upgrade(unit);
+        play('confirm');
+        word = `بدأت ترقية ${unitName(unit)}`;
+      } catch (err) {
+        play('error');
+        word = host.problem(err);
+      }
+      await host.refresh().catch(() => undefined);
+      used = false;
+      if (box.active) draw();
+    };
+
     const draw = () => {
       const view = host.view();
       parts.rows.removeAll(true);
@@ -78,11 +139,19 @@ export function chooseCamp(
         if (tries.nextAt !== null && gameNow() >= tries.nextAt + 1500) again();
       });
 
-      const top = 118;
+      const trip = host.expedition();
+      const [chest, ...more] = host.chests();
+      const { rows, have } = host.upgrades();
+      const goal = pinnable(rows).find((r) => r.unit === goalUnit());
+      // On a short phone with a chest and an expedition to send there is no room for it.
+      const strip = rows.length > 0 && (h > 760 || !chest || !trip || !!trip.away || trip.nextAt !== null);
+      if (strip) target(goal, have, 133);
+      const top = strip ? 156 : 118;
       camps.forEach((c, i) => {
         const y = top + i * STEP;
         const row = scene.add.container(0, 0);
         const gone = c.backAt !== null;
+        const near = goal && !gone ? Math.round(100 * nearer(goal.cost, have, c.pays)) : 0;
         const poor = !gone && tries.amount < c.tries;
         row.add(kitPanel(scene, 10, y, WIDTH - 20, ROW, 'paper'));
         const im = scene.add.image(WIDTH - 56, y + ROW / 2, PICTURES[c.goal]);
@@ -115,7 +184,8 @@ export function chooseCamp(
         row.add([
           tag,
           text(78, y + ROW * 0.65 - 0.5, triesText(c.tries), 16, COLORS.cream),
-          text(78, y + ROW * 0.33, KINDS[c.kind], 16, '#7a4a2c'),
+          text(near ? 98 : 78, y + ROW * 0.33, KINDS[c.kind], near ? 15 : 16, '#7a4a2c'),
+          ...(near ? [text(50, y + ROW * 0.33, arDigits(`+${near}%`), 15, '#14716a')] : []),
         ]);
         const hit = scene.add
           .zone(WIDTH / 2, y + ROW / 2, WIDTH - 20, ROW)
@@ -152,7 +222,6 @@ export function chooseCamp(
           put(kitButton(scene, { x: 82, y: y + 44, w: 108, h: 64, label, color: 'blue', onTap: go }));
         return t;
       };
-      const [chest, ...more] = host.chests();
       if (chest)
         line(
           chest.from === 'expedition'
@@ -164,7 +233,6 @@ export function chooseCamp(
           'افتح',
           () => void unlock(chest),
         );
-      const trip = host.expedition();
       if (trip) {
         const wait = trip.away?.backAt ?? trip.nextAt;
         const t = line(

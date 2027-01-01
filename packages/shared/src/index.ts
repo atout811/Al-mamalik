@@ -59,7 +59,7 @@ export * from './season/beastEvent.ts';
 export * from './config/assault.ts';
 export * from './season/assault.ts';
 export * as assault from './battle/assault/index.ts';
-export { DEN_SEASON, DEN_VERSION } from './config/den.ts';
+export { DEN_SEASON, DEN_UNIT, DEN_VERSION } from './config/den.ts';
 export * from './season/den.ts';
 export * from './config/activeEconomy.ts';
 export * from './season/activeEconomy.ts';
