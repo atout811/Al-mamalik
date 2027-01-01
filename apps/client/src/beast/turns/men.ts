@@ -61,6 +61,10 @@ export interface Man {
   pace: number;
   /** Time left of a cheer. */
   joy: number;
+  /** Carried off: whoever holds him says where he is. */
+  held: boolean;
+  /** Thrown, but he comes down on his feet. */
+  lands: boolean;
 }
 
 /** Not every squad has every drawing: without shields they meet a blow with their arms up. */
@@ -138,6 +142,8 @@ export class Men {
           hold: null,
           pace: 1,
           joy: 0,
+          held: false,
+          lands: false,
         });
       }
     });
@@ -318,7 +324,7 @@ export class Men {
   raise(who: Squad | number, n: number): void {
     this.lift(
       this.every(who)
-        .filter((m) => !m.up)
+        .filter((m) => !m.up && !m.held && !m.lands)
         .slice(0, n),
     );
   }
@@ -334,24 +340,62 @@ export class Men {
     }
   }
 
+  /** So many of a squad are snatched away, the ones nearest to the blow. */
+  seize(who: Squad, n: number, at: Place): Man[] {
+    const near = this.of(who)
+      .sort((a, b) => Math.hypot(a.x - at.x, a.y - at.y) - Math.hypot(b.x - at.x, b.y - at.y))
+      .slice(0, n);
+    for (const m of near) {
+      Object.assign(m, { up: false, held: true, flying: true, goal: null, joy: 0, clip: 'hit', hold: 1 });
+      m.since = this.now;
+    }
+    return near;
+  }
+  /** Let go of in the air: the first `up` of them land on their feet, the others hard. */
+  drop(men: readonly Man[], up: number): void {
+    men.forEach((m, i) => {
+      const ground = this.field.front + 20 + m.nudge * 44;
+      m.held = false;
+      m.lands = i < up;
+      m.im.setVisible(true);
+      m.z = Math.max(10, ground - m.y);
+      m.y = ground;
+      m.vx = (m.nudge - 0.5) * 190;
+      m.vy = 0;
+      m.vz = 60 + m.nudge * 90;
+    });
+  }
+  /** Gone for the rest of the fight. */
+  lose(men: readonly Man[]): void {
+    for (const m of men) {
+      m.im.destroy();
+      m.shade.destroy();
+      this.all.splice(this.all.indexOf(m), 1);
+    }
+  }
+
   step(dt: number): void {
     const s = dt / 1000;
     this.now += dt;
     for (const m of this.all) {
-      if (m.flying) {
+      if (m.held) m.im.rotation = Math.sin(this.now / 130 + m.nudge * 6) * 0.35;
+      else if (m.flying) {
         m.x += m.vx * s;
         m.y += m.vy * s;
         m.z += m.vz * s;
         m.vz -= 780 * s;
-        m.im.rotation += (m.vx > 0 ? 7 : -7) * s;
+        if (m.lands) m.im.rotation *= 0.9;
+        else m.im.rotation += (m.vx > 0 ? 7 : -7) * s;
         if (m.z <= 0 && m.vz < 0) {
           m.z = 0;
           m.flying = false;
           m.im.rotation = 0;
           m.x = Math.max(14, Math.min(this.field.w - 14, m.x));
-          m.clip = 'death';
+          m.clip = m.lands ? 'kneel' : 'death';
           m.since = this.now;
-          m.hold = null;
+          m.hold = m.lands ? 0 : null;
+          m.up = m.lands;
+          m.lands = false;
           this.fx.dust(m.x, m.y, 3, 20, 30);
         }
       } else if (m.goal) {
@@ -383,10 +427,10 @@ export class Men {
       m.im
         .setDisplaySize(size, size)
         .setPosition(m.x, m.y - m.z)
-        .setAlpha(m.up ? 1 : 0.82);
+        .setAlpha(m.up || m.held || m.lands ? 1 : 0.82);
       m.shade
         .setPosition(m.x, m.y + 1)
-        .setAlpha(m.up || m.flying ? Math.max(0.25, 1 - m.z / 160) : 0.35)
+        .setAlpha(m.held ? 0 : m.up || m.flying ? Math.max(0.25, 1 - m.z / 160) : 0.35)
         .setDisplaySize(size * 0.66, size * 0.24);
     }
     (this.box.list as Phaser.GameObjects.Image[]).sort((a, b) => a.y - b.y);

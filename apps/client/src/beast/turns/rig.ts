@@ -67,6 +67,9 @@ const PLATE_GAP = 15;
 const BODY = 200;
 export const REST_TIP = { x: 92, y: -52 } as const;
 
+/** Whatever a scene can move like her. */
+export type Puppet = { [K in keyof Rig]: Rig[K] };
+
 export class Rig {
   x = 0;
   y = 0;
@@ -119,6 +122,9 @@ export class Rig {
 
   rage(): void {
     this.image.setTexture('beast-rage');
+  }
+  get mad(): boolean {
+    return this.image.texture.key === 'beast-rage';
   }
 
   /** Whole again, each limb in its coat. */

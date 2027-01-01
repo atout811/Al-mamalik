@@ -10,7 +10,7 @@ import { beat, DUEL, type Grade, type Squad } from './duel.ts';
 import { FX, FX_KEY, type Effects } from './fx.ts';
 import type { Man, Men } from './men.ts';
 import type { Gesture, Pad } from './pad.ts';
-import type { Rig } from './rig.ts';
+import type { Puppet } from './rig.ts';
 
 export type Point = { x: number; y: number };
 /** What is shown once, the first time it comes up. */
@@ -689,7 +689,7 @@ export async function healing(s: Stage): Promise<void> {
 }
 
 /** Her blow is broken off: she goes down on one side, and the limb lies open. */
-export async function topple(s: Stage & { readonly rig: Rig }, side: -1 | 1): Promise<void> {
+export async function topple(s: Stage & { readonly rig: Puppet }, side: -1 | 1): Promise<void> {
   const { clock, rig, fx, home } = s;
   void s.look(home.x, home.y + 60, 1.2, 260);
   const claws = [rig.left, rig.right] as const;
