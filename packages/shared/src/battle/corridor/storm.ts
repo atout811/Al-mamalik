@@ -9,21 +9,20 @@ import {
   crew,
   frontOf,
   leave,
-  newStage as newDenStage,
+  outcome,
   post,
   standing,
   stands,
   troop,
-  type Muster,
   type Post,
   type Raid,
 } from '../den/rules.ts';
 import type { Spot } from '../../config/den.ts';
-import { DUEL, type Coat, type Limb } from '../../config/scorpion.ts';
+import { DUEL, type Limb } from '../../config/scorpion.ts';
 import {
   CLOSE,
-  newDuel,
   off,
+  outcome as beaten,
   raging,
   ranks,
   type Duel,
@@ -32,33 +31,13 @@ import {
   type Squad,
   type Struck,
 } from '../scorpion/rules.ts';
+import { way, type Walk } from './engine.ts';
 
 /* ------------------------------------------------------------- the stage */
 
 /** `row` is the player's own front line. */
 export type Lit = Spot | 'row';
 export const stageOf = (n: number): StageRow => STORM.stages[n] as StageRow;
-/** Step `n` of the path: three posts in one place. */
-export function newStage(muster: Muster, n: number, seed: number, risk = 1): Raid {
-  const { crew, grow, deadly, rain } = STORM.stage;
-  const { harm, sunset, posts, cull, flee } = stageOf(n);
-  return newDenStage(
-    muster,
-    {
-      crew,
-      grow,
-      deadly,
-      rain,
-      harm: harm * risk,
-      sunset,
-      posts,
-      ...(cull === undefined ? {} : { cull }),
-      ...(flee === undefined ? {} : { flee }),
-    },
-    seed,
-  );
-}
-
 /**
  * Where the bolts would fall now: on the thickest crowds of all, theirs or the player's front row. Men who run change it,
  * and so does another squad in front.
@@ -160,29 +139,14 @@ export const heldAt = (d: Raid): Spot | null =>
 
 /* ------------------------------------------------------------- the beast */
 
-/** Her, against an army of any make. */
-export const newBeast = (muster: Muster, coats: Readonly<Record<Limb, Coat>>, rng: Rng): Duel =>
-  newDuel(
-    muster.map((t) => t.squad),
-    coats,
-    rng,
-    {
-      men: Object.fromEntries(muster.map((t) => [t.squad, t.men])),
-      per: STORM.squad,
-      grow: STORM.beast.grow,
-    },
-  );
-
 export type Mark = 'her' | 'row';
 export interface Tempest {
   /** Both of them once she rages. */
   lit: readonly Mark[];
   /** She drank a bolt. */
   charged: boolean;
-  /** The player's own storm is still to come. */
-  power: boolean;
 }
-export const calm = (power: boolean): Tempest => ({ lit: [], charged: false, power });
+export const calm = (): Tempest => ({ lit: [], charged: false });
 
 export function brew(d: Duel, t: Tempest, rng: Rng): void {
   const [last] = t.lit;
@@ -249,11 +213,72 @@ export function boltOnLine(d: Duel, held: boolean): { damage: number; mine: numb
   return { damage: 0, mine: drop(d, front, Math.ceil(d.men[front] * STORM.beast.row)), squad: front };
 }
 /** The player's own storm. */
-export function unleash(d: Duel, t: Tempest, limb: Limb | null, grades: readonly Grade[]): number {
+export function unleash(d: Duel, limb: Limb | null, grades: readonly Grade[]): number {
   const { each, quality, stops } = STORM.beast.power;
-  t.power = false;
   const sum = grades.reduce((n, g) => n + quality[g], 0) * each;
   for (const g of grades) if (g === 'perfect') peel(d, limb);
   if (grades.filter((g) => g === 'perfect').length >= stops) d.stopped = true;
   return hurt(d, Math.min(d.health - 1, Math.round(sum)));
 }
+
+/* ---------------------------------------------------------- the corridor */
+
+/** Where the bolts of this round fall, once nothing moves them any more. */
+export interface Aimed {
+  aimed: readonly Lit[];
+}
+/** The bolt on the row, if it has not fallen yet. `held`: the bandits who are stopped there. */
+function strikeRow({ d, x }: Walk<Aimed>, held: Spot | null): void {
+  if (!x.aimed.includes('row') || outcome(d)) return;
+  boltOnRow(d, held);
+  x.aimed = [];
+}
+export const stormWay = way<Aimed, Tempest>({
+  numbers: STORM,
+  stage: {
+    fresh: () => ({ aimed: [] }),
+    /** Some run from the light, then it falls on the posts. */
+    between: ({ d, stage, x }) => {
+      const row = stageOf(stage);
+      if (row.shy) shy(d);
+      x.aimed = lit(d, row.bolts);
+      for (const l of x.aimed) if (l !== 'row' && !outcome(d)) boltOnPost(d, l);
+    },
+    /** Whoever is stopped on the lit row takes the bolt there. */
+    met: (w, a, held) => {
+      if (held && a.onset === 'charge') strikeRow(w, a.spot);
+    },
+    closing: (w) => {
+      strikeRow(w, null);
+      w.x.aimed = [];
+      const more = stageOf(w.stage).wave;
+      if (more && !outcome(w.d)) wave(w.d, more);
+    },
+    own: ({ d }, at, grades) => void ownStorm(d, at, grades),
+  },
+  beast: {
+    fresh: calm,
+    dawn: ({ d, x, rng }) => {
+      x.charged = false;
+      if (!beaten(d)) brew(d, x, rng);
+    },
+    between: ({ d, x }, o, hit, raised) => {
+      if (!x.lit.includes('her')) return;
+      boltOnHer(d, x, o && hit ? grounds(o.squad, o.limb, raised, hit, o.grades) : 'miss');
+    },
+    lost: ({ d, x }, men) => void chargedLoss(d, x, men),
+    met: ({ d, x }, open) => {
+      if (!x.lit.includes('row') || beaten(d)) return;
+      boltOnLine(d, open !== null);
+      x.lit = [];
+    },
+    own: ({ d }, limb, grades) => void unleash(d, limb, grades),
+  },
+  habits: {
+    /** On the thickest post, when it is about to strike. */
+    calls: ({ d }) =>
+      standing(d)
+        .filter((p) => d.raised.includes(p.spot))
+        .sort((a, b) => b.men - a.men)[0]?.spot ?? null,
+  },
+});

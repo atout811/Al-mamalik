@@ -1,12 +1,14 @@
 /** What stands behind the corridor's screens: the server in a season, and this phone alone on the trial page. */
-import type { CorridorEnd, CorridorOpening, DoorKind, DoorView } from '@mamalik/shared';
+import type { PowerId, CorridorEnd, CorridorOpening, DoorKind, DoorView } from '@mamalik/shared';
 import type { Muster } from '../den/den.ts';
-import type { Order, Setup } from './storm.ts';
+import type { Order, Setup } from './corridor.ts';
 
 /** A fight that has begun: its tries are spent. */
 export type Begun = Pick<CorridorOpening, 'setup' | 'seed' | 'orders'>;
 
 export interface WalkHost {
+  /** Which corridor it is. */
+  readonly power: PowerId;
   /** Stages that are behind him, and the one he left half way. */
   readonly stage: () => number;
   readonly open: () => number | null;

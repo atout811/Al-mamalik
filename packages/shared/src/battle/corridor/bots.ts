@@ -10,19 +10,18 @@ import * as herBots from '../scorpion/bots.ts';
 import * as scorpion from '../scorpion/orders.ts';
 import * as her from '../scorpion/rules.ts';
 import {
-  BEAST_STAGE,
+  mayBeast,
+  mayStage,
   obeyBeast,
   obeyStage,
-  resultOf,
   startBeast,
   startStage,
-  VERSION,
   type Bout,
-  type Order,
-  type Result,
-  type Setup,
   type Walk,
-} from './orders.ts';
+} from './engine.ts';
+import { BEAST_STAGE, resultOf, VERSION, type Order, type Result, type Setup } from './orders.ts';
+import { wayOf } from './ways.ts';
+import type { PowerId } from '../../config/powers.ts';
 
 export type Mind = 'watches' | 'blind' | 'random' | 'middle';
 type Rng = her.Rng;
@@ -66,11 +65,13 @@ const stand = (d: Raid): number => {
 };
 
 export function leadStage(setup: Setup, seed: number, hand: denBots.Hand, mind: Mind, rng: Rng) {
-  const w = startStage(setup, seed);
+  const way = wayOf(setup.power);
+  const { habits } = way;
+  const w = startStage(way, setup, seed);
   const { d } = w;
   const orders: Order[] = [];
   const give = (o: Order) => {
-    if (!obeyStage(w, o as den.Order)) throw new Error(`refused: ${JSON.stringify(o)}`);
+    if (!obeyStage(way, w, o as den.Order)) throw new Error(`refused: ${JSON.stringify(o)}`);
     orders.push(o);
   };
   while (!outcome(d)) {
@@ -78,15 +79,19 @@ export function leadStage(setup: Setup, seed: number, hand: denBots.Hand, mind: 
       give(shields(d, hand, rng));
       continue;
     }
-    // His own storm, on the thickest post when it is about to strike.
-    const worst = standing(d)
-      .filter((p) => d.raised.includes(p.spot))
-      .sort((a, b) => b.men - a.men)[0];
-    if (w.own && worst && d.turn > 0 && mind !== 'random') {
-      give({ do: 'own', at: worst.spot, grades: [hand.hit(rng), hand.hit(rng), hand.hit(rng)] });
+    const at = w.own && d.turn > 0 && mind !== 'random' ? habits.calls(w) : null;
+    if (at) {
+      give({ do: 'own', at, grades: [hand.hit(rng), hand.hit(rng), hand.hit(rng)] });
       continue;
     }
-    const every = denBots.acts(d);
+    // With dice of its own: only whether it may be done is asked.
+    const every = denBots
+      .acts(d)
+      .filter((a) => !way.stage.may || mayStage(way, w, orderOf(d, a, hand, her.seeded(1)) as never));
+    if (!every.length) {
+      give({ do: 'leave' });
+      continue;
+    }
     const mid = every.filter((a) => a[1] === 'mid');
     const act = choose(
       mind === 'middle' && mid.length ? mid : every,
@@ -96,16 +101,17 @@ export function leadStage(setup: Setup, seed: number, hand: denBots.Hand, mind: 
         // The raid carries its own dice: another roll for a look ahead.
         (copy.d as { seed: number }).seed = s;
         const r = her.seeded(s);
-        const does = (o: den.Order) => void (mind === 'watches' ? obeyStage(copy, o) : den.obey(copy.d, o));
+        const does = (o: den.Order) =>
+          void (mind === 'watches' ? obeyStage(way, copy, o) : den.obey(copy.d, o));
         does(orderOf(copy.d, a, hand, r));
         if (copy.d.theirs && !outcome(copy.d)) does(shields(copy.d, hand, r));
-        return stand(copy.d);
+        return stand(copy.d) + (mind === 'watches' ? (habits.eye?.(copy) ?? 0) : 0);
       },
       rng,
     );
     give(orderOf(d, act, hand, rng));
   }
-  return { orders, result: resultOf({ walk: w, bout: null }) };
+  return { orders, result: resultOf({ power: setup.power, walk: w, bout: null }) };
 }
 
 /* ------------------------------------------------------------- the beast */
@@ -124,17 +130,19 @@ const facing = (d: her.Duel): number => {
 /** Her dice cannot be copied: a look ahead throws its own. */
 const copyOf = (h: Bout, seed: number): Bout => ({
   d: structuredClone(h.d),
-  t: structuredClone(h.t),
+  x: structuredClone(h.x),
+  own: h.own,
   rng: her.seeded(seed),
   attack: null,
   left: false,
 });
 export function leadBeast(setup: Setup, seed: number, hand: herBots.Hand, mind: Mind, rng: Rng) {
-  const h = startBeast(setup, seed);
-  const { d, t } = h;
+  const way = wayOf(setup.power);
+  const h = startBeast(way, setup, seed);
+  const { d } = h;
   const orders: Order[] = [];
   const give = (o: Order) => {
-    if (!obeyBeast(h, o as scorpion.Order)) throw new Error(`refused: ${JSON.stringify(o)}`);
+    if (!obeyBeast(way, h, o as scorpion.Order)) throw new Error(`refused: ${JSON.stringify(o)}`);
     orders.push(o);
   };
   while (!scorpion.endOf(h)) {
@@ -143,29 +151,36 @@ export function leadBeast(setup: Setup, seed: number, hand: herBots.Hand, mind: 
       continue;
     }
     // Kept for the moment she rages, or for the last turns.
-    if (t.power && (her.raging(d) || d.turn > DUEL.sunset / 2)) {
+    if (h.own && (her.raging(d) || d.turn > DUEL.sunset / 2)) {
       const at = her.targets(d);
       const limb = d.raised && at.includes(d.raised) ? d.raised : (at[0] ?? null);
       give({ do: 'own', at: limb, grades: [hand.hit(rng), hand.hit(rng), hand.hit(rng)] });
       continue;
     }
+    const every = herBots
+      .acts(d)
+      .filter((a) => !way.beast.may || mayBeast(way, h, herBots.blow(d, hand, a, her.seeded(1))));
+    if (!every.length) {
+      give({ do: 'leave' });
+      continue;
+    }
     const act = choose(
-      herBots.acts(d),
+      every,
       mind,
       (a, s) => {
         const copy = copyOf(h, s);
         const r = her.seeded(s + 1);
         const does = (o: scorpion.Order) =>
-          void (mind === 'watches' ? obeyBeast(copy, o) : scorpion.obey(copy, o));
+          void (mind === 'watches' ? obeyBeast(way, copy, o) : scorpion.obey(copy, o));
         does(herBots.blow(copy.d, hand, a, r));
         if (copy.attack) does(herBots.shields(copy.d, copy.attack, hand, r));
-        return facing(copy.d);
+        return facing(copy.d) + (mind === 'watches' ? (way.habits.eyeHer?.(copy) ?? 0) : 0);
       },
       rng,
     );
     give(herBots.blow(d, hand, act, rng));
   }
-  return { orders, result: resultOf({ walk: null, bout: h }) };
+  return { orders, result: resultOf({ power: setup.power, walk: null, bout: h }) };
 }
 
 /* -------------------------------------------------------------- the two */
@@ -209,10 +224,18 @@ export const fight = (
     her.seeded(seed + 7919),
   ).result;
 /** As many tries at the beast as it takes: what she lost stays lost. */
-export function triesFor(troops: Muster, season: number, player: Player, mind: Mind, seed: number): number {
+export function triesFor(
+  troops: Muster,
+  season: number,
+  player: Player,
+  mind: Mind,
+  seed: number,
+  power: PowerId = 'storm',
+): number {
   let health: number = DUEL.health;
   for (let n = 1; n <= 8; n++) {
     const r = fight(troops, BEAST_STAGE, player, mind, seed * 31 + n, {
+      power,
       coats: her.coatsOf(season),
       health,
     });

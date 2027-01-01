@@ -1,9 +1,9 @@
-/** Trial page of its own (`storm.html`): the first stage of the storm path, and the beast at its end. Nothing is saved. */
+/** Trial page of its own (`storm.html`): a whole corridor, `?way=dome` for another one. Nothing is saved on a server. */
 import Phaser from 'phaser';
 import { PAINTED_ART_CONFIG } from '../../ui/gameArt.ts';
 import { listenForAudioGestures } from '../../ui/sound.ts';
-import { StormBeast } from './StormBeast.ts';
-import { StormStage } from './StormStage.ts';
+import { POWER_IDS } from '@mamalik/shared';
+import { addCorridors, SCENES } from './scenes.ts';
 import { trialHost } from './trialHost.ts';
 
 listenForAudioGestures(document.body);
@@ -29,11 +29,14 @@ const start = () => {
     parent: el,
     callbacks: {
       postBoot: (g) => {
-        g.scene.add('storm-stage', StormStage, false);
-        g.scene.add('storm-beast', StormBeast, false);
+        addCorridors(g);
         // `?beast` opens the last fight at once.
-        const beast = new URLSearchParams(location.search).has('beast');
-        g.scene.start(beast ? 'storm-beast' : 'storm-stage', { host: trialHost(), left: false });
+        const asked = new URLSearchParams(location.search);
+        const way = POWER_IDS.find((p) => p === asked.get('way') && SCENES[p]) ?? 'storm';
+        g.scene.start(`${way}-${asked.has('beast') ? 'beast' : 'stage'}`, {
+          host: trialHost(way),
+          left: false,
+        });
       },
     },
     banner: false,

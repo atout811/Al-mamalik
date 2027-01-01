@@ -43,8 +43,8 @@ const { average, sleeper } = PLAYERS;
 const TRIO: Squad[] = ['sanad', 'haddam', 'watar'];
 const EVEN = share(TRIO, STORM.army);
 const THREE: Grade[] = ['perfect', 'perfect', 'perfect'];
-const stage = (n = 0): Raid => newStage(EVEN, n, 3);
-const duel = () => newBeast(EVEN, coatsOf(0), seeded(3));
+const stage = (n = 0): Raid => newStage(STORM, EVEN, n, 3);
+const duel = () => newBeast(STORM, EVEN, coatsOf(0), seeded(3));
 
 describe('the first stage of the storm path', () => {
   it('lights the thickest crowd, theirs or mine', () => {
@@ -96,7 +96,7 @@ describe('the first stage of the storm path', () => {
   });
 
   it('takes an army of any make: a small squad hides from the sky, a large one strikes harder', () => {
-    const many = newStage(share(SQUADS, STORM.army), 0, 3);
+    const many = newStage(STORM, share(SQUADS, STORM.army), 0, 3);
     expect(many.troops).toHaveLength(7);
     expect(total(many)).toBe(100);
     expect(lit(many)).toEqual(['mid']);
@@ -209,7 +209,7 @@ describe('the stages after it', () => {
 describe('the beast of the storm', () => {
   it('lights her or the row, and both once she rages', () => {
     const d = duel();
-    const t = calm(true);
+    const t = calm();
     brew(d, t, seeded(1));
     expect(t.lit).toHaveLength(1);
     d.health = 100;
@@ -219,7 +219,7 @@ describe('the beast of the storm', () => {
 
   it('runs back into her when a squad strikes the raised limb from close by', () => {
     const d = duel();
-    const t = calm(true);
+    const t = calm();
     const { raised } = d;
     const hit = strike(d, 'haddam', raised, THREE);
     expect(grounds('haddam', raised, raised, hit, THREE)).toBe('perfect');
@@ -231,7 +231,7 @@ describe('the beast of the storm', () => {
 
   it('is drunk otherwise: it heals her and her blow costs more', () => {
     const d = duel();
-    const t = calm(true);
+    const t = calm();
     d.health = 500;
     expect(boltOnHer(d, t, 'miss')).toBe(-STORM.beast.drinks);
     expect(d.health).toBe(500 + STORM.beast.drinks);
@@ -250,13 +250,11 @@ describe('the beast of the storm', () => {
 
   it('gives the player one storm of his own, which stops her but never ends the fight', () => {
     const d = duel();
-    const t = calm(true);
-    unleash(d, t, d.raised, THREE);
+    unleash(d, d.raised, THREE);
     expect(d.health).toBe(DUEL.health - 72);
     expect(d.stopped).toBe(true);
-    expect(t.power).toBe(false);
     d.health = 10;
-    unleash(d, t, d.raised, THREE);
+    unleash(d, d.raised, THREE);
     expect(d.health).toBe(1);
   });
 

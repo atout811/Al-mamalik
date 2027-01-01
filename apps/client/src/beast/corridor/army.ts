@@ -1,7 +1,6 @@
 /** The army of the path: a hundred men, one squad of each kind the player likes. The last one is remembered here. */
 import { DEN, type Muster } from '../den/den.ts';
 import { SQUADS } from '../turns/duel.ts';
-import { STORM } from './storm.ts';
 
 const KEY = 'storm-army';
 export const FIRST: Muster = [
@@ -22,7 +21,7 @@ export function fair(army: unknown): army is Muster {
     kinds.add(t.squad);
     sum += t.men;
   }
-  return sum === STORM.army;
+  return sum === DEN.army;
 }
 export function lastArmy(): Muster {
   try {

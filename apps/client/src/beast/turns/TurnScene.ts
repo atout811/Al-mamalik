@@ -717,11 +717,18 @@ export class TurnScene extends Theatre implements Stage {
     });
   }
 
+  /** What the blow does, and who has nothing to do now; a corridor has a word in both. */
+  protected blow(squad: Squad, limb: Limb | null, grades: readonly Grade[]): Struck {
+    return strike(this.duel, squad, limb, grades);
+  }
+  protected idle(squad: Squad): boolean {
+    return !canAct(this.duel, squad);
+  }
   /** The blow falls: the rules, the pieces that fly off her, and who stands in front from now on. */
   land(squad: Squad, grades: readonly Grade[]): Struck {
     const { duel, men, target } = this;
     const before = men.front;
-    const result = strike(duel, squad, target, grades);
+    const result = this.blow(squad, target, grades);
     men.lead = duel.lead;
     if (men.front !== before) this.stepped = men.front;
     // Seen when it lands: `hurt` comes with the arrows, the fire and the blades.
@@ -848,7 +855,7 @@ export class TurnScene extends Theatre implements Stage {
   protected async choose(): Promise<Squad | null> {
     const { picked, wounded } = this.duel;
     // With nothing at all to do, whoever is left may still pass the turn.
-    const idle = !picked.some((s) => canAct(this.duel, s));
+    const idle = !picked.some((s) => !this.idle(s));
     const at = targets(this.duel);
     this.target = at.find((l) => l === this.duel.raised) ?? at[0] ?? null;
     this.marking = true;
@@ -872,7 +879,7 @@ export class TurnScene extends Theatre implements Stage {
             squad: s,
             men,
             note: s === 'balsam' && wounded < 1 ? 'مفيش جرحى' : ACTS[s],
-            off: men <= 0 || !(idle || canAct(this.duel, s)),
+            off: men <= 0 || !(idle || !this.idle(s)),
           };
         }),
       ),
