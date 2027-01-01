@@ -28,7 +28,9 @@ export type Lore =
   | 'pot'
   | 'ride'
   | 'tend'
-  | 'sky';
+  | 'sky'
+  | 'risen'
+  | 'court';
 
 /** A ring that closes on a place and is shut at `when`; gold from `gold` before that. */
 export interface Ring {
