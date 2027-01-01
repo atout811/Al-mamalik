@@ -68,6 +68,9 @@ export interface Duel {
   readonly full: Readonly<Record<Squad, number>>;
   /** An army of any make, and its men against the usual sixty. */
   readonly free: Free | null;
+  /** Only in the corridor of the dome: every limb can be struck; her next blows hurt nobody. */
+  wide?: true;
+  domed?: true;
 }
 
 const none = (): Record<Squad, number> => ({
@@ -153,7 +156,7 @@ export function raise(d: Duel, rng: Rng): void {
 }
 /** What the player may strike: the raised limb, and the one that lies open. */
 export const targets = (d: Duel): Limb[] =>
-  LIMBS.filter((l) => !off(d, l) && (l === d.raised || l === d.open));
+  LIMBS.filter((l) => !off(d, l) && (d.wide || l === d.raised || l === d.open));
 
 const KIND = { tail: 'sting', claws: 'claw', belly: 'dive' } as const;
 export const attackOf = (d: Duel): AttackKind => (d.raised ? KIND[d.raised] : 'dive');
@@ -203,6 +206,7 @@ export function takeBlow(d: Duel, blow: Blow, grade: Grade): Record<Squad, numbe
   const share =
     grade === 'miss' ? 1 : grade === 'ok' ? DUEL.okShare : fits(front, blow.kind) ? 0 : DUEL.front.leak;
   const lost = none();
+  if (d.domed) return lost;
   let left = Math.round(scaled(d, DUEL.blow[blow.kind]) * weight(front, blow.kind) * share);
   for (; left > 0 && total(d) > 0; left--) {
     const s = ranks(d).front;

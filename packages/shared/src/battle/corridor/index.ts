@@ -1,6 +1,7 @@
 /** One name for all of it (`corridor.replay`), as with the den. */
 export * from '../../config/corridors.ts';
 export * from './bots.ts';
+export * as dome from './dome.ts';
 export * from './engine.ts';
 export * from './orders.ts';
 export * from './storm.ts';
