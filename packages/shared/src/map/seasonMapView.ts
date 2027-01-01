@@ -16,6 +16,7 @@ import type { MapSiteKind, MapTerrain, Richness } from '../config/mapgen.ts';
 import type { SimUnit as V2Unit } from '../config/battleSim.ts';
 import type { SlotBuilding, StockAmounts, StockCost } from '../config/economy.ts';
 import type { ChestView } from '../season/activeEconomy.ts';
+import type { ExpeditionView } from '../season/expedition.ts';
 import type { CampsView } from '../season/camps.ts';
 
 import type { AgreementView } from '../agreements.ts';
@@ -147,6 +148,7 @@ export interface SeasonMapView {
   economy: KingdomEconomyView | null;
   /** Prizes that wait for room in the storehouse (seasons with `activeEconomy`). */
   chests?: readonly ChestView[];
+  expedition?: ExpeditionView;
   /** Fights for resources and the tries they cost (seasons with `activeEconomy`). */
   camps?: CampsView;
   /** Armies you may see: yours, warned ones heading to your land, and any on a road next to your land. */
@@ -246,6 +248,8 @@ export interface KingdomEconomyView {
   training: TrainingEntryView[];
   /** Troops walking between own regions: in neither garrison. */
   moves: GarrisonMoveView[];
+  /** Places in a region that wait for its soldiers on the expedition. */
+  reserved?: Readonly<Record<string, number>>;
 }
 
 export interface TrainingEntryView {

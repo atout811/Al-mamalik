@@ -51,6 +51,7 @@ import {
   AssaultStartCommand,
   CampOrdersCommand,
   OpenCampCommand,
+  SendExpeditionCommand,
   BeastFinishCommand,
   BeastStartCommand,
   DefencePlanCommand,
@@ -86,6 +87,7 @@ import {
 import { cancelTrain, orderTrain } from './services/train.ts';
 import { orderUpgrade, readRunningUpgrade, readUnitLevels } from './services/unitLevels.ts';
 import { openChest } from './services/chests.ts';
+import { sendExpedition } from './services/expedition.ts';
 import { finishCamp, saveCamp, startCamp } from './services/camps.ts';
 import { assertClashReady, processDueEvents } from './services/events.ts';
 import { proposeAgreement, respondToAgreement } from './services/agreements.ts';
@@ -592,6 +594,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   );
   app.post('/rooms/:roomId/camps/finish', (req) =>
     politicsRoute(req, (k, at) => finishCamp(deps.db, k, CampOrdersCommand.parse(req.body), at)),
+  );
+
+  app.post('/rooms/:roomId/expedition', (req) =>
+    buildRoute(req, (k, at) => sendExpedition(deps.db, k, SendExpeditionCommand.parse(req.body), at)),
   );
 
   app.post('/rooms/:roomId/train/:entryId/cancel', (req) =>

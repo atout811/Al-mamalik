@@ -7,6 +7,7 @@ import { BEAST_EVENT, completeBeastEvent } from './beastEvent.ts';
 import { completeAssault } from './assault.ts';
 import { ASSAULT_EVENT } from './assaultHold.ts';
 import { CAMP_EVENT, completeCamp } from './camps.ts';
+import { EXPEDITION_EVENT, completeExpedition } from './expedition.ts';
 import { ApiError } from '../errors.ts';
 import { ARMY_MOVE_EVENT, completeArmyMove } from './freeArmies.ts';
 import { BUILD_COMPLETE_EVENT, completeBuild } from './build.ts';
@@ -92,6 +93,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   },
   [ASSAULT_EVENT]: completeAssault,
   [CAMP_EVENT]: completeCamp,
+  [EXPEDITION_EVENT]: completeExpedition,
   [ARMY_RETURNS_EVENT]: completeReturn,
   [REGION_STABILIZED_EVENT]: completeStabilized,
   [ERA_OPENS_EVENT]: completeEraOpening,

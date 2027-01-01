@@ -5,6 +5,7 @@ import type {
   CampOpening,
   CampOrdersCommand,
   OpenCampCommand,
+  SendExpeditionCommand,
   AssaultOpening,
   DenOpening,
   WaitingOrdersCommand,
@@ -213,6 +214,8 @@ const realApi = {
     request<CampOpening>('POST', `/rooms/${roomId}/camps/start`, body),
   saveCamp: (roomId: string, body: CampOrdersCommand) =>
     request<{ saved: number }>('POST', `/rooms/${roomId}/camps/orders`, body),
+  sendExpedition: (roomId: string, body: SendExpeditionCommand) =>
+    request<unknown>('POST', `/rooms/${roomId}/expedition`, body),
   finishCamp: (roomId: string, body: CampOrdersCommand) =>
     request<CampEnd>('POST', `/rooms/${roomId}/camps/finish`, body),
   openChest: (roomId: string, chestId: string) =>

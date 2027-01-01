@@ -72,6 +72,7 @@ describe('schema v2', () => {
       'chests',
       'chronicle_entries',
       'diplomatic_agreements',
+      'expeditions',
       'formation_templates',
       'formations',
       'garrison_moves',

@@ -55,12 +55,17 @@ export async function payPrize(
 }
 
 export async function readChests(q: Queryable, kingdomId: string, now: UtcMillis): Promise<ChestView[]> {
-  const rows = await q.query<{ id: string; holds: StockCost; expires_at: Date }>(
-    `select id, holds, expires_at from chests
+  const rows = await q.query<{ id: string; source: string; holds: StockCost; expires_at: Date }>(
+    `select id, source, holds, expires_at from chests
      where kingdom_id = $1 and opened_at is null and expires_at > $2 order by expires_at, id`,
     [kingdomId, iso(now)],
   );
-  return rows.map((r) => ({ id: r.id, holds: r.holds, expiresAt: r.expires_at.getTime() }));
+  return rows.map((r) => ({
+    id: r.id,
+    from: r.source.split(':')[0] ?? '',
+    holds: r.holds,
+    expiresAt: r.expires_at.getTime(),
+  }));
 }
 
 /** Opens a chest: the storehouse takes what fits, and the rest goes on waiting. */

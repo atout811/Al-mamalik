@@ -700,6 +700,10 @@ export async function readEconomy(db: Queryable, kingdomId: string): Promise<Kin
     departsAt: m.departs_at.getTime(),
     arrivesAt: m.arrives_at.getTime(),
   }));
+  const away = await db.query<{ region_id: string; units: Record<string, number> }>(
+    "select region_id, units from expeditions where kingdom_id = $1 and status = 'away'",
+    [kingdomId],
+  );
   return {
     updatedAt: stock.food.updatedAt,
     productionEndsAt: ms(row.ends_at),
@@ -709,5 +713,12 @@ export async function readEconomy(db: Queryable, kingdomId: string): Promise<Kin
     upkeep: await kingdomUpkeep(db, kingdomId, await decreeForKingdom(db, kingdomId, stock.food.updatedAt)),
     training,
     moves,
+    ...(away.length
+      ? {
+          reserved: Object.fromEntries(
+            away.map((e) => [e.region_id, Object.values(e.units).reduce((n, x) => n + x, 0)]),
+          ),
+        }
+      : {}),
   };
 }
