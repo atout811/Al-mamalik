@@ -5,6 +5,17 @@ import { CORRIDOR, POWER_IDS, type PowerId } from '../config/powers.ts';
 export const seasonHasPowers = (config: unknown): boolean =>
   !!config && typeof config === 'object' && 'powers' in config && config.powers === true;
 
+/**
+ * `seasons.config.corridors`: which corridors can be walked in this season, written down when it starts. The seasons that
+ * started before the others were built have only the storm's.
+ */
+export function corridorsOf(config: unknown): readonly PowerId[] {
+  if (!seasonHasPowers(config)) return [];
+  const { corridors } = config as { corridors?: unknown };
+  if (!Array.isArray(corridors)) return CORRIDOR.first;
+  return CORRIDOR.built.filter((p) => corridors.includes(p));
+}
+
 /** One corridor, as the kingdom that walks it sees it. */
 export interface CorridorView {
   readonly power: PowerId;

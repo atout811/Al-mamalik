@@ -1,6 +1,6 @@
 /** Real rooms (owner decision, 2026-12-23): what a season started with the production options looks like. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BEAST, CAMPS, CORRIDOR, districtLayout, ECONOMY_START, type SeasonMapView } from '@mamalik/shared';
+import { BEAST, CAMPS, districtLayout, ECONOMY_START, type SeasonMapView } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import { rankingV6 } from './services/scoreV6.ts';
 import { LIVE_SEASON } from './services/seasonMap.ts';
@@ -66,7 +66,7 @@ describe('a season in a real room', () => {
       });
       expect(map.season.skills).not.toBe(true);
       expect(map.camps?.tries.amount).toBe(CAMPS.tries.first);
-      expect(map.corridorNow?.doors.map((d) => d.power)).toEqual([...CORRIDOR.built]);
+      expect(map.corridorNow?.doors.map((d) => d.power)).toEqual([...LIVE_SEASON.powers]);
       // The scorpion is on her way, twice.
       const [visits] = await db.query<{ n: number }>('select count(*)::int as n from season_beasts');
       expect(visits?.n).toBe(BEAST.days.length);

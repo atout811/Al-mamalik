@@ -43,8 +43,10 @@ export const CORRIDOR = {
   stages: 5,
   /** After this one the power may be tried in one battle. */
   trialAfter: 3,
-  /** Corridors that can be walked. The others are shown as closed. */
-  built: ['storm'] as readonly PowerId[],
+  /** Corridors whose fights exist. A season says which of them it opens (`corridorsOf`); the others are shown as closed. */
+  built: ['storm', 'dome', 'reaper'] as readonly PowerId[],
+  /** What a season has that does not say. */
+  first: ['storm'] as readonly PowerId[],
   /** What each stage takes; a fight that was lost takes one, whatever it was. */
   tries: [1, 1, 2, 2, 2],
   /** A stage pays this share of what a camp pays for as many tries. */

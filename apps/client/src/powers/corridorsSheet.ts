@@ -42,14 +42,15 @@ export function corridorsSheet(o: {
       text: `كل دهليز ${CORRIDOR.stages} مراحل، وآخره وحش بيحرس قدرة. اللي يوقّعه ياخدها لآخر الموسم. ${opening()} جنودك ما بيموتوش هنا.`,
     },
   ];
+  const walks = map.corridorNow?.walks ?? [];
   for (const c of map.corridors ?? []) {
     const wait = (map.corridorNow?.opensAt[c.stage] ?? 0) - o.now;
     const here = open?.power === c.power;
     // One fight at a time: the others wait for it.
-    const may = CORRIDOR.built.includes(c.power) && !ownsPower(c) && (!open || here);
+    const may = walks.includes(c.power) && !ownsPower(c) && (!open || here);
     const state = ownsPower(c)
       ? 'معاك'
-      : !CORRIDOR.built.includes(c.power)
+      : !walks.includes(c.power)
         ? 'لسه مقفول'
         : here
           ? 'معركة مفتوحة'

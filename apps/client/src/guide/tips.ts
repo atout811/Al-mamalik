@@ -153,7 +153,7 @@ export function nextTip(map: SeasonMapView, g: GuideState, ctx: TipCtx): Tip | n
     power: () =>
       map.corridors?.every((c) => c.stage === 0) && map.corridorNow?.doors.length
         ? {
-            text: 'آخر دهليز العاصفة قدرة لمملكتك تفضل معاك لآخر الموسم. أول مرحلة بمحاولة واحدة.',
+            text: `آخر ${map.corridorNow.walks.length > 1 ? 'كل دهليز' : 'دهليز العاصفة'} قدرة لمملكتك تفضل معاك لآخر الموسم. أول مرحلة بمحاولة واحدة.`,
           }
         : null,
     shield: () =>

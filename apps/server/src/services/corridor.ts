@@ -8,6 +8,7 @@ import {
   STOCK_RESOURCES,
   corridor,
   corridorSetup,
+  corridorsOf,
   doorPrize,
   doorsFor,
   fixedHoursMs,
@@ -72,6 +73,7 @@ async function seasonOf(q: Queryable, kingdomId: string) {
     endsAt: row.ends_at.getTime(),
     /** Only with the camps is there anything to pay with, and anything to win but the power. */
     active: seasonIsActiveEconomy(row.config),
+    walks: corridorsOf(row.config),
   };
 }
 /** When each stage opens: days of the season, from the hour it began. */
@@ -119,9 +121,10 @@ export async function readCorridorNow(
   const pays = await prizes(q, kingdomId, season, now);
   return {
     open: open ? { power: open.power, stage: open.stage - 1 } : null,
+    walks: season.walks,
     opensAt: await stagesOpenAt(q, kingdomId, season.startsAt),
     doors: (await readCorridors(q, kingdomId))
-      .filter((c) => CORRIDOR.built.includes(c.power) && !ownsPower(c))
+      .filter((c) => season.walks.includes(c.power) && !ownsPower(c))
       .flatMap((c) =>
         doorsFor(kingdomId, c.power, c.stage, levels).map((d) => ({ ...d, power: c.power, prize: pays(d) })),
       ),
@@ -149,7 +152,7 @@ export async function startCorridor(
   return db.transaction(async (tx) => {
     await lockCommandSeason(tx, kingdomId, now);
     const season = await seasonOf(tx, kingdomId);
-    if (!season || !CORRIDOR.built.includes(cmd.power)) throw new ApiError(409, 'corridor_closed');
+    if (!season || !season.walks.includes(cmd.power)) throw new ApiError(409, 'corridor_closed');
     await tx.query('select id from kingdoms where id = $1 for update', [kingdomId]);
     const open = await openFight(tx, kingdomId, true);
     if (open?.setup.version === corridor.VERSION) return opening(open);

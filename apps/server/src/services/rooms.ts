@@ -2,7 +2,7 @@
  * Rooms (GDD §2): create, join by code or link, leave, lobby, and the owner starting a season.
  * Rules decided in docs/decisions.md (2026-12-01, step 2).
  */
-import { planBeasts, planEras, ROYAL_ARMY_NAME } from '@mamalik/shared';
+import { CORRIDOR, planBeasts, planEras, ROYAL_ARMY_NAME, type PowerId } from '@mamalik/shared';
 import { foundRoyalArmy, giveFirstSoldiers } from './armyRoster.ts';
 import { randomInt, randomBytes } from 'node:crypto';
 import {
@@ -351,7 +351,7 @@ export async function startSeason(
   dens = false,
   activeEconomy = false,
   beasts = false,
-  powers = false,
+  powers: boolean | readonly PowerId[] = false,
   startSoldiers = false,
   skills = false,
 ): Promise<RoomLobbyView> {
@@ -449,7 +449,9 @@ export async function startSeason(
           ...(assault && dens ? { den: true } : {}),
           ...(activeEconomy ? { activeEconomy: true } : {}),
           ...(beasts && landmarks ? { beasts: true } : {}),
-          ...(assault && powers ? { powers: true } : {}),
+          ...(assault && powers
+            ? { powers: true, corridors: powers === true ? CORRIDOR.built : powers }
+            : {}),
           ...(assault && skills ? { skills: true } : {}),
         }),
       ],
