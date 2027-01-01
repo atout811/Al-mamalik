@@ -316,7 +316,9 @@ export function kitRow(scene: Phaser.Scene, o: RowOpts): Phaser.GameObjects.Cont
   let textX = startX;
   let iconImg: Phaser.GameObjects.Image | null = null;
   if (o.icon) {
-    iconImg = scene.add.image(rtl ? startX - 16 : startX + 16, baseH / 2, o.icon).setScale(0.5);
+    iconImg = scene.add.image(rtl ? startX - 16 : startX + 16, baseH / 2, o.icon);
+    // The kit's icons are drawn at twice their size; a larger picture is brought down to the same.
+    iconImg.setScale(Math.min(0.5, 38 / iconImg.width));
     parts.push(iconImg);
     textX = rtl ? startX - 42 : startX + 42;
   }

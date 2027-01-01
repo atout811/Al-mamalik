@@ -59,6 +59,8 @@ const { values } = parseArgs({
     'all-powers': { type: 'boolean' },
     /** Scorpion event, with --landmarks: the storm rises this many minutes after the season starts. */
     beast: { type: 'string' },
+    /** Resources that come from playing: camps, tries and chests. */
+    active: { type: 'boolean' },
     /** With --landmarks: the scorpion comes on her own days. */
     beasts: { type: 'boolean' },
     'starts-at': { type: 'string' },
@@ -177,7 +179,7 @@ try {
       values.war ?? false,
       values.assault ?? false,
       values.den ?? false,
-      false,
+      values.active ?? false,
       values.beasts ?? false,
       values.powers ?? false,
     );

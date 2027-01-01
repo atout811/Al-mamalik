@@ -76,6 +76,8 @@ export function AssaultGame({ shown }: { shown: AssaultShown }) {
           },
         },
       });
+      // Read by the browser checks of a local playtest.
+      if (import.meta.env.DEV) Object.assign(window, { __battle: game });
       fit();
     };
     fit();

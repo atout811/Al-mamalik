@@ -66,10 +66,13 @@ export function choosePath(
     let door = 0;
     let used = false;
     const box = scene.add.container(0, 0);
-    const tall = host.trial ? 226 : 300;
+    const many = doors.length > 1 && left === null;
+    const tall = host.trial ? 226 : many ? 306 : 264;
     const paper = h - tall - 12;
     const top = 92;
-    const small = h < 720 ? 0.84 : 1;
+    /** Too little room between the steps for a name under each: then only where he stands, and at the end. */
+    const tight = (paper - top - 76) * 0.19 < 52;
+    const small = tight ? 0.82 : 1;
     const spots = AT.map(([x, y]) => ({ x: x * WIDTH, y: top + 26 + y * (paper - top - 76) }));
     const way = scene.add.graphics();
     const tries = host.tries();
@@ -131,6 +134,7 @@ export function choosePath(
         align: 'center',
         stroke: '#2a1206',
       });
+      name.setVisible(!tight || i === at || i === LAST);
       const hit = scene.add.zone(0, 6, r * 2 + 24, r * 2 + 30).setInteractive({ useHandCursor: true });
       hit.on('pointerdown', () => {
         if (used || i === at) return;
@@ -163,19 +167,19 @@ export function choosePath(
       return t;
     };
     const title = line(30, 27, COLORS.ink, true);
-    const goal = line(62, 17, COLORS.ink);
-    const rule = line(host.trial ? 110 : 88, 17, '#23429a');
+    const goal = line(host.trial ? 62 : 60, 17, COLORS.ink);
+    const rule = line(host.trial ? 110 : many ? 90 : 102, 17, '#23429a');
     const ways = scene.add.container(0, 0);
     box.add(ways);
-    const what = line(host.trial ? 140 : 186, 15, COLORS.ink);
-    const pays = line(host.trial ? 140 : 210, 16, '#14716a');
+    const what = line(host.trial ? 140 : many ? 175 : 140, 16, COLORS.ink);
+    const pays = line(host.trial ? 140 : many ? 199 : 146, 17, '#14716a');
     /** Two doors side by side; a stage with one way in shows none. */
     const drawDoors = () => {
       ways.removeAll(true);
-      if (doors.length < 2 || left !== null) return;
+      if (!many) return;
       doors.forEach((d, i) => {
         const x = WIDTH / 2 + (0.5 - i) * 164;
-        const y = paper + 138;
+        const y = paper + 135;
         const on = i === door;
         const g = scene.add.graphics();
         g.fillStyle(0x2a1206, 1).fillRoundedRect(x - 78, y - 26, 156, 52, 12);
@@ -203,7 +207,7 @@ export function choosePath(
     let button: ReturnType<typeof kitButton> | null = null;
     const drawButtons = (can: boolean) => {
       button?.destroy();
-      const y = paper + tall - 42;
+      const y = paper + tall - 52;
       button = kitButton(scene, {
         x: WIDTH / 2 + (host.back ? 66 : 0),
         y,
@@ -261,7 +265,7 @@ export function choosePath(
       box.add(
         kitButton(scene, {
           x: WIDTH / 2 - 98,
-          y: paper + tall - 42,
+          y: paper + tall - 52,
           w: 128,
           label: 'الخريطة',
           color: 'blue',

@@ -29,38 +29,28 @@ export function corridorsSheet(o: {
     },
   ];
   for (const c of map.corridors ?? []) {
-    const built = CORRIDOR.built.includes(c.power);
-    const own = ownsPower(c);
+    const here = open?.power === c.power;
     // One fight at a time: the others wait for it.
-    const busy = !!open && open.power !== c.power;
+    const may = CORRIDOR.built.includes(c.power) && !ownsPower(c) && (!open || here);
+    const state = ownsPower(c)
+      ? 'معاك'
+      : !CORRIDOR.built.includes(c.power)
+        ? 'لسه مقفول'
+        : here
+          ? 'معركة مفتوحة'
+          : mayTryPower(c)
+            ? 'معاك لمعركة واحدة'
+            : c.stage
+              ? `عدّيت ${c.stage} من ${CORRIDOR.stages}`
+              : 'ابدأ';
     blocks.push({
-      k: 'card',
-      title: POWER_NAME[c.power],
-      children: [
-        {
-          k: 'row',
-          icon: powerIcon(c.power),
-          title: own
-            ? 'معاك لآخر الموسم'
-            : mayTryPower(c)
-              ? 'معاك لمعركة واحدة'
-              : `المراحل: ${c.stage} من ${CORRIDOR.stages}`,
-          subtitle: POWER_ABOUT.assault[c.power],
-          h: 72,
-          wrapTitle: true,
-        },
-        ...(own
-          ? []
-          : [
-              {
-                k: 'button' as const,
-                label: !built ? 'لسه مقفول' : open?.power === c.power ? 'كمّل المعركة' : 'ادخل الدهليز',
-                color: built && !busy ? ('red' as const) : ('grey' as const),
-                disabled: !built || busy,
-                onTap: () => o.onEnter(c.power),
-              },
-            ]),
-      ],
+      k: 'row',
+      icon: powerIcon(c.power),
+      title: arDigits(`${POWER_NAME[c.power]} · ${state}`),
+      subtitle: arDigits(POWER_ABOUT.assault[c.power]),
+      h: 76,
+      wrapTitle: true,
+      ...(may ? { value: '‹', onTap: () => o.onEnter(c.power) } : {}),
     });
   }
   return {
