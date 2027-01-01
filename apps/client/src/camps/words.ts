@@ -5,6 +5,8 @@ import {
   type CampEnd,
   type CampGoal,
   type CampKind,
+  type ExpeditionRoad,
+  type Find,
   type StockCost,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
@@ -38,6 +40,11 @@ export const GOALS: Record<CampGoal, { readonly name: string; readonly rule: str
       won: 'الاتنين وقعوا!',
     },
   };
+export const ROAD_NAMES: Record<ExpeditionRoad, string> = { safe: 'الطريق الآمن', risky: 'الطريق الخطر' };
+export const FIND_NAMES: Record<Find, string> = { plain: 'عادية', good: 'حلوة', treasure: 'كنز' };
+export const backText = (last: { readonly find: Find; readonly died: number }): string =>
+  ({ plain: 'البعثة رجعت', good: 'البعثة رجعت بغنيمة حلوة', treasure: 'البعثة رجعت بكنز' })[last.find] +
+  (last.died ? `، ومات ${arDigits(last.died)}` : '');
 export const ENDS: Record<End, string> = {
   won: 'كسبت المعسكر!',
   fled: 'هربوا منك',
@@ -57,6 +64,13 @@ export const goods = (a: StockCost): string => {
   if (first && have.length === STOCK_RESOURCES.length && have.every((r) => a[r] === a[first]))
     return `${arDigits(a[first] ?? 0)} من كل مورد`;
   return have.map((r) => `${arDigits(a[r] ?? 0)} ${STOCK_RESOURCE_NAMES[r]}`).join(' و');
+};
+
+/** In one line: many different numbers are told as one. */
+export const holdsText = (a: StockCost): string => {
+  const said = goods(a);
+  if (STOCK_RESOURCES.filter((r) => (a[r] ?? 0) > 0).length < 3 || said.endsWith('من كل مورد')) return said;
+  return `فيه ${arDigits(STOCK_RESOURCES.reduce((n, r) => n + (a[r] ?? 0), 0))} من موارد مختلفة`;
 };
 
 /** The last page of a fight, from what the server paid. */

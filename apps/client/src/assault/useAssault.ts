@@ -13,6 +13,7 @@ import {
   type SeasonMapView,
 } from '@mamalik/shared';
 import { api, ApiRequestError } from '../api.ts';
+import { v6Total } from '../season/trainV6.ts';
 import { errorMessage } from '../format.ts';
 import type { Order as DenOrder } from '../beast/den/den.ts';
 import type { AssaultShown } from './AssaultGame.tsx';
@@ -300,6 +301,16 @@ export function useAssault(o: {
       camps: {
         view: () => now.current.map.camps,
         chests: () => now.current.map.chests ?? [],
+        expedition: () => now.current.map.expedition,
+        lands: () => {
+          const { map } = now.current;
+          return map.regions
+            .filter((r) => r.ownerId === map.myKingdomId)
+            .map((r) => ({ id: r.id, name: r.name ?? '', soldiers: v6Total(r.garrison) }))
+            .filter((r) => r.soldiers > 0)
+            .sort((a, b) => b.soldiers - a.soldiers);
+        },
+        send: async (regionId, road) => void (await api.sendExpedition(roomId, { regionId, road })),
         problem: errorMessage,
         start: (slot, goal, army) =>
           api.startCamp(roomId, { slot, goal, army: army.map(({ squad, men }) => ({ squad, men })) }),
@@ -314,7 +325,13 @@ export function useAssault(o: {
             }
         },
         openChest: async (id) => void (await api.openChest(roomId, id)),
-        refresh: async () => void (await now.current.reload()),
+        refresh: async () => {
+          const was = now.current.map;
+          await now.current.reload();
+          // The new map is here only after the next render.
+          for (let i = 0; i < 20 && now.current.map === was; i++)
+            await new Promise((r) => window.setTimeout(r, 30));
+        },
         close,
       },
     });

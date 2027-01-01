@@ -1,34 +1,24 @@
 /** The camps on one page: how many tries he has, the four camps and what each pays, and the chests that wait. */
 import type Phaser from 'phaser';
-import {
-  CAMPS,
-  STOCK_RESOURCES,
-  campSetup,
-  type CampOffer,
-  type CampGoal,
-  type ChestView,
-  type StockCost,
-} from '@mamalik/shared';
+import { CAMPS, campSetup, type CampOffer, type CampGoal, type ChestView } from '@mamalik/shared';
 import { foeArt, kindArt } from '../beast/den/camp.ts';
 import { arDigits } from '../digits.ts';
 import { countdown } from '../season/economyView.ts';
 import { gameNow } from '../season/gameClock.ts';
-import { RESOURCE_ICONS } from '../ui/gameArt.ts';
-import { COLORS, kitButton, kitPanel, kitText, setKitText } from '../ui/kit/index.ts';
+import { COLORS, kitButton, kitPanel, setKitText } from '../ui/kit/index.ts';
 import { play } from '../ui/sound.ts';
 import type { CampsHost } from './host.ts';
-import { GOALS, KINDS, goods, triesText } from './words.ts';
+import { askRoad } from './expeditionPage.ts';
+import { cross, resources, sayOn } from './draw.ts';
+import { backText, GOALS, KINDS, goods, holdsText, triesText } from './words.ts';
 
 const WIDTH = 390;
-const ROW = 96;
 const PICTURES: Record<CampGoal, string> = {
   convoy: kindArt('pen'),
   shields: foeArt('chief'),
   swarm: foeArt('raider'),
   carts: kindArt('pen'),
 };
-/** The next row begins here. */
-const STEP = ROW + 3;
 const culls = (c: CampOffer): number => CAMPS.stages.swarm[c.kind].cull;
 export const ruleOf = (c: Pick<CampOffer, 'goal' | 'kind'>): string =>
   GOALS[c.goal].rule.replace('#', arDigits(culls(c as CampOffer)));
@@ -41,6 +31,9 @@ export function chooseCamp(
   message: string,
 ): Promise<CampOffer> {
   return new Promise((go) => {
+    // Short phones: everything still fits above the edge.
+    const ROW = h > 760 ? 96 : 88;
+    const STEP = ROW + (h > 760 ? 3 : 1);
     let used = false;
     let word = message;
     const box = scene.add.container(0, 0);
@@ -48,62 +41,18 @@ export function chooseCamp(
       rows: scene.add.container(0, 0),
       ticks: [],
     };
-    const text = (
-      x: number,
-      y: number,
-      s: string,
-      size: number,
-      color: string,
-      o: { display?: boolean; align?: 'start' | 'center'; width?: number } = {},
-    ) => {
-      const t = kitText(scene, x, y, s, {
-        size,
-        color,
-        align: o.align ?? 'center',
-        ...(o.width ? { width: o.width } : {}),
-        ...(o.display ? { font: 'display' as const } : { bold: true }),
-      });
-      // Room for the dots under the last letters.
-      if (!o.display) t.setPadding(0, 0, 0, 5);
-      return t;
-    };
+    const text = sayOn(scene);
     box.add(scene.add.rectangle(0, 0, WIDTH, h, 0x1c0c04, 0.72).setOrigin(0).setInteractive());
     box.add(text(WIDTH / 2, 34, 'المعسكرات', 34, COLORS.cream, { display: true }));
-    const shut = scene.add.zone(34, 34, 60, 56).setInteractive({ useHandCursor: true });
-    shut.on('pointerdown', () => {
-      if (used) return;
-      used = true;
-      play('tap');
-      host.close();
-    });
-    const cross = scene.add.graphics();
-    cross.fillStyle(0xa32a20, 1).fillCircle(34, 34, 19).lineStyle(2, 0xf2c14e, 1).strokeCircle(34, 34, 19);
-    cross.lineStyle(4, 0xfff3d6, 1).lineBetween(27, 27, 41, 41).lineBetween(41, 27, 27, 41);
-    box.add([cross, shut, parts.rows]);
-
-    /** Icon and number, from the right; gives back where the next one may begin. */
-    const prize = (into: Phaser.GameObjects.Container, x: number, y: number, a: StockCost): void => {
-      const have = STOCK_RESOURCES.filter((r) => (a[r] ?? 0) > 0);
-      const every = have.length === STOCK_RESOURCES.length;
-      let at = x;
-      const put = (r: (typeof STOCK_RESOURCES)[number], size: number) => {
-        const im = scene.add.image(at - size / 2, y, RESOURCE_ICONS[r]);
-        into.add(im.setScale(size / Math.max(im.width, im.height)));
-        at -= size + 3;
-      };
-      if (every) {
-        for (const r of have) put(r, 23);
-        const t = text(at - 2, y, arDigits(a[have[0] ?? 'food'] ?? 0), 18, COLORS.ink, { align: 'start' });
-        into.add(t);
-        return;
-      }
-      for (const r of have) {
-        put(r, 28);
-        const t = text(at - 2, y, arDigits(a[r] ?? 0), 19, COLORS.ink, { align: 'start' });
-        into.add(t);
-        at -= t.width + 12;
-      }
-    };
+    box.add([
+      ...cross(scene, () => {
+        if (used) return;
+        used = true;
+        play('tap');
+        host.close();
+      }),
+      parts.rows,
+    ]);
 
     const draw = () => {
       const view = host.view();
@@ -145,23 +94,28 @@ export function chooseCamp(
           row.add(scene.add.image(WIDTH - 66, y + ROW / 2 - 12, PICTURES.carts).setScale(im.scaleX));
         }
         row.add(
-          text(WIDTH - 100, y + 34, GOALS[c.goal].name, 23, COLORS.ink, { display: true, align: 'start' }),
+          text(WIDTH - 100, y + ROW * 0.35, GOALS[c.goal].name, 23, COLORS.ink, {
+            display: true,
+            align: 'start',
+          }),
         );
         if (gone) {
-          const back = text(WIDTH - 100, y + 66, ' ', 16, '#7a4a2c', { align: 'start' });
+          const back = text(WIDTH - 100, y + ROW * 0.68, ' ', 16, '#7a4a2c', { align: 'start' });
           row.add(back);
           parts.ticks.push(() => {
             const words = `كسبته النهارده. بيرجع بعد ${countdown((c.backAt ?? 0) - gameNow())}`;
             if (back.text !== words) setKitText(back, words);
             if (gameNow() >= (c.backAt ?? 0) + 1500) again();
           });
-        } else prize(row, WIDTH - 100, y + 65, c.pays);
+        } else resources(scene, row, WIDTH - 100, y + ROW * 0.68, c.pays);
         const tag = scene.add.graphics();
-        tag.fillStyle(gone || poor ? 0x8a7a68 : 0xa32a20, 1).fillRoundedRect(32, y + 48, 92, 29, 10);
+        tag
+          .fillStyle(gone || poor ? 0x8a7a68 : 0xa32a20, 1)
+          .fillRoundedRect(32, y + ROW * 0.65 - 14.5, 92, 29, 10);
         row.add([
           tag,
-          text(78, y + 62, triesText(c.tries), 16, COLORS.cream),
-          text(78, y + 33, KINDS[c.kind], 16, '#7a4a2c'),
+          text(78, y + ROW * 0.65 - 0.5, triesText(c.tries), 16, COLORS.cream),
+          text(78, y + ROW * 0.33, KINDS[c.kind], 16, '#7a4a2c'),
         ]);
         const hit = scene.add
           .zone(WIDTH / 2, y + ROW / 2, WIDTH - 20, ROW)
@@ -186,47 +140,59 @@ export function chooseCamp(
         put(row);
       });
 
-      const foot = top + camps.length * STEP + 4;
-      const [chest, ...more] = host.chests();
-      if (chest) {
+      let foot = top + camps.length * STEP;
+      const line = (name: string, more: string, label: string | null, go: () => void) => {
         const y = foot;
+        foot += 89;
         put(kitPanel(scene, 10, y, WIDTH - 20, 88, 'paper'));
-        put(
-          text(
-            WIDTH - 32,
-            y + 32,
-            more.length ? `معاك ${arDigits(more.length + 1)} صناديق` : 'معاك صندوق',
-            20,
-            COLORS.ink,
-            {
-              display: true,
-              align: 'start',
-            },
-          ),
+        put(text(WIDTH - 32, y + 31, name, 20, COLORS.ink, { display: true, align: 'start' }));
+        const t = text(WIDTH - 32, y + 59, more, 15, '#7a4a2c', { align: 'start', width: label ? 225 : 320 });
+        put(t);
+        if (label)
+          put(kitButton(scene, { x: 82, y: y + 44, w: 108, h: 64, label, color: 'blue', onTap: go }));
+        return t;
+      };
+      const [chest, ...more] = host.chests();
+      if (chest)
+        line(
+          chest.from === 'expedition'
+            ? 'صندوق البعثة'
+            : more.length
+              ? `معاك ${arDigits(more.length + 1)} صناديق`
+              : 'معاك صندوق',
+          holdsText(chest.holds),
+          'افتح',
+          () => void unlock(chest),
         );
-        put(text(WIDTH - 32, y + 60, goods(chest.holds), 15, COLORS.ink, { align: 'start', width: 225 }));
-        put(
-          kitButton(scene, {
-            x: 76,
-            y: y + 42,
-            w: 108,
-            label: 'افتح',
-            color: 'blue',
-            onTap: () => void unlock(chest),
-          }),
+      const trip = host.expedition();
+      if (trip) {
+        const wait = trip.away?.backAt ?? trip.nextAt;
+        const t = line(
+          trip.away ? 'البعثة في الطريق' : trip.nextAt && trip.last ? backText(trip.last) : 'البعثة',
+          wait === null ? 'ابعت جنود يرجعوا بصندوق' : ' ',
+          wait === null ? 'ابعت' : null,
+          () => void leave(trip.prize),
         );
-      } else
+        if (wait !== null)
+          parts.ticks.push(() => {
+            const left = countdown(wait - gameNow());
+            const words = trip.away ? `بيرجعوا بعد ${left}` : `تقدر تبعت تاني بعد ${left}`;
+            if (t.text !== words) setKitText(t, words);
+            if (gameNow() >= wait + 1500) again();
+          });
+      }
+      if (!chest)
         put(
           text(
             WIDTH / 2,
-            foot + 16,
+            foot + 14,
             `اكسب بـ${triesText(tries.untilChest)} كمان وهيتملى لك صندوق`,
             16,
             COLORS.cream,
           ),
         );
-      const note = text(WIDTH / 2, Math.min(h - 18, foot + (chest ? 108 : 44)), ' ', 16, '#ffd9a8', {
-        width: 350,
+      const note = text(WIDTH / 2, Math.min(h - 16, foot + (chest ? 14 : 40)), ' ', 16, '#ffd9a8', {
+        width: 360,
       });
       put(note);
       tell = () => {
@@ -245,19 +211,32 @@ export function chooseCamp(
         if (!used && box.active) draw();
       });
     };
+    const leave = async (prize: number) => {
+      if (used || asking) return;
+      used = true;
+      play('tap');
+      word = await askRoad(scene, h, host, prize);
+      used = false;
+      if (box.active) draw();
+    };
     let opening = false;
     const unlock = async (chest: ChestView) => {
       if (opening || used) return;
       opening = true;
+      let opened = false;
       try {
         await host.openChest(chest.id);
         play('win');
-        word = `دخل المخزن: ${goods(chest.holds)}`;
+        opened = true;
       } catch (err) {
         play('error');
         word = host.problem(err);
       }
       await host.refresh().catch(() => undefined);
+      if (opened) {
+        const left = host.chests().find((c) => c.id === chest.id);
+        word = left ? 'دخل اللي المخزن شاله، والباقي مستنيك' : `دخل المخزن: ${goods(chest.holds)}`;
+      }
       opening = false;
       if (!used && box.active) draw();
     };
