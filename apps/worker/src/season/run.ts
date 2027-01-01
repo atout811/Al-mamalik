@@ -24,7 +24,7 @@ import {
   type SeasonMapView,
 } from '@mamalik/shared';
 import { PERSONALITIES, getMap, hashSeed, mulberry32, visit, type Bot, type Ctx } from './bots.ts';
-import { printQuests, quests } from './quests.ts';
+import { printPowers, printQuests, quests } from './quests.ts';
 import { renderV6, v6DayRow, type V6Day } from './reportV6.ts';
 import { checkInvariants, collectStats, renderReport, type DayRow } from './report.ts';
 
@@ -178,7 +178,7 @@ for (let h = 1; h <= hours; h++) {
     if (h < hours && b.visitHours.includes(hour) && b.rng() > 0.2) {
       // Her health counts who had the game open.
       if (beasts) await setPresence(db, b.playerId, true, new Date(clock));
-      if (activeEconomy) await quests(ctx, b);
+      if (activeEconomy || skills || powers) await quests(ctx, b);
       await visit(ctx, b);
     }
   }
@@ -243,6 +243,7 @@ if (byHand) await printAssaults();
 if (dens) await printDens();
 if (beasts) await printBeasts();
 if (activeEconomy) await printQuests(db, seasonId, days);
+if (powers || skills) await printPowers(db, seasonId);
 const stats = await renderReport({
   db,
   seasonId,

@@ -4,6 +4,7 @@
  * prefers targets outside protected cores, and handles pacts.
  */
 import {
+  powersFor,
   ATTACK_BUFF_IDS,
   ATTACK_PREP_IDS,
   assault,
@@ -123,7 +124,10 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
   // --- armies at a border (assault seasons): the bot leads them by a habit of its own ----------------------
   for (const a of map.assaults ?? []) {
     if (a.role !== 'attacker' || !a.armyId) continue;
-    const opened = await call('POST', 'assaults/start', { assaultId: a.id });
+    const opened = await call('POST', 'assaults/start', {
+      assaultId: a.id,
+      power: powersFor(map.corridors ?? [])[0]?.id ?? null,
+    });
     if (!opened.ok) continue;
     const it = opened.body as unknown as AssaultOpening | DenOpening;
     if ('den' in it) {

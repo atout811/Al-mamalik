@@ -1,10 +1,16 @@
-/** What a bot does with its tries and its expedition (ECO-03), through the API like a player. */
+/** What a bot does with its tries, its expedition, the corridors and its characters' skills, through the API like a player. */
 import {
   EXPEDITION,
+  SKILL_PICKS,
+  UNIT_SKILLS,
+  V6_UNITS,
+  corridor,
   den,
+  picksOf,
   toLocal,
   type CampEnd,
   type CampOpening,
+  type CorridorOpening,
   type SeasonMapView,
 } from '@mamalik/shared';
 import type { Db } from '../../../server/src/db.ts';
@@ -35,11 +41,52 @@ async function camps(ctx: Ctx, bot: Bot, first: SeasonMapView): Promise<void> {
   }
 }
 
+/** Three kingdoms of five walk the storm's corridor, before they spend what is left on camps. */
+async function walk(ctx: Ctx, bot: Bot, map: SeasonMapView): Promise<void> {
+  if (!map.corridorNow || bot.index % 5 > 2) return;
+  for (let now: SeasonMapView = map, i = 0; i < 5; i++) {
+    const tries = now.camps?.tries.amount ?? 0;
+    const doors = (now.corridorNow?.doors ?? []).filter((d) => d.power === 'storm' && d.tries <= tries);
+    const door = doors[Math.floor(bot.rng() * doors.length)];
+    const stage = now.corridors?.find((c) => c.power === 'storm')?.stage;
+    if (!door || stage === undefined) return;
+    const begun = await call(ctx, bot, 'POST', 'corridors/start', {
+      power: 'storm',
+      stage,
+      door: door.kind,
+      army: ARMY,
+    });
+    if (!begun.ok) return;
+    const o = begun.body as unknown as CorridorOpening;
+    const { orders } = corridor.lead(o.setup, o.seed, corridor.PLAYERS.average, 'watches', bot.rng);
+    if (!(await call(ctx, bot, 'POST', 'corridors/finish', { fightId: o.fightId, orders })).ok) return;
+    now = await getMap(ctx, bot);
+  }
+}
+
+/** A place that is open and empty is filled at once, with any of those that are left. */
+async function learn(ctx: Ctx, bot: Bot, map: SeasonMapView): Promise<void> {
+  if (!map.skills) return;
+  const levels = (await call(ctx, bot, 'GET', 'units/levels', undefined)).body as unknown as {
+    levels: Record<string, number>;
+  };
+  for (const unit of V6_UNITS) {
+    const has = [...picksOf(map.skills, unit).picks];
+    for (const [slot, need] of SKILL_PICKS.opensAt.entries()) {
+      const left = (UNIT_SKILLS[unit] ?? []).filter((s) => !has.includes(s));
+      const skill = left[Math.floor(bot.rng() * left.length)];
+      if (has[slot] || !skill || (levels.levels[unit] ?? 1) < need) continue;
+      if ((await call(ctx, bot, 'POST', 'units/skill', { unit, slot, skill })).ok) has[slot] = skill;
+    }
+  }
+}
 export async function quests(ctx: Ctx, bot: Bot): Promise<void> {
   const map = await getMap(ctx, bot);
+  await learn(ctx, bot, map);
+  await walk(ctx, bot, map);
   if (!map.camps) return;
   for (const c of map.chests ?? []) await call(ctx, bot, 'POST', `chests/${c.id}/open`, {});
-  await camps(ctx, bot, map);
+  await camps(ctx, bot, map.corridorNow ? await getMap(ctx, bot) : map);
   // They leave on the last look of the day, as the evening players would do it.
   if (
     map.expedition &&
@@ -68,6 +115,33 @@ const rows = (r: readonly Record<string, unknown>[]) =>
         .join(', '),
     )
     .join('\n  ');
+
+/** How far the corridors were walked, what the skills are, and how often a power was in a battle. */
+export async function printPowers(db: Db, seasonId: string): Promise<void> {
+  const of = 'kingdom_id in (select id from kingdoms where season_id = $1)';
+  const walked = await db.query<Record<string, unknown>>(
+    `select stage, count(*)::int as fights, round(100.0 * count(*) filter (where (result->'result'->>'won')::boolean) / count(*))::int as "won%",
+       round(avg(tries), 1) as tries from corridor_fights where ${of} and status = 'done' group by 1 order by 1`,
+    [seasonId],
+  );
+  const own = await db.query<Record<string, unknown>>(
+    `select stage, count(*)::int as kingdoms, min(won_at)::text as first_won from kingdom_corridors where ${of} group by 1 order by 1`,
+    [seasonId],
+  );
+  const picks = await db.query<Record<string, unknown>>(
+    `select picks::text as picks, count(*)::int as kingdoms from kingdom_skills where ${of} group by 1 order by 2 desc`,
+    [seasonId],
+  );
+  const used = await db.query<Record<string, unknown>>(
+    `select coalesce(log->'setup'->'attack'->'power'#>>'{}', 'none') as power, count(*)::int as battles,
+       round(100.0 * count(*) filter (where result = 'attacker') / count(*))::int as "attacker%"
+     from battles where season_id = $1 and log->'setup'->'attack' is not null group by 1 order by 1`,
+    [seasonId],
+  );
+  console.log(
+    `Corridor:\n  ${rows(walked)}\nReached:\n  ${rows(own)}\nSkills:\n  ${rows(picks)}\nAttacker's power:\n  ${rows(used)}`,
+  );
+}
 
 /** Camps by kind, what every kingdom earned with them, and the expeditions. */
 export async function printQuests(db: Db, seasonId: string, days: number): Promise<void> {
