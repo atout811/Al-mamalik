@@ -53,6 +53,11 @@ export async function kingdomUpkeep(
     [kingdomId],
   );
   for (const a of armies) addTo(a.abroad ? abroad : home, a.unit_type, a.n);
+  const sent = await tx.query<{ units: Record<string, number> }>(
+    "select units from expeditions where kingdom_id = $1 and status = 'away'",
+    [kingdomId],
+  );
+  for (const e of sent) for (const [u, n] of Object.entries(e.units)) addTo(home, u, n);
   const aid = await tx.query<{ unit: string; count: number }>(
     "select unit, count from allied_aid where sender_id = $1 and status <> 'requested'",
     [kingdomId],

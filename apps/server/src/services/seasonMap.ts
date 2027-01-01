@@ -66,6 +66,7 @@ import { readArmies } from './march.ts';
 import { gatherRanking } from './journal.ts';
 import { readCamps } from './camps.ts';
 import { readChests } from './chests.ts';
+import { readExpedition } from './expedition.ts';
 import { scoreViewV6 } from './scoreV6.ts';
 import { insertLandmarks, landmarksView } from './landmarks.ts';
 import { readBeast } from './beastEvent.ts';
@@ -596,6 +597,7 @@ export async function readSeasonMap(
   const beast = await readBeast(db, season.id, kingdomId, now);
   const picks = kingdomId ? await readSkillPicks(db, kingdomId) : null;
   const camps = kingdomId && active ? await readCamps(db, kingdomId, now) : undefined;
+  const expedition = kingdomId && active ? await readExpedition(db, kingdomId, now) : undefined;
   const seenIds = new Set(view.filter((r) => r.fog !== 'unseen').map((r) => r.id));
   return {
     ...(beast ? { beast } : {}),
@@ -646,7 +648,11 @@ export async function readSeasonMap(
     economy,
     ...armiesView,
     ...(kingdomId && active
-      ? { chests: await readChests(db, kingdomId, now), ...(camps ? { camps } : {}) }
+      ? {
+          chests: await readChests(db, kingdomId, now),
+          ...(camps ? { camps } : {}),
+          ...(expedition ? { expedition } : {}),
+        }
       : {}),
     ...(kingdomId && seasonHasAssault(calendar?.config)
       ? { assaults: await readAssaults(db, kingdomId) }

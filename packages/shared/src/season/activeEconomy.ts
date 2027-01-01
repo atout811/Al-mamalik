@@ -12,6 +12,8 @@ export const seasonIsActiveEconomy = (config: unknown): boolean =>
 /** A prize that did not fit: it waits here, does not stop the buildings, and nobody can take it. */
 export interface ChestView {
   readonly id: string;
+  /** What filled it: `tries`, `camp`, `expedition`, `beast` or `loot`. */
+  readonly from: string;
   readonly holds: StockCost;
   readonly expiresAt: number;
 }

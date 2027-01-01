@@ -54,16 +54,17 @@ export interface BarracksLoad {
   readonly total: number;
 }
 
-/** Same sum the server checks (`regionLoadV6`): stationed + queued/running training + troops walking in. */
+/** Same sum the server checks (`regionLoadV6`): stationed + queued/running training + troops walking in
+ * and the places of an expedition. */
 export function barracksLoad(
   r: Pick<MapViewRegion, 'id' | 'garrison'>,
-  e: Pick<KingdomEconomyView, 'training' | 'moves'>,
+  e: Pick<KingdomEconomyView, 'training' | 'moves' | 'reserved'>,
 ): BarracksLoad {
   const garrison = v6Total(r.garrison as Record<string, number> | null);
   const queued = e.training.filter((t) => t.regionId === r.id).reduce((n, t) => n + t.count, 0);
   const incoming = e.moves
     .filter((m) => m.toRegionId === r.id)
-    .reduce((n, m) => n + v6Total(m.units as Record<string, number>), 0);
+    .reduce((n, m) => n + v6Total(m.units as Record<string, number>), e.reserved?.[r.id] ?? 0);
   return { garrison, queued, incoming, total: garrison + queued + incoming };
 }
 

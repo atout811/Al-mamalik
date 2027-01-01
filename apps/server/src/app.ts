@@ -52,6 +52,7 @@ import {
   AssaultStartCommand,
   CampOrdersCommand,
   OpenCampCommand,
+  SendExpeditionCommand,
   OpenCorridorCommand,
   CorridorOrdersCommand,
   BeastFinishCommand,
@@ -90,6 +91,7 @@ import { cancelTrain, orderTrain } from './services/train.ts';
 import { orderSkill } from './services/skills.ts';
 import { orderUpgrade, readRunningUpgrade, readUnitLevels } from './services/unitLevels.ts';
 import { openChest } from './services/chests.ts';
+import { sendExpedition } from './services/expedition.ts';
 import { finishCorridor, saveCorridor, startCorridor } from './services/corridor.ts';
 import { finishCamp, saveCamp, startCamp } from './services/camps.ts';
 import { assertClashReady, processDueEvents } from './services/events.ts';
@@ -608,6 +610,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   );
   app.post('/rooms/:roomId/camps/finish', (req) =>
     politicsRoute(req, (k, at) => finishCamp(deps.db, k, CampOrdersCommand.parse(req.body), at)),
+  );
+
+  app.post('/rooms/:roomId/expedition', (req) =>
+    buildRoute(req, (k, at) => sendExpedition(deps.db, k, SendExpeditionCommand.parse(req.body), at)),
   );
 
   // The corridors: five fights that end in a power for the kingdom.

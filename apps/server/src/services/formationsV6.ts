@@ -79,7 +79,7 @@ export async function assertUnitIdsForSeason(
     if (v6 ? !isV6Unit(id) : V6_ONLY.includes(id)) throw new ApiError(409, 'unit_unavailable');
 }
 
-/** `present`: soldiers in the region and own troops walking in. `load`: those plus training queued or running there. */
+/** `present`: soldiers in the region and own troops walking in. `load`: those plus training queued or running there, and the places of an expedition. */
 export async function regionSoldiersV6(
   q: Queryable,
   regionId: string,
@@ -98,8 +98,14 @@ export async function regionSoldiersV6(
      where a.target_region_id = $1 and a.status = 'moving' and a.kingdom_id = r.owner_kingdom_id`,
     [regionId],
   );
+  const [away] = await q.query<{ n: number }>(
+    `select coalesce(sum(u.value::int), 0)::int as n from expeditions e, jsonb_each_text(e.units) u
+     where e.region_id = $1 and e.status = 'away'
+       and e.kingdom_id = (select owner_kingdom_id from regions where id = $1)`,
+    [regionId],
+  );
   const present = garrison + (m?.n ?? 0);
-  return { present, load: present + (t?.n ?? 0) };
+  return { present, load: present + (t?.n ?? 0) + (away?.n ?? 0) };
 }
 
 /** What counts against the 150 of a region. */

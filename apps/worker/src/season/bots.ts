@@ -67,7 +67,7 @@ const SIM_MIX: Record<Personality, readonly SimUnit[]> = {
   turtle: ['spearman', 'spearman', 'archer', 'archer', 'swordsman'],
 };
 
-async function call(
+export async function call(
   ctx: Ctx,
   bot: Bot,
   method: 'GET' | 'POST' | 'PUT',

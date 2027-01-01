@@ -1594,6 +1594,8 @@ export function SeasonMapScreen({
         regions: mapForSnap.current.regions,
         inbox: (inbox?.items ?? []).filter((i) => i.kind !== 'warning'),
         newJournals,
+        tries: mapForSnap.current.camps?.tries.amount ?? 0,
+        chests: (mapForSnap.current.chests ?? []).map((x) => x.from),
       });
       // The guide tells the first battle itself.
       if (summary && !guideRef.current.result && !guideResult(inbox, guideRef.current)) {
@@ -1665,7 +1667,7 @@ export function SeasonMapScreen({
     open: openAssault,
     watch: assaults.watch,
     defend: (id) => void assaults.defend(id),
-    camps: assaults.camps,
+    camps: () => void assaults.camps(),
   };
   const assaultView = map.assaults?.find((a) => a.id === assaultId && a.role === 'attacker');
   const waitingSheet = (view: AssaultView) => {
@@ -1739,6 +1741,7 @@ export function SeasonMapScreen({
         open(tg.regionId);
       } else if (tg.kind === 'replay') openReplay(tg.battleId);
       else if (tg.kind === 'journal') openJournal.current();
+      else if (tg.kind === 'camps') assaultRef.current?.camps();
       else if (tg.kind === 'inbox') {
         setInboxOpen(true);
         nav.open('inbox');

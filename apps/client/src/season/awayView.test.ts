@@ -75,4 +75,14 @@ describe('away summary', () => {
     expect(s?.rows.map((r) => r.id)).toEqual(['gold', 'cap', 'journal']);
     expect(s?.rows[0]?.tone).toBe('bad');
   });
+  it('tells of chests and of tries worth coming for, on one line', () => {
+    const row = (over: Partial<AwayInput>) => buildAway(base(over))?.rows.find((r) => r.id === 'camps');
+    expect(row({ tries: 2 })).toBeUndefined();
+    expect(row({ tries: 12 })?.title).toBe('معاك ١٢ محاولة في المعسكرات');
+    expect(row({ tries: 2, chests: ['camps', 'camps'] })?.title).toBe('معاك صندوقين');
+    const back = row({ tries: 5, chests: ['expedition'] });
+    expect(back?.title).toBe('البعثة رجعت بصندوق');
+    expect(back?.subtitle).toBe('معاك ٥ محاولات في المعسكرات');
+    expect(back?.target).toEqual({ kind: 'camps' });
+  });
 });

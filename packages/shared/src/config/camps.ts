@@ -113,7 +113,7 @@ export const CAMPS = {
       medium: {
         sunset: 5,
         harm: 0.85,
-        cull: 50,
+        cull: 45,
         wave: 12,
         posts: [
           ['tower', 'arrows', 17, 250],
@@ -124,7 +124,7 @@ export const CAMPS = {
       strong: {
         sunset: 6,
         harm: 1,
-        cull: 65,
+        cull: 57,
         wave: 16,
         posts: [
           ['tower', 'arrows', 20, 300],
