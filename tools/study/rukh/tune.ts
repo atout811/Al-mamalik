@@ -15,18 +15,18 @@ const mean = (a: number[]) => a.reduce((n, x) => n + x, 0) / (a.length || 1);
 const pct = (x: number) => Math.round(100 * x);
 const coatsR = (i: number) => {
   const c = coatsOf(i);
-  return { wings: c.belly, talons: c.claws, beak: c.tail };
+  return c;
 };
 /** Never goes for the men in her talons. */
 const never: B.Head = (d, h) => {
   const c = d.carried;
   if (!c) return B.reader()(d, h);
-  const a = B.acts(d).filter((x) => x[1] !== 'talons');
+  const a = B.acts(d).filter((x) => x[1] !== 'claws');
   if (!a.length) return B.reader()(d, h);
-  const keep = d.parts.talons.life;
-  (d.parts.talons as any).life = 0;
+  const keep = d.parts.claws.life;
+  (d.parts.claws as any).life = 0;
   const r = B.reader(false)(d, h);
-  (d.parts.talons as any).life = keep;
+  (d.parts.claws as any).life = keep;
   return r;
 };
 const run = (hand: any, head: B.Head) =>

@@ -44,7 +44,7 @@ for (const [k, a] of Object.entries(A)) {
       const c = coatsOf(i);
       const f = B.fight(
         a.map(([squad, men]) => ({ squad: squad as any, men })),
-        { wings: c.belly, talons: c.claws, beak: c.tail },
+        c,
         HANDS[h],
         B.reader(),
         i * 3 + 1,

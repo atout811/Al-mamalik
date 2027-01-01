@@ -28,13 +28,7 @@ for (const h of ['good', 'average', 'weak'] as H[])
             setup,
           ).damage;
         }
-        return B.fight(
-          k,
-          { wings: c.belly, talons: c.claws, beak: c.tail },
-          HANDS[h],
-          head === 'think' ? B.reader() : B.greedy,
-          i * 7 + 1,
-        ).damage;
+        return B.fight(k, c, HANDS[h], head === 'think' ? B.reader() : B.greedy, i * 7 + 1).damage;
       });
     }
 console.table(

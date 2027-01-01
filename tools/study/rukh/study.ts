@@ -25,7 +25,7 @@ type Row = {
 };
 const coatsR = (i: number) => {
   const c = coatsOf(i);
-  return { wings: c.belly, talons: c.claws, beak: c.tail };
+  return c;
 };
 function rukh(hand: any, head: B.Head): Row[] {
   return all.map((k) => {

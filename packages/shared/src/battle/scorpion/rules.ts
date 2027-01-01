@@ -132,7 +132,7 @@ export const total = (d: Duel): number => SQUADS.reduce((n, s) => n + d.men[s], 
 /** How much a squad weighs: 1 for a full one. In a free army twice the men are not twice as strong. */
 export const might = (d: Duel, s: Squad): number =>
   d.free ? Math.min(d.free.most ?? Infinity, (d.men[s] / d.free.per) ** d.free.grow) : d.men[s] / DUEL.men;
-const scaled = (d: Duel, n: number): number => n * (d.free?.scale ?? 1);
+export const scaled = (d: Duel, n: number): number => n * (d.free?.scale ?? 1);
 export const off = (d: Duel, limb: Limb): boolean => d.parts[limb].life <= 0;
 /** Who stands in front now, and who behind on her left and right. */
 export function ranks(d: Duel): { front: Squad; sides: readonly Squad[] } {
@@ -267,8 +267,8 @@ function lift(d: Duel, n: number): Record<Squad, number> {
   return up;
 }
 
-/** What a blow of this quality would do. */
-export function worth(d: Duel, squad: Squad, limb: Limb | null, q: number) {
+/** What a blow of this quality would do. `arrives`: how much of it reaches the limb at all. */
+export function worth(d: Duel, squad: Squad, limb: Limb | null, q: number, arrives = 1) {
   const { coats, strike: rule } = DUEL;
   const part = limb && d.parts[limb];
   const coated = !!part && part.layers > 0;
@@ -278,17 +278,23 @@ export function worth(d: Duel, squad: Squad, limb: Limb | null, q: number) {
   // A handful of men cannot strip what a squad can.
   const few = d.free ? Math.min(1, 1.3 * might(d, squad)) : 1;
   return {
-    damage: Math.round(DUEL.men * might(d, squad) * rule[squad] * q * through * more),
+    damage: Math.round(DUEL.men * might(d, squad) * rule[squad] * q * through * more * arrives),
     layers:
       part && q > rule.quality.miss
-        ? Math.min(part.layers, Math.round(coats.off[squad][part.coat] * q * few))
+        ? Math.min(part.layers, Math.round(coats.off[squad][part.coat] * q * few * arrives))
         : 0,
     coated,
   };
 }
 
 /** The player's blow with one squad. Changes `d`; the limb that lay open closes, unless Balsam only heals. */
-export function strike(d: Duel, squad: Squad, limb: Limb | null, grades: readonly Grade[]): Struck {
+export function strike(
+  d: Duel,
+  squad: Squad,
+  limb: Limb | null,
+  grades: readonly Grade[],
+  arrives = 1,
+): Struck {
   const { quality, rally, burn, swatted: caught } = DUEL.strike;
   d.turn += 1;
   d.braced = squad === 'sanad';
@@ -296,7 +302,7 @@ export function strike(d: Duel, squad: Squad, limb: Limb | null, grades: readonl
   if (squad === 'balsam')
     return { damage: 0, raised: none(), layers: 0, bared: false, broken: false, coated: false, swatted: 0 };
   const q = grades.reduce((n, g) => n + quality[g], 0) / Math.max(1, grades.length);
-  const w = worth(d, squad, limb, q);
+  const w = worth(d, squad, limb, q, arrives);
   const damage = Math.min(d.health, w.damage);
   d.health -= damage;
   d.open = null;
