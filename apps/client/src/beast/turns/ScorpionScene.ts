@@ -24,7 +24,7 @@ import {
 import { icon, type Lore, type Point } from './moves.ts';
 import { TurnScene } from './TurnScene.ts';
 import { COAT_NAMES, LIMB_NAMES } from './words.ts';
-import { coatArt } from './rig.ts';
+import { coatArt } from './body.ts';
 
 const LEARNED = 'beast-learned';
 const HER = 'أم العقارب';

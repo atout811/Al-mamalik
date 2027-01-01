@@ -54,8 +54,9 @@ import type { PadState } from './pad.ts';
 import { Theatre, near, WIDTH } from './theatre.ts';
 import { askOpinion } from './opinion.ts';
 import { choosePicks } from './pick.ts';
-import { ACTS, COAT_NAMES, LIMB_NAMES, NAMES } from './words.ts';
-import { coatArt, LIFTED, LIMP, mixClaw, REST, REST_TIP, Rig, SHUT, WIDE, type ClawPose } from './rig.ts';
+import { ACTS, COAT_NAMES, NAMES } from './words.ts';
+import { coatArt, mixClaw, type ClawPose, type Figure, type Layer, type PartWords } from './body.ts';
+import { Rig, SCORPION_WORDS } from './rig.ts';
 
 const SIZE = 1.45;
 /** The painted picture of what a squad does. */
@@ -71,19 +72,6 @@ const ICONS: Record<Squad, string> = {
 const GOOD = '#ffe27a';
 const FAIR = '#ffffff';
 const BAD = '#ff9a7a';
-/** What the front line says when it has caught her. */
-const CAUGHT: Record<Limb, string> = {
-  tail: 'مسكتوا ديلها!',
-  claws: 'كلّاباتها سابت!',
-  belly: 'بطنها مكشوفة!',
-};
-const BROKEN: Record<Limb, string> = {
-  tail: 'ديلها اتقطع!',
-  claws: 'كلّاباتها طارت!',
-  belly: 'بطنها اتكسرت!',
-};
-/** Her sting, up and forward: she will strike with it. */
-const HIGH_TIP = { x: 52, y: -58 } as const;
 /** In the trial the coats change every day, so all who play today meet the same scorpion. */
 export const season = (): number => {
   const asked = new URLSearchParams(location.search).get('d');
@@ -102,7 +90,7 @@ export class TurnScene extends Theatre implements Stage {
   protected gone = false;
   /** Beaten, but not for good: she gets away. */
   protected flees = false;
-  rig!: Rig;
+  rig!: Figure;
   men!: Men;
   fx!: Effects;
   protected ground!: Phaser.GameObjects.Graphics;
@@ -171,14 +159,16 @@ export class TurnScene extends Theatre implements Stage {
   /** The light of the day's end. */
   protected readonly late: number = 0x7d6a9c;
   protected readonly called: string = 'أم العقارب';
+  protected readonly parts: PartWords = SCORPION_WORDS;
+  /** What of her is over the soldiers now. */
+  private readonly over_ = new Set<Layer>();
 
   constructor(key = 'turns') {
     super(key);
   }
 
   preload(): void {
-    for (const p of ['body', 'rage', 'claw_left', 'claw_right', 'segment', 'stinger'])
-      this.load.image(`beast-${p}`, beastArt(p));
+    this.loadRig();
     this.load.image('turn-stage', beastArt('stage'));
     this.load.image('turn-storm', beastArt('storm'));
     this.load.image('turn-medal', beastArt('turns/medal'));
@@ -191,6 +181,15 @@ export class TurnScene extends Theatre implements Stage {
     for (const c of ['stone', 'fur', 'thorn'] satisfies Coat[])
       this.load.image(coatArt(c), beastArt(`coats/${c}`));
     loadGameArt(this, { groups: ['ui'] });
+  }
+
+  /** The creature of this fight. */
+  protected loadRig(): void {
+    for (const p of ['body', 'rage', 'claw_left', 'claw_right', 'segment', 'stinger'])
+      this.load.image(`beast-${p}`, beastArt(p));
+  }
+  protected makeRig(): Figure {
+    return new Rig(this);
   }
 
   create(): void {
@@ -206,11 +205,11 @@ export class TurnScene extends Theatre implements Stage {
     this.stage();
     this.ground = this.add.graphics();
     const low = this.add.container(0, 0);
-    this.rig = new Rig(this);
+    this.rig = this.makeRig();
     this.menBox = this.add.container(0, 0);
     const high = this.add.container(0, 0);
     this.fx = new Effects(this, this.clock, high, low);
-    this.world.add([this.ground, low, this.rig.tail, this.rig.body, this.rig.arms, this.menBox, high]);
+    this.world.add([this.ground, low, ...this.rig.order.map((l) => this.rig[l]), this.menBox, high]);
     this.men = new Men(
       this,
       this.menBox,
@@ -466,25 +465,25 @@ export class TurnScene extends Theatre implements Stage {
 
   /* ------------------------------------------------------------ camera */
 
-  /** Her tail lies behind her, or over the soldiers when it comes down. */
+  /** Her tail lies in its place on her, or over the soldiers when it comes down. */
   protected tailOver(over: boolean): void {
-    if (over) this.world.moveAbove(this.rig.tail, this.menBox);
-    else this.world.moveBelow(this.rig.tail, this.rig.body);
+    this.raise(over, 'tail');
   }
   protected clawsOver(over: boolean): void {
-    if (over) this.world.moveAbove(this.rig.arms, this.menBox);
-    else this.world.moveBelow(this.rig.arms, this.menBox);
+    this.raise(over, 'arms');
   }
   /** All of her in front of the soldiers, or behind them again. */
   protected herOver(over: boolean): void {
-    this.clawsOver(over);
-    if (over) {
-      this.world.moveAbove(this.rig.body, this.menBox);
-      this.world.moveAbove(this.rig.arms, this.rig.body);
-      return;
-    }
-    this.world.moveBelow(this.rig.body, this.rig.arms);
-    this.tailOver(false);
+    if (over) this.raise(true, 'body', 'arms');
+    else this.raise(false, 'tail', 'body', 'arms');
+  }
+  private raise(over: boolean, ...layers: readonly Layer[]): void {
+    for (const l of layers)
+      if (over) this.over_.add(l);
+      else this.over_.delete(l);
+    const { rig, world, menBox } = this;
+    for (const l of rig.order) if (!this.over_.has(l)) world.moveBelow(rig[l], menBox);
+    for (const l of [...rig.order].reverse()) if (this.over_.has(l)) world.moveAbove(rig[l], menBox);
   }
 
   /* ------------------------------------------------------------- pages */
@@ -519,7 +518,11 @@ export class TurnScene extends Theatre implements Stage {
   /** Which limb wears what, told before the choice. */
   protected worn() {
     const coats = coatsOf(season());
-    return LIMBS.map((l) => ({ art: coatArt(coats[l]), name: LIMB_NAMES[l], note: COAT_NAMES[coats[l]] }));
+    return LIMBS.map((l) => ({
+      art: coatArt(coats[l]),
+      name: this.parts.names[l],
+      note: COAT_NAMES[coats[l]],
+    }));
   }
 
   protected meet(): Duel {
@@ -544,9 +547,7 @@ export class TurnScene extends Theatre implements Stage {
     this.men.enlist(this.levy());
     this.men.form(260);
     const { rig } = this;
-    rig.image.setTexture('beast-body');
-    Object.assign(rig, { up: 0, roll: 0, chest: 0, strike: 0, tip: { ...REST_TIP } });
-    [rig.left, rig.right] = [{ ...REST }, { ...REST }];
+    rig.calm();
     rig.dress(this.duel.parts);
     this.herOver(false);
     this.place();
@@ -613,7 +614,8 @@ export class TurnScene extends Theatre implements Stage {
     const { rig, clock } = this;
     play('beastRoar');
     play('breach');
-    await this.claws(REST, WIDE, 220);
+    const { rest, wide } = rig.poses;
+    await this.claws(rest, wide, 220);
     rig.jolt = 1;
     void clock.tween(500, () => (this.cam.shake = 9), linear);
     for (let i = 0; i < 3; i++) {
@@ -627,7 +629,7 @@ export class TurnScene extends Theatre implements Stage {
       await clock.wait(140);
     }
     await clock.wait(180);
-    await this.claws(WIDE, REST, 260);
+    await this.claws(wide, rest, 260);
   }
 
   protected claws(from: Readonly<ClawPose>, to: Readonly<ClawPose>, ms: number): Promise<void> {
@@ -702,7 +704,7 @@ export class TurnScene extends Theatre implements Stage {
     if (target === 'claws' && this.duel.open !== 'claws') {
       const side = rig.side < 0 ? 'left' : 'right';
       const from = rig[side];
-      await clock.tween(260, (t) => (rig[side] = mixClaw(from, { dx: -8, dy: 6, turn: 34, size: 1.1 }, t)));
+      await clock.tween(260, (t) => (rig[side] = mixClaw(from, rig.poses.low, t)));
     }
   }
 
@@ -780,7 +782,7 @@ export class TurnScene extends Theatre implements Stage {
 
   /** Once, when she has lost enough: true if it was now. */
   protected async enrage(): Promise<boolean> {
-    if (!raging(this.duel) || this.rig.image.texture.key === 'beast-rage') return false;
+    if (!raging(this.duel) || this.rig.angry) return false;
     await this.look(this.home.x, this.home.y + 40, 1.3, 260);
     this.rig.rage();
     this.fx.sparks(this.rig.x, this.rig.y, 40, 0xff7a2a);
@@ -821,8 +823,9 @@ export class TurnScene extends Theatre implements Stage {
       this.fx.dust(rig.tipAt().x, rig.tipAt().y, 6, 50);
       this.cam.shake = 6;
     }
-    const arms = open === 'claws' ? LIMP : up === 'claws' ? LIFTED : open === 'belly' ? WIDE : REST;
-    const tip = up === 'tail' ? HIGH_TIP : REST_TIP;
+    const { limp, lifted, wide, rest } = rig.poses;
+    const arms = open === 'claws' ? limp : up === 'claws' ? lifted : open === 'belly' ? wide : rest;
+    const tip = up === 'tail' ? rig.tips.high : rig.tips.rest;
     const chest = open === 'belly' ? 1 : up === 'belly' ? 0.55 : 0;
     const roll = open === 'claws' ? 6 : open === 'belly' ? -6 : 0;
     const size = up === 'belly' ? SIZE * 1.05 : SIZE;
@@ -951,6 +954,7 @@ export class TurnScene extends Theatre implements Stage {
 
     // She breathes behind her claws: sometimes half open to tempt, without a ring, then bare for a moment.
     const baseL = rig.left;
+    const { rest: REST, shut: SHUT, wide: WIDE } = rig.poses;
     const closed = open ? baseL : SHUT;
     /** The moments at which the ring is shut. */
     const chances: number[] = [];
@@ -1234,15 +1238,13 @@ export class TurnScene extends Theatre implements Stage {
     if (limb === 'tail') {
       this.pinnedTail = false;
       rig.strike = 0;
-      rig.tip = { ...REST_TIP };
+      rig.tip = { ...rig.tips.rest };
       this.tailOver(false);
-      for (let i = 0; i < 9; i++) fly('beast-segment', at.x + (i - 4) * 9, at.y - 20 - i * 10, 34);
-      fly('beast-stinger', at.x, at.y - 10, 30);
-    } else if (limb === 'claws') {
-      fly('beast-claw_left', rig.x - 100, rig.y + 40, 90);
-      fly('beast-claw_right', rig.x + 100, rig.y + 40, 90);
-    } else for (let i = 0; i < 4; i++) fx.put(FX.rocks, at.x, at.y, { size: 120 + i * 30, life: 500 });
-    fx.word(near(at.x, 130), at.y - 84, BROKEN[limb], GOOD, 34, 1200);
+    }
+    for (const p of rig.shards(limb, at)) fly(p.key, p.x, p.y, p.size);
+    if (limb === 'belly')
+      for (let i = 0; i < 4; i++) fx.put(FX.rocks, at.x, at.y, { size: 120 + i * 30, life: 500 });
+    fx.word(near(at.x, 130), at.y - 84, this.parts.broken[limb], GOOD, 34, 1200);
     await clock.wait(330);
     clock.scale = 1;
   }
@@ -1300,8 +1302,8 @@ export class TurnScene extends Theatre implements Stage {
         await clock.until(when - 30);
         const spot = this.onGlass({ x: at.x, y: at.y - 14 });
         const why = {
-          sting: 'الدايرة قفلت وديلها نازل',
-          claw: 'الدايرة قفلت وكلّابتها نازلة',
+          sting: this.parts.sting,
+          claw: this.parts.claw,
           dive: 'الدايرة قفلت وطالعة من تحتكم',
         };
         early = false;
@@ -1370,7 +1372,7 @@ export class TurnScene extends Theatre implements Stage {
       }
       await this.stance();
     } else {
-      this.fx.word(WIDTH / 2, this.home.y + 130, CAUGHT[open], GOOD, 38, 1000);
+      this.fx.word(WIDTH / 2, this.home.y + 130, this.parts.caught[open], GOOD, 38, 1000);
       men.form(150);
       // Whoever does not hold her down rejoices.
       men.cheer(men.standing().filter((m) => m.clip !== 'kneel'));
@@ -1455,11 +1457,11 @@ export class TurnScene extends Theatre implements Stage {
     for (const [i, blow] of blows.entries()) {
       const at = { x: this.laneX(blow.lane), y: this.front - 2 };
       const aim = rig.toLocal(at);
-      const up = { x: 34 + blow.lane * 14, y: -118 };
+      const up = { x: rig.tips.ready.x + blow.lane * 14, y: rig.tips.ready.y };
       const shade = { x: at.x, y: at.y + 6, r: 20, dark: 0 };
       this.shades = [shade];
       play('sandPit');
-      void this.claws(rig.left, { ...REST, turn: 24, dy: -8 }, 400);
+      void this.claws(rig.left, rig.poses.brace, 400);
       const rise = i ? 380 : 620;
       void clock.tween(rise, (t) => {
         shade.dark = 0.3 * t;
@@ -1541,10 +1543,7 @@ export class TurnScene extends Theatre implements Stage {
       const when = start + blow.at;
       const at = { x: this.laneX(blow.lane * 0.75), y: this.front - 4 };
       // The claw stays on her shoulder: she throws her whole body at the line to bring it there.
-      const high: ClawPose = { dx: -4, dy: -10, turn: 96, size: 1.08 };
-      const drawn: ClawPose = { dx: -8, dy: -16, turn: 138, size: 1.14 };
-      const hit: ClawPose = { dx: 4, dy: 2, turn: 6, size: 1.16 };
-      const past: ClawPose = { dx: 12, dy: 0, turn: -52, size: 1.14 };
+      const { high, drawn, hit, past, off, rest } = rig.poses;
       const near = { y: Math.max(home.y + 34, this.front - 168), size: 1.7 };
       const body = (to: { y: number; size: number }, ms: number, ease = inOut) => {
         const from = { y: rig.y, size: rig.size };
@@ -1571,7 +1570,7 @@ export class TurnScene extends Theatre implements Stage {
       await clock.until(when - tell);
       // The sign: the claw gleams and is pulled right back.
       this.warnOf(blow, start, at);
-      const gleam = { x: rig.x + (blow.right ? 92 : -92) * rig.size, y: rig.y - 76 * rig.size };
+      const gleam = rig.gleamAt(blow.right ? 1 : -1);
       this.fx.put(FX.spark, gleam.x, gleam.y, { size: 120, life: 420, spin: 3, add: true });
       play('draw');
       shade.dark = 0.4;
@@ -1585,12 +1584,12 @@ export class TurnScene extends Theatre implements Stage {
       last = await landed;
       met.push(last);
       this.shades = [];
-      if (last === 'perfect') void move(hit, { ...high, turn: 128 }, 180, outCubic);
+      if (last === 'perfect') void move(hit, off, 180, outCubic);
       else {
         this.fx.put(FX.slash, at.x, at.y - 24, { size: 210, life: 240, turn: blow.right ? 2.6 : 0.4 });
         // The same claw may already be on its way up for the next blow.
         if (blows[i + 1]?.right !== blow.right)
-          void move(hit, past, 130, outCubic).then(() => move(past, REST, 260));
+          void move(hit, past, 130, outCubic).then(() => move(past, rest, 260));
       }
       // Off the shields she is thrown back, else she draws back by herself.
       await body({ y: home.y, size: SIZE }, last === 'perfect' ? 200 : 260, outCubic);
@@ -1600,11 +1599,12 @@ export class TurnScene extends Theatre implements Stage {
     if (!this.holds('claw', met)) return;
     // She reels, claws hanging and chest bare.
     const [l, r, lean] = [rig.left, rig.right, rig.roll];
+    const { reel } = rig.poses;
     this.cam.shake = 7;
     play('hit');
     await clock.tween(360, (t) => {
-      rig.left = mixClaw(l, { dx: -4, dy: 8, turn: 22, size: 1 }, t);
-      rig.right = mixClaw(r, { dx: -4, dy: 10, turn: 30, size: 1 }, t);
+      rig.left = mixClaw(l, reel[0], t);
+      rig.right = mixClaw(r, reel[1], t);
       rig.roll = lean + (9 - lean) * t;
       rig.chest = 0.6 * t;
     });
@@ -1616,7 +1616,7 @@ export class TurnScene extends Theatre implements Stage {
     const at = { x: WIDTH / 2, y: this.front + 16 };
     play('sandPit');
     fx.dust(home.x, home.y + 80, 10, 110, 76);
-    void this.claws(rig.left, SHUT, 260);
+    void this.claws(rig.left, rig.poses.shut, 260);
     await clock.tween(520, (t) => (rig.up = 1 - t), inCubic);
     fx.dust(home.x, home.y + 80, 8, 90, 70);
     await clock.wait(200);
@@ -1647,7 +1647,7 @@ export class TurnScene extends Theatre implements Stage {
     void clock.tween(blow.tell, () => (this.cam.shake = 5), linear);
     await clock.tween(blow.tell - 90, (t) => (this.crack = t));
     const from = { x: at.x, y: at.y - 74 };
-    Object.assign(rig, { ...from, size: 1.25, left: { ...WIDE }, right: { ...WIDE } });
+    Object.assign(rig, { ...from, size: 1.25, left: { ...rig.poses.wide }, right: { ...rig.poses.wide } });
     void clock.tween(80, (t) => (rig.up = 0.5 * t));
     const grade = await guard(blow, at, 170);
     this.crack = 0;
@@ -1709,15 +1709,17 @@ export class TurnScene extends Theatre implements Stage {
       play('burst');
       play('beastDie');
       const from = { left: rig.left, right: rig.right, roll: rig.roll, tip: { ...rig.tip } };
+      const { dead } = rig.poses;
+      const down = rig.tips.dead;
       rig.strike = 0;
       this.tailOver(false);
       await clock.tween(700, (t) => {
-        rig.left = mixClaw(from.left, { dx: 0, dy: 10, turn: -14, size: 1 }, t);
-        rig.right = mixClaw(from.right, { dx: 0, dy: 12, turn: -18, size: 1 }, t);
+        rig.left = mixClaw(from.left, dead[0], t);
+        rig.right = mixClaw(from.right, dead[1], t);
         // From her back she rolls over once more.
         rig.roll = from.roll + ((Math.abs(from.roll) > 90 ? 376 : 16) - from.roll) * t;
         rig.y = this.home.y + 30 * t;
-        rig.tip = { x: from.tip.x + (130 - from.tip.x) * t, y: from.tip.y + (58 - from.tip.y) * t };
+        rig.tip = { x: from.tip.x + (down.x - from.tip.x) * t, y: from.tip.y + (down.y - from.tip.y) * t };
         rig.chest = 1 - t;
       });
       clock.scale = 1;

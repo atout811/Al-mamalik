@@ -1,36 +1,49 @@
 /** The scorpion's painted parts, moved by the fight in turns. The scene sets the pose; `draw` puts every part in place. */
 import Phaser from 'phaser';
-import type { Coat, Duel, Limb } from './duel.ts';
+import { Figure, type Layer, type PartWords, type Poses, type Shard, type Tips } from './body.ts';
+import type { Limb } from './duel.ts';
 import { FX, FX_KEY } from './fx.ts';
-import { onHer, placeOn, tailPoints } from './shape.ts';
+import { onHer, runOf, tailPoints } from './shape.ts';
+import { LIMB_NAMES } from './words.ts';
 
-export interface ClawPose {
-  dx: number;
-  dy: number;
-  /** Degrees; positive opens the claw outwards on both sides. */
-  turn: number;
-  size: number;
-}
-export const REST: Readonly<ClawPose> = { dx: 0, dy: 0, turn: 4, size: 1 };
-/** Both claws folded over her chest. */
-export const SHUT: Readonly<ClawPose> = { dx: 14, dy: 2, turn: -36, size: 1.02 };
-/** Thrown wide: the chest is bare. */
-export const WIDE: Readonly<ClawPose> = { dx: -4, dy: -8, turn: 82, size: 1.02 };
+const REST = { dx: 0, dy: 0, turn: 4, size: 1 } as const;
+const POSES: Poses = {
+  rest: REST,
+  shut: { dx: 14, dy: 2, turn: -36, size: 1.02 },
+  wide: { dx: -4, dy: -8, turn: 82, size: 1.02 },
+  limp: { dx: 2, dy: 14, turn: 2, size: 1 },
+  lifted: { dx: -4, dy: -10, turn: 112, size: 1.1 },
+  brace: { ...REST, turn: 24, dy: -8 },
+  high: { dx: -4, dy: -10, turn: 96, size: 1.08 },
+  drawn: { dx: -8, dy: -16, turn: 138, size: 1.14 },
+  hit: { dx: 4, dy: 2, turn: 6, size: 1.16 },
+  past: { dx: 12, dy: 0, turn: -52, size: 1.14 },
+  off: { dx: -4, dy: -10, turn: 128, size: 1.08 },
+  low: { dx: -8, dy: 6, turn: 34, size: 1.1 },
+  hang: { dx: -4, dy: 12, turn: 26, size: 1 },
+  reel: [
+    { dx: -4, dy: 8, turn: 22, size: 1 },
+    { dx: -4, dy: 10, turn: 30, size: 1 },
+  ],
+  dead: [
+    { dx: 0, dy: 10, turn: -14, size: 1 },
+    { dx: 0, dy: 12, turn: -18, size: 1 },
+  ],
+};
+const TIPS: Tips = {
+  rest: { x: 92, y: -52 },
+  high: { x: 52, y: -58 },
+  ready: { x: 34, y: -118 },
+  dead: { x: 130, y: 58 },
+};
+export const SCORPION_WORDS: PartWords = {
+  names: LIMB_NAMES,
+  caught: { tail: 'مسكتوا ديلها!', claws: 'كلّاباتها سابت!', belly: 'بطنها مكشوفة!' },
+  broken: { tail: 'ديلها اتقطع!', claws: 'كلّاباتها طارت!', belly: 'بطنها اتكسرت!' },
+  sting: 'الدايرة قفلت وديلها نازل',
+  claw: 'الدايرة قفلت وكلّابتها نازلة',
+};
 
-const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-export const mixClaw = (a: Readonly<ClawPose>, b: Readonly<ClawPose>, t: number): ClawPose => ({
-  dx: mix(a.dx, b.dx, t),
-  dy: mix(a.dy, b.dy, t),
-  turn: mix(a.turn, b.turn, t),
-  size: mix(a.size, b.size, t),
-});
-
-/** A caught claw hangs. */
-export const LIMP: Readonly<ClawPose> = { dx: 2, dy: 14, turn: 2, size: 1 };
-/** Up and drawn back: she will strike with it. */
-export const LIFTED: Readonly<ClawPose> = { dx: -4, dy: -10, turn: 112, size: 1.1 };
-
-export const coatArt = (coat: Coat) => `turn-coat-${coat}`;
 /** Where the pieces of a coat lie: along the tail, along a claw, over the chest. The last one falls first. */
 const ON_TAIL = [0.5, 0.68, 0.86] as const;
 /** From its shoulder, by side: the left claw is a pincer, the right one a blade. */
@@ -52,54 +65,27 @@ const ON_BELLY = [
   { x: 0, y: 30 },
   { x: 0, y: 13 },
 ] as const;
-interface Piece {
-  readonly limb: Limb;
-  /** Its place in the coat, from the one that falls last. */
-  readonly layer: number;
-  readonly side: -1 | 0 | 1;
-  readonly im: Phaser.GameObjects.Image;
-}
-
 const SEGMENTS = 15;
 /** Stretched out, the tail shows more plates, so they never part. */
 const PLATES = 30;
 const PLATE_GAP = 15;
 const BODY = 200;
-export const REST_TIP = { x: 92, y: -52 } as const;
 
-export class Rig {
-  x = 0;
-  y = 0;
-  size = 1.45;
-  /** 1 = all of her above the sand, 0 = gone. */
-  up = 1;
-  /** Degrees: 180 lies on her back. */
-  roll = 0;
-  left: ClawPose = { ...REST };
-  right: ClawPose = { ...REST };
-  /** Where the sting is, from her middle, in her own measure. */
-  tip = { x: REST_TIP.x as number, y: REST_TIP.y as number };
-  strike = 0;
-  /** How bare and bright the chest is, 0..1. */
-  chest = 0;
-  /** Limbs that are off for good. */
-  readonly lost = new Set<Limb>();
-  /** The claw that is aimed at. */
-  side: -1 | 1 = 1;
-  jolt = 0;
+export class Rig extends Figure {
   readonly body: Phaser.GameObjects.Container;
   readonly tail: Phaser.GameObjects.Container;
   readonly arms: Phaser.GameObjects.Container;
-  readonly image: Phaser.GameObjects.Image;
+  readonly order: readonly [Layer, Layer, Layer] = ['tail', 'body', 'arms'];
+  private readonly image: Phaser.GameObjects.Image;
   private readonly glow: Phaser.GameObjects.Image;
   private readonly parts: Phaser.GameObjects.Image[];
-  readonly stinger: Phaser.GameObjects.Image;
+  private readonly stinger: Phaser.GameObjects.Image;
   private readonly claws: Phaser.GameObjects.Image[];
   /** The wound where her chest was. */
   private readonly wound: Phaser.GameObjects.Image;
-  private pieces: Piece[] = [];
 
-  constructor(private readonly scene: Phaser.Scene) {
+  constructor(scene: Phaser.Scene) {
+    super(scene, POSES, TIPS, { tail: 42, belly: 60, claws: 38 });
     const make = (key: string, width: number, ox = 0.5, oy = 0.5) => {
       const im = new Phaser.GameObjects.Image(scene, 0, 0, key).setOrigin(ox, oy);
       return im.setScale(width / im.width);
@@ -117,53 +103,28 @@ export class Rig {
     this.arms = scene.add.container(0, 0, this.claws);
   }
 
-  rage(): void {
-    this.image.setTexture('beast-rage');
+  protected skin(angry: boolean): void {
+    this.image.setTexture(angry ? 'beast-rage' : 'beast-body');
   }
 
-  /** Whole again, each limb in its coat. */
-  dress(parts: Duel['parts']): void {
-    for (const p of this.pieces) p.im.destroy();
-    this.pieces = [];
-    this.lost.clear();
-    const add = (
-      limb: Limb,
-      layer: number,
-      side: Piece['side'],
-      size: number,
-      to: Phaser.GameObjects.Container,
-    ) => {
-      const im = new Phaser.GameObjects.Image(this.scene, 0, 0, coatArt(parts[limb].coat));
-      to.add(im.setDisplaySize(size, size));
-      this.pieces.push({ limb, layer, side, im });
-    };
-    for (let i = 0; i < parts.tail.layers; i++) add('tail', i, 0, 42, this.tail);
-    for (let i = 0; i < parts.belly.layers; i++) add('belly', i, 0, 60, this.body);
-    for (const side of [-1, 1] as const)
-      for (let i = 0; i < parts.claws.layers; i++) add('claws', i, side, 38, this.arms);
+  shards(limb: Limb, at: { x: number; y: number }): readonly Shard[] {
+    if (limb === 'tail')
+      return [
+        ...Array.from({ length: 9 }, (_, i) => ({
+          key: 'beast-segment',
+          x: at.x + (i - 4) * 9,
+          y: at.y - 20 - i * 10,
+          size: 34,
+        })),
+        { key: 'beast-stinger', x: at.x, y: at.y - 10, size: 30 },
+      ];
+    if (limb === 'belly') return [];
+    return [
+      { key: 'beast-claw_left', x: this.x - 100, y: this.y + 40, size: 90 },
+      { key: 'beast-claw_right', x: this.x + 100, y: this.y + 40, size: 90 },
+    ];
   }
 
-  /** Pieces of the coat fall until so many layers are left; tells where they were, on the field. */
-  shed(limb: Limb, left: number): { x: number; y: number }[] {
-    const gone = this.pieces.filter((p) => p.limb === limb && p.layer >= left);
-    this.pieces = this.pieces.filter((p) => !gone.includes(p));
-    return gone.map(({ im }) => {
-      const m = im.getWorldTransformMatrix();
-      const world = im.parentContainer.parentContainer.getWorldTransformMatrix().invert();
-      const at = world.transformPoint(m.tx, m.ty);
-      im.destroy();
-      return { x: at.x, y: at.y };
-    });
-  }
-
-  /** A point on the field, in her own measure. */
-  toLocal(p: { x: number; y: number }): { x: number; y: number } {
-    return { x: (p.x - this.x) / this.size, y: (p.y - this.y) / this.size };
-  }
-  /** A place on her body, on the field, however she lies. */
-  at(x: number, y: number): { x: number; y: number } {
-    return placeOn(this, x, y);
-  }
   /** The middle of her chest, on the field. */
   chestAt(): { x: number; y: number } {
     return this.at(0, 22);
@@ -197,8 +158,8 @@ export class Rig {
   holds(p: { x: number; y: number }): boolean {
     return onHer(this, p);
   }
-  tipAt(): { x: number; y: number } {
-    return { x: this.x + this.tip.x * this.size, y: this.y + this.tip.y * this.size };
+  gleamAt(side: -1 | 1): { x: number; y: number } {
+    return { x: this.x + side * 92 * this.size, y: this.y - 76 * this.size };
   }
 
   draw(now: number, dt: number): void {
@@ -263,11 +224,7 @@ export class Rig {
       y: this.tip.y + Math.cos(now / 430) * 3 * sway,
     };
     const curve = { x: 0, y: 0, tip, strike: this.strike };
-    const rough = tailPoints(curve, 12);
-    const run = rough.reduce((sum, p, i) => {
-      const q = rough[i - 1];
-      return q ? sum + Math.hypot(p.x - q.x, p.y - q.y) : 0;
-    }, 0);
+    const run = runOf(tailPoints(curve, 12));
     const count = Math.max(SEGMENTS, Math.min(PLATES, Math.round(run / PLATE_GAP)));
     const points = tailPoints(curve, count);
     const cut = this.lost.has('tail');

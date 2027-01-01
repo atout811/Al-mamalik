@@ -40,15 +40,31 @@ function tailCurve(p: Tail, t: number): Point {
   const a = { x: p.x, y: p.y - 44 };
   const b = { x: p.x + 36 + p.strike * 60, y: p.y - 138 };
   const c = { x: p.tip.x + 10 + p.strike * 70, y: p.tip.y - 68 - p.strike * Math.min(110, far * 0.32) };
-  const u = 1 - t;
-  const at = (i: 'x' | 'y') =>
-    u ** 3 * a[i] + 3 * u * u * t * b[i] + 3 * u * t * t * c[i] + t ** 3 * p.tip[i];
-  return { x: at('x'), y: at('y') };
+  return cubic(a, b, c, p.tip)(t);
 }
 
 /** `count` + 1 points at equal distances along the tail, so its plates never bunch up or part. */
-export function tailPoints(p: Tail, count: number): Point[] {
-  const fine = Array.from({ length: 49 }, (_, i) => tailCurve(p, i / 48));
+export const tailPoints = (p: Tail, count: number): Point[] => spread((t) => tailCurve(p, t), count);
+
+/** A cubic curve through its four points. */
+export const cubic =
+  (a: Point, b: Point, c: Point, d: Point) =>
+  (t: number): Point => {
+    const u = 1 - t;
+    const at = (i: 'x' | 'y') => u ** 3 * a[i] + 3 * u * u * t * b[i] + 3 * u * t * t * c[i] + t ** 3 * d[i];
+    return { x: at('x'), y: at('y') };
+  };
+
+/** How long the line through these points is. */
+export const runOf = (points: readonly Point[]): number =>
+  points.reduce((sum, p, i) => {
+    const q = points[i - 1];
+    return q ? sum + Math.hypot(p.x - q.x, p.y - q.y) : 0;
+  }, 0);
+
+/** `count` + 1 points at equal distances along any curve. */
+export function spread(curve: (t: number) => Point, count: number): Point[] {
+  const fine = Array.from({ length: 49 }, (_, i) => curve(i / 48));
   const run = [0];
   for (let i = 1; i < fine.length; i++) {
     const [a, b] = [fine[i - 1], fine[i]] as [Point, Point];

@@ -10,7 +10,7 @@ import { beat, DUEL, type Grade, type Squad } from './duel.ts';
 import { FX, FX_KEY, type Effects } from './fx.ts';
 import type { Man, Men } from './men.ts';
 import type { Gesture, Pad } from './pad.ts';
-import type { Rig } from './rig.ts';
+import { mixClaw, type Figure } from './body.ts';
 
 export type Point = { x: number; y: number };
 /** What is shown once, the first time it comes up. */
@@ -689,17 +689,11 @@ export async function healing(s: Stage): Promise<void> {
 }
 
 /** Her blow is broken off: she goes down on one side, and the limb lies open. */
-export async function topple(s: Stage & { readonly rig: Rig }, side: -1 | 1): Promise<void> {
+export async function topple(s: Stage & { readonly rig: Figure }, side: -1 | 1): Promise<void> {
   const { clock, rig, fx, home } = s;
   void s.look(home.x, home.y + 60, 1.2, 260);
   const claws = [rig.left, rig.right] as const;
-  const hang = { dx: -4, dy: 12, turn: 26, size: 1 };
-  const blend = (a: typeof hang, t: number) => ({
-    dx: a.dx + (hang.dx - a.dx) * t,
-    dy: a.dy + (hang.dy - a.dy) * t,
-    turn: a.turn + (hang.turn - a.turn) * t,
-    size: 1,
-  });
+  const { hang } = rig.poses;
   await clock.tween(240, (t) => (rig.roll = -side * 7 * t), inOut);
   await clock.tween(
     260,
@@ -707,8 +701,8 @@ export async function topple(s: Stage & { readonly rig: Rig }, side: -1 | 1): Pr
       rig.roll = -side * 7 + side * 24 * t;
       rig.y = home.y + 24 * t;
       rig.chest = 0.7 * t;
-      rig.left = blend(claws[0], t);
-      rig.right = blend(claws[1], t);
+      rig.left = mixClaw(claws[0], hang, t);
+      rig.right = mixClaw(claws[1], hang, t);
     },
     inCubic,
   );
