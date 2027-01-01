@@ -81,7 +81,7 @@ export const islandsMapMaker: MapMaker = generateIslandsMap;
 /** Districts between rivers, 3 to 20 players: the map of new seasons since 2027-01-01. */
 export const districtsMapMaker: MapMaker = generateDistrictsMap;
 
-/** What a new season in a real room gets. Hesham opened the districts map, the assault and the den on 2027-01-01. */
+/** What a new season in a real room gets. Hesham opened all of it but the skills on 2027-01-01. */
 export const LIVE_SEASON = {
   makeMap: districtsMapMaker,
   landmarks: true,
@@ -92,15 +92,15 @@ export const LIVE_SEASON = {
   assault: true,
   /** Only with `assault`. */
   den: true,
-  /** Resources from playing (ECO-03), being built since 2027-01-01; closed until Hesham opens it. */
-  activeEconomy: false,
-  /** The scorpion in turns, twice in a season. Built 2027-01-01; closed until Hesham opens it. */
-  beasts: false,
-  /** Only with `assault`. Closed until Hesham opens it. */
-  powers: false,
+  /** Resources from playing (ECO-03). Opened by Hesham on 2027-01-01, with the two below. */
+  activeEconomy: true,
+  /** The scorpion in turns, twice in a season. */
+  beasts: true,
+  /** The corridors and the power at their end. Only with `assault`. */
+  powers: true,
   /** 60 soldiers in every capital on the first day (Hesham, 2027-01-01). */
   startSoldiers: true,
-  /** Only with `assault`. Closed until Hesham opens it. */
+  /** Only with `assault`. Put off by Hesham (2027-01-01) until the rest is finished. */
   skills: false,
 } as const;
 
