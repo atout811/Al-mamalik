@@ -8,6 +8,8 @@ import { setBattleMusic } from '../ui/sound.ts';
 import { AssaultScene } from './AssaultScene.ts';
 import { DenScene } from '../beast/den/DenScene.ts';
 import type { DenFight } from '../beast/den/fight.ts';
+import { CampsScene } from '../camps/CampsScene.ts';
+import type { CampsHost } from '../camps/host.ts';
 import type { HuntFight } from '../beast/hunt.ts';
 import { ScorpionScene } from '../beast/turns/ScorpionScene.ts';
 import type { WalkHost } from '../beast/storm/host.ts';
@@ -19,6 +21,7 @@ import { PlanScene, type Defence } from './PlanScene.ts';
 export type AssaultShown =
   | { readonly fight: Fight }
   | { readonly den: DenFight }
+  | { readonly camps: CampsHost }
   | { readonly defence: Defence }
   | { readonly hunt: HuntFight }
   | { readonly walk: WalkHost };
@@ -65,19 +68,20 @@ export function AssaultGame({ shown }: { shown: AssaultShown }) {
             g.scene.add('assault', AssaultScene, false);
             g.scene.add('plan', PlanScene, false);
             g.scene.add('den', DenScene, false);
+            g.scene.add('camps', CampsScene, false);
             g.scene.add('scorpion', ScorpionScene, false);
             g.scene.add('storm-stage', StormStage, false);
             g.scene.add('storm-beast', StormBeast, false);
             if ('fight' in what) g.scene.start('assault', what.fight);
             else if ('den' in what) g.scene.start('den', what.den);
+            else if ('camps' in what) g.scene.start('camps', what.camps);
             else if ('hunt' in what) g.scene.start('scorpion', what.hunt);
             else if ('walk' in what) g.scene.start('storm-stage', { host: what.walk });
             else g.scene.start('plan', what.defence);
           },
         },
       });
-      // Read by the browser checks of a local playtest.
-      if (import.meta.env.DEV) Object.assign(window, { __battle: game });
+      if (import.meta.env.DEV) (window as unknown as { __fight?: Phaser.Game }).__fight = game;
       fit();
     };
     fit();

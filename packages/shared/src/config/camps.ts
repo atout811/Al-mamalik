@@ -12,7 +12,12 @@ export const CAMPS = {
   army: 100,
   tries: { everyHours: 2, most: 12, first: 6 },
   /** One prize, the same for every kingdom: it grows by the hour from the first to the last of the season. */
-  prize: { from: 500, to: 900 },
+  prize: {
+    from: 500,
+    to: 900,
+    /** How many of them the beast is worth to an average fighter. */
+    beast: 5,
+  },
   kinds: {
     small: { tries: 1, pays: 1 },
     medium: { tries: 2, pays: 2.6 },

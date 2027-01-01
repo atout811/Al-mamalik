@@ -43,6 +43,7 @@ export const {
   SPOTS,
   squadsOf,
   standing,
+  start,
   stands,
   steadied,
   takeBlow,

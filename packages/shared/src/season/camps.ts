@@ -60,8 +60,14 @@ export interface CampOffer {
   /** The strong one was won today: it is back then. */
   readonly backAt: number | null;
 }
-const spread = (total: number): StockCost =>
-  Object.fromEntries(STOCK_RESOURCES.map((r) => [r, Math.round(total / STOCK_RESOURCES.length)]));
+const spread = (total: number): Record<StockResource, number> =>
+  Object.fromEntries(STOCK_RESOURCES.map((r) => [r, Math.round(total / STOCK_RESOURCES.length)])) as Record<
+    StockResource,
+    number
+  >;
+/** What the beast pays an average fighter, in the same coin as the camps. */
+export const beastPrizeAt = (startsAt: number, endsAt: number, now: number): Record<StockResource, number> =>
+  spread(CAMPS.prize.beast * prizeAt(startsAt, endsAt, now));
 
 /**
  * What stands there now. `won`: how many camps this kingdom has won at each slot, which moves the slot to its next camp,

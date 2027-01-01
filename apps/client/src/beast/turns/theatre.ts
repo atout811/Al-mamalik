@@ -372,7 +372,7 @@ export abstract class Theatre extends Phaser.Scene {
             count,
             text(20, arDigits(men), 16, COLORS.cream).setX(rim),
             text(99, NAMES[squad], 21, COLORS.ink, true),
-            text(121, note, n < 4 ? 13 : 11, alarm ? '#a32a20' : COLORS.inkSoft),
+            text(119, note, 13, alarm ? '#a32a20' : COLORS.inkSoft),
           ]);
         box.add(c);
         if (off) {

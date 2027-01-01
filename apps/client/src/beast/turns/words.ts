@@ -13,10 +13,10 @@ export const NAMES: Record<Squad, string> = {
 };
 /** On the card in the fight. */
 export const ACTS: Record<Squad, string> = {
-  sanad: 'هيقف قدام',
-  sakhr: 'هيقف قدام',
-  haddam: 'هيقف قدام',
-  barq: 'هيقف قدام',
+  sanad: 'قدام',
+  sakhr: 'قدام',
+  haddam: 'قدام',
+  barq: 'قدام',
   balsam: 'علاج',
   shoela: 'من بعيد',
   watar: 'من بعيد',

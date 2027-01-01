@@ -57,10 +57,10 @@ const { values } = parseArgs({
     powers: { type: 'boolean' },
     /** With --powers: every kingdom has all four from the start, to see them in battles. */
     'all-powers': { type: 'boolean' },
+    /** Resources come from playing: the camps, the chest, half of the production. */
+    active: { type: 'boolean' },
     /** Scorpion event, with --landmarks: the storm rises this many minutes after the season starts. */
     beast: { type: 'string' },
-    /** Resources that come from playing: camps, tries and chests. */
-    active: { type: 'boolean' },
     /** With --landmarks: the scorpion comes on her own days. */
     beasts: { type: 'boolean' },
     'starts-at': { type: 'string' },

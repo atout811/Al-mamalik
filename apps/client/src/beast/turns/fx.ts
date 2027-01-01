@@ -244,7 +244,8 @@ export class Effects {
       b.vx *= 1 - Math.min(0.5, dt / 500);
       const words = b.o instanceof Phaser.GameObjects.Text;
       const pop = words
-        ? 1 + Math.max(0, 1 - t * 7) * 0.9
+        ? // Wide words open less, so their ends stay on the screen.
+          Math.min(1 + Math.max(0, 1 - t * 7) * 0.9, Math.max(1, 372 / b.o.width))
         : (b.from + (b.to - b.from) * (1 - (1 - t) ** 2)) / b.o.scaleX;
       b.o.setPosition(b.x, b.y).setAlpha(b.alpha * (t < 0.55 ? 1 : 1 - (t - 0.55) / 0.45));
       if (words) b.o.setScale(pop);

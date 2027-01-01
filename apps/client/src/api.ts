@@ -1,6 +1,10 @@
 import type {
   assault,
   AssaultEnd,
+  CampEnd,
+  CampOpening,
+  CampOrdersCommand,
+  OpenCampCommand,
   AssaultOpening,
   AssaultStartCommand,
   DenOpening,
@@ -216,6 +220,14 @@ const realApi = {
     request<{ saved: number }>('POST', `/rooms/${roomId}/assaults/orders`, body),
   finishAssault: (roomId: string, body: WaitingOrdersCommand) =>
     request<AssaultEnd>('POST', `/rooms/${roomId}/assaults/finish`, body),
+  startCamp: (roomId: string, body: OpenCampCommand) =>
+    request<CampOpening>('POST', `/rooms/${roomId}/camps/start`, body),
+  saveCamp: (roomId: string, body: CampOrdersCommand) =>
+    request<{ saved: number }>('POST', `/rooms/${roomId}/camps/orders`, body),
+  finishCamp: (roomId: string, body: CampOrdersCommand) =>
+    request<CampEnd>('POST', `/rooms/${roomId}/camps/finish`, body),
+  openChest: (roomId: string, chestId: string) =>
+    request<unknown>('POST', `/rooms/${roomId}/chests/${chestId}/open`, {}),
   defence: (roomId: string) => request<DefencePlansView>('GET', `/rooms/${roomId}/defence`),
   saveDefence: (roomId: string, body: { regionId: string | null; plan: assault.Plan | null }) =>
     request<DefencePlansView>('PUT', `/rooms/${roomId}/defence`, body),

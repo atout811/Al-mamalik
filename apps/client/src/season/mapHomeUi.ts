@@ -11,12 +11,19 @@ import { ICON, iconKey, NAV_ICONS } from '../ui/gameArt.ts';
 export type HomeUiState = {
   /** Free builders on the badge; 0 hides the button. */
   builders: number;
+  /** Tries on the camps' badge; null: a season without camps. */
+  tries?: number | null;
   /** "المركز 1 · باقي 5 أيام"; null hides the chip. */
   season: string | null;
   /** Bottom of the resource bar, CSS px. */
   top: number;
 };
-export type HomeUiHandlers = { onBuild: () => void; onWorld: () => void; onSeason: () => void };
+export type HomeUiHandlers = {
+  onCamps: () => void;
+  onBuild: () => void;
+  onWorld: () => void;
+  onSeason: () => void;
+};
 
 const D = 54;
 /** Disc plus its name tag. */
@@ -32,11 +39,14 @@ const inside = (b: Box, x: number, y: number) => x >= b.x && x <= b.x + b.w && y
 export function homeUiLayout(w: number, h: number, lift: number, top: number) {
   const x = w - EDGE - D - 4;
   const world: Box = { x, y: h - lift - GAP - HOME_BTN_H, w: D + 4, h: HOME_BTN_H };
-  return { world, build: { ...world, y: world.y - GAP - HOME_BTN_H }, chip: { x: EDGE, y: top + 6 } };
+  const up = (n: number): Box => ({ ...world, y: world.y - n * (GAP + HOME_BTN_H) });
+  return { world, build: up(1), camps: up(2), chip: { x: EDGE, y: top + 6 } };
 }
 
 export class MapHomeUi {
   private readonly build: Phaser.GameObjects.Container;
+  private readonly camps: Phaser.GameObjects.Container;
+  private readonly left: Phaser.GameObjects.Text;
   private readonly world: Phaser.GameObjects.Container;
   private readonly chip: Phaser.GameObjects.Container;
   private readonly badge: Phaser.GameObjects.Text;
@@ -61,13 +71,17 @@ export class MapHomeUi {
     this.badge = this.text(9, 9, '', 12, COLORS.cream);
     build.c.add([disc, this.badge]);
     this.build = build.c;
+    const camps = this.button(iconKey(ICON.sword), 'معسكرات');
+    this.left = this.text(9, 9, '', 12, COLORS.cream);
+    camps.c.add([scene.add.circle(9, 9, 11, 0xb8453b).setStrokeStyle(2, 0xf4ead2), this.left]);
+    this.camps = camps.c;
     const world = this.button(NAV_ICONS.map, 'العالم');
     this.world = world.c;
     this.worldName = world;
     this.chipBg = scene.add.graphics();
     this.chipText = this.text(0, CHIP_H / 2, '', 13, COLORS.ink);
     this.chip = scene.add.container(0, 0, [this.chipBg, this.chipText]);
-    for (const c of [this.build, this.world, this.chip]) {
+    for (const c of [this.build, this.camps, this.world, this.chip]) {
       c.setDepth(5000);
       hud.add(c);
     }
@@ -119,6 +133,8 @@ export class MapHomeUi {
     }
     if (state.builders > 0 && state.builders !== this.state.builders)
       setKitText(this.badge, arDigits(state.builders));
+    if (typeof state.tries === 'number' && state.tries !== this.state.tries)
+      setKitText(this.left, arDigits(state.tries));
     this.state = state;
     this.layout();
   }
@@ -148,6 +164,9 @@ export class MapHomeUi {
   layout() {
     const at = this.boxes();
     this.build.setPosition(at.build.x, at.build.y).setVisible(!this.hidden && this.state.builders > 0);
+    this.camps
+      .setPosition(at.camps.x, at.camps.y)
+      .setVisible(!this.hidden && typeof this.state.tries === 'number');
     this.world.setPosition(at.world.x, at.world.y).setVisible(!this.hidden);
     this.chip.setPosition(at.chip.x, at.chip.y).setVisible(!this.hidden && this.state.season !== null);
   }
@@ -158,6 +177,7 @@ export class MapHomeUi {
     const on = this.on();
     const at = this.boxes();
     if (this.state.builders > 0 && inside(at.build, sx, sy)) on?.onBuild();
+    else if (typeof this.state.tries === 'number' && inside(at.camps, sx, sy)) on?.onCamps();
     else if (inside(at.world, sx, sy)) on?.onWorld();
     else if (
       this.state.season !== null &&

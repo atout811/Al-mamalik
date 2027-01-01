@@ -132,7 +132,7 @@ export class DenScene extends Theatre implements Field {
   protected lives!: Phaser.GameObjects.Graphics;
   protected marks!: Phaser.GameObjects.Graphics;
   protected names: Phaser.GameObjects.Text[] = [];
-  protected tags!: Record<'raised' | 'second' | 'open' | 'flee', Phaser.GameObjects.Text>;
+  protected tags!: Record<'raised' | 'second' | 'open' | 'flee' | 'flee2', Phaser.GameObjects.Text>;
   protected curtain!: Phaser.GameObjects.Rectangle;
   protected landed: ((at: Point) => void) | null = null;
   /** The squad whose turn it is. */
@@ -325,6 +325,7 @@ export class DenScene extends Theatre implements Field {
       second: tag('وراهم', COLORS.cream),
       open: tag('مكشوفين', '#2a1206'),
       flee: tag(' ', COLORS.cream),
+      flee2: tag(' ', COLORS.cream),
     };
     this.makeRetreat(() => `هتخسر ${arDigits(soldiers(price(this.raid)))} في الطريق، والإقليم يفضل معاهم.`);
     this.makeGlass();
@@ -645,8 +646,9 @@ export class DenScene extends Theatre implements Field {
       else if (p.spot === raid.open) say(this.tags.open, y, 0xffd257, 40);
       if (p.kind === 'pen' && raid.flee !== null) {
         const words = `الهرب بعد ${arDigits(raid.flee)}`;
-        if (this.tags.flee.text !== words) this.tags.flee.setText(words);
-        say(this.tags.flee, y - (turn >= 0 || p.spot === raid.open ? 32 : 0), 0x5a3a8a, 48);
+        const flee = this.tags.flee.visible ? this.tags.flee2 : this.tags.flee;
+        if (flee.text !== words) flee.setText(words);
+        say(flee, y - (turn >= 0 || p.spot === raid.open ? 32 : 0), 0x5a3a8a, 48);
       }
     });
   }
@@ -1280,7 +1282,7 @@ export class DenScene extends Theatre implements Field {
       men.cheer(men.standing(), 60_000);
     } else if (end === 'fled') {
       const v = camp.view('mid');
-      fx.word(v.x, v.y - 110, ENDS.fled, BAD, 46, 1500);
+      fx.word(v.x, v.y - 110, this.endName('fled'), BAD, 46, 1500);
       play('charge');
       const rider = camp.foes.find((f) => f.alive && f.kind === 'rider');
       if (chief) {
@@ -1311,6 +1313,10 @@ export class DenScene extends Theatre implements Field {
     setMusicPace(1);
     this.hud.setAlpha(0);
     this.result(end, sent);
+  }
+
+  protected endName(end: End): string {
+    return ENDS[end];
   }
 
   /** In a few lines, how it ended. */

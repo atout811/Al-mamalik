@@ -66,6 +66,25 @@ export function watching(
   };
 }
 
+/** One message at a time, always with everything so far. */
+function latest<A extends unknown[]>(send: (...a: A) => Promise<unknown>): (...a: A) => void {
+  let sending = false;
+  let last: A | null = null;
+  return (...a) => {
+    last = a;
+    if (sending) return;
+    sending = true;
+    void (async () => {
+      while (last) {
+        const next: A = last;
+        last = null;
+        await send(...next).catch(() => undefined);
+      }
+      sending = false;
+    })();
+  };
+}
+
 export interface AssaultUi {
   readonly shown: AssaultShown | null;
   readonly busy: boolean;
@@ -75,6 +94,8 @@ export interface AssaultUi {
   readonly practise: (army: Army, power?: PowerId | null) => void;
   readonly watch: (battle: BattleReplayView, role: 'attacker' | 'defender' | null) => void;
   readonly defend: (regionId: string) => Promise<void>;
+  /** The camps and their fights (seasons with `activeEconomy`). */
+  readonly camps: () => void;
   readonly close: () => void;
 }
 
@@ -278,5 +299,33 @@ export function useAssault(o: {
     [roomId, open, close, flush],
   );
 
-  return { shown, busy, start, practise, watch, defend, close };
+  const camps = useCallback(() => {
+    const save = latest((fightId: string, orders: readonly DenOrder[]) =>
+      api.saveCamp(roomId, { fightId, orders: [...orders] }),
+    );
+    open({
+      camps: {
+        view: () => now.current.map.camps,
+        chests: () => now.current.map.chests ?? [],
+        problem: errorMessage,
+        start: (slot, goal, army) =>
+          api.startCamp(roomId, { slot, goal, army: army.map(({ squad, men }) => ({ squad, men })) }),
+        save,
+        finish: async (fightId, orders) => {
+          for (let i = 0; ; i++)
+            try {
+              return await api.finishCamp(roomId, { fightId, orders: [...orders] });
+            } catch (err) {
+              if (final(err) || i >= 3) throw err;
+              await new Promise((r) => window.setTimeout(r, 1500 * (i + 1)));
+            }
+        },
+        openChest: async (id) => void (await api.openChest(roomId, id)),
+        refresh: async () => void (await now.current.reload()),
+        close,
+      },
+    });
+  }, [roomId, open, close]);
+
+  return { shown, busy, start, practise, watch, defend, camps, close };
 }

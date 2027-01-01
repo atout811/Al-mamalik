@@ -59,7 +59,7 @@ export function chooseArmy(
       });
     const top = 24 + room * 14;
     const strip = top + 22;
-    const slots = strip + 76 + room * 8;
+    const slots = strip + 92 + room * 8;
     const tune = slots + 82;
     const kinds = tune + 50 + room * 8;
     const aboutTop = kinds + 98 + room * 8;
@@ -78,15 +78,15 @@ export function chooseArmy(
           stroke: true,
         },
       ),
-      kitPanel(scene, 12, strip, WIDTH - 24, 68, 'paper'),
+      kitPanel(scene, 12, strip, WIDTH - 24, 88, 'paper'),
     ]);
     ahead.forEach(({ art, name, note }, i) => {
       const x = WIDTH / 2 + ((ahead.length - 1) / 2 - i) * 116;
-      const im = scene.add.image(x + 35, strip + 34, art);
+      const im = scene.add.image(x + 35, strip + 44, art);
       box.add([
         im.setScale(40 / Math.max(im.width, im.height)),
-        text(x - 20, strip + 24, name, 16, COLORS.ink),
-        text(x - 20, strip + 44, note, 15, '#a32a20'),
+        text(x - 20, strip + 34, name, 16, COLORS.ink),
+        text(x - 20, strip + 55, note, 15, '#a32a20'),
       ]);
     });
 
@@ -251,6 +251,7 @@ export function chooseArmy(
     scene.events.on('update', beat);
     const end = () => {
       used = true;
+      scene.tweens.add({ targets: box, alpha: 0, duration: 180, onComplete: () => box.destroy() });
       stop();
       scene.input.off('pointerup', stop);
       scene.events.off('update', beat);
@@ -281,7 +282,6 @@ export function chooseArmy(
         onTap: () => {
           if (used) return;
           end();
-          scene.tweens.add({ targets: box, alpha: 0, duration: 180, onComplete: () => box.destroy() });
           done(army);
         },
       }),
