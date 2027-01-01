@@ -59,6 +59,15 @@ describe('the dome over a stage', () => {
     expect(w.x.at).toBe('mid');
   });
 
+  it('leaves a post open that the right squad held, as in every den', () => {
+    const w = walk();
+    w.d.raised = ['right'];
+    hit(w, 1, 'left');
+    expect(w.d.theirs).toBe(true);
+    obeyStage(way, w, { do: 'guard', grades: [['perfect']] });
+    expect(w.d.open).toBe('right');
+  });
+
   it('lets nothing out: whoever it closes over does not strike this turn', () => {
     const w = walk();
     w.d.raised = ['left', 'right'];

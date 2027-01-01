@@ -110,7 +110,7 @@ export function close(w: Walk<Domes>): Closed {
     d.raised = d.raised.filter((s) => !shut.includes(s));
     d.stopped = !d.raised.length;
   }
-  return { from, to: x.at, crowned, shut };
+  return { from, to: x.at, crowned: crowned && x.at === 'mid', shut };
 }
 /** More of them, under the dome; where there is none, to the post that has the fewest. */
 export function gather({ d, x }: Walk<Domes>, men: number): Spot | null {
