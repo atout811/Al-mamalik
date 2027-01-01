@@ -20,17 +20,20 @@ export function chooseArmy(
   /** What awaits them, in three pictures. */
   ahead: readonly Ahead[],
   before: Muster,
-  /** Bandits in the den. */
-  size: number,
+  /** Bandits in the den, or who it is. */
+  size: number | string,
   /** The army behind the page follows the choice. */
   onChange: (army: Muster) => void,
   does: Partial<Record<Squad, string>>,
   hands: Partial<Record<Squad, string>>,
+  /** One squad of each kind: touching a kind that is there already takes you to it. */
+  once = false,
 ): Promise<Muster> {
   return new Promise((done) => {
     let army = before;
     const men = before.reduce((n, t) => n + t.men, 0);
-    const most = squadsOf(men);
+    const most = once ? Math.min(SQUADS.length, squadsOf(men)) : squadsOf(men);
+    const marks: { readonly squad: Squad; readonly plus: Phaser.GameObjects.Graphics }[] = [];
     const STEP = stepOf(men);
     let at = 0;
     let used = false;
@@ -62,10 +65,17 @@ export function chooseArmy(
     const buttonY = Math.min(h - 44, aboutTop + aboutH + 48 + room * 14);
     box.add([
       scene.add.rectangle(0, 0, WIDTH, h, 0x1c0c04, 0.55).setOrigin(0).setInteractive(),
-      text(WIDTH / 2, top, `جيشك ${arDigits(men)} قدام ${arDigits(size)}`, 30, COLORS.cream, {
-        display: true,
-        stroke: true,
-      }),
+      text(
+        WIDTH / 2,
+        top,
+        `جيشك ${arDigits(men)} قدام ${typeof size === 'number' ? arDigits(size) : size}`,
+        30,
+        COLORS.cream,
+        {
+          display: true,
+          stroke: true,
+        },
+      ),
       kitPanel(scene, 12, strip, WIDTH - 24, 68, 'paper'),
     ]);
     ahead.forEach(({ art, name, note }, i) => {
@@ -185,6 +195,7 @@ export function chooseArmy(
       const mine = army[at];
       if (mine) setKitText(count, `${NAMES[mine.squad]} ${arDigits(mine.men)}`);
       drop.setAlpha(army.length > 1 ? 1 : 0.4);
+      for (const { squad, plus } of marks) plus.setVisible(!once || !army.some((t) => t.squad === squad));
       // Touching a squad changes nothing on the field.
       const now = army.map((t) => t.squad + t.men).join();
       if (now !== shown) onChange(army);
@@ -214,6 +225,13 @@ export function chooseArmy(
       hit.on('pointerdown', () => {
         if (used) return;
         tell(squad);
+        const there = once ? army.findIndex((t) => t.squad === squad) : -1;
+        if (there >= 0) {
+          at = there;
+          play('tap');
+          draw();
+          return;
+        }
         if (army.length >= most) {
           play('tap');
           return;
@@ -224,6 +242,7 @@ export function chooseArmy(
         scene.tweens.add({ targets: card, scale: { from: 0.93, to: 1 }, duration: 160 });
         draw();
       });
+      marks.push({ squad, plus });
       box.add(card.add([plus, hit]));
     });
     const beat = (_: number, delta: number) => hand.step(delta);

@@ -92,7 +92,7 @@ const LONG = { sakhr: 1900, shoela: 2700 } as const;
 
 const parts = (d: Raid, squad: Squad, spot: Spot): (Part | null)[] =>
   !AIMS.has(squad) ? [null] : loaded(post(d, spot)) ? ['men', 'base', 'load'] : ['men', 'base'];
-const acts = (d: Raid): Act[] => {
+export const acts = (d: Raid): Act[] => {
   const all = d.troops
     .filter((t) => canAct(d, t))
     .flatMap((t): Act[] =>
@@ -196,7 +196,7 @@ export const rotates: Head = (d) => {
   return all[0] as Act;
 };
 /** Throws after a while, and is shot at meanwhile. */
-function throws(d: Raid, [id, at, part]: Act, hand: Hand, rng: Rng): Order {
+export function throws(d: Raid, [id, at, part]: Act, hand: Hand, rng: Rng): Order {
   const squad = troop(d, id).squad as keyof typeof LONG;
   const { off, sand } = holding(hand);
   const ms = Math.round(Math.max(200, LONG[squad] + bell(rng) * 2 * off));
@@ -206,7 +206,7 @@ function throws(d: Raid, [id, at, part]: Act, hand: Hand, rng: Rng): Order {
   return { do: 'throw', id, at, part: rng() < sand ? null : part, ms, pelts };
 }
 
-function guarded(d: Raid, a: Attack, hand: Hand, rng: Rng): Grade[] {
+export function guarded(d: Raid, a: Attack, hand: Hand, rng: Rng): Grade[] {
   const taps = hand.taps(a, rng).sort((x, y) => x - y);
   const grades: Grade[] = [];
   let free = 0;
@@ -233,7 +233,7 @@ function guarded(d: Raid, a: Attack, hand: Hand, rng: Rng): Grade[] {
 }
 
 /** Balsam's finger on as many as it reaches, where most are missing. */
-function heals(d: Raid, id: number, hand: Hand, rng: Rng): Order {
+export function heals(d: Raid, id: number, hand: Hand, rng: Rng): Order {
   const reach = Math.floor(calls(d, troop(d, id).men) * { perfect: 1, ok: 0.72, miss: 0.45 }[hand.hit(rng)]);
   const gone = d.troops.map((t) => t.full - t.men);
   const men: number[] = [];

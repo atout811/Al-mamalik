@@ -73,7 +73,7 @@ export const HANDS = {
   sleeper: { taps: () => [], hit: hits(0.8, 0.2), q: 0.96, take: 1 },
 } satisfies Record<string, Hand>;
 
-const acts = (d: Duel): Act[] => {
+export const acts = (d: Duel): Act[] => {
   const at = targets(d);
   const all = d.picked
     .filter((s) => canAct(d, s))
