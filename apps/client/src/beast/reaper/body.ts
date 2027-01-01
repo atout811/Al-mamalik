@@ -76,7 +76,7 @@ export const SPIRIT: Anatomy = {
     },
   },
   coats: {
-    size: { tail: 32, claws: 30, belly: 42 },
+    size: { tail: 32, claws: 30, belly: 38 },
     chain: [0.55, 0.78, 1],
     arms: {
       left: [
@@ -91,9 +91,9 @@ export const SPIRIT: Anatomy = {
       ],
     },
     middle: [
-      { x: 0, y: -52 },
-      { x: -4, y: -30 },
-      { x: 4, y: -10 },
+      { x: 1, y: -42 },
+      { x: -4, y: -22 },
+      { x: 4, y: -2 },
     ],
   },
   lunge: 64,

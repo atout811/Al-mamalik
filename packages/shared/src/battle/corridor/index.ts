@@ -4,5 +4,6 @@ export * from './bots.ts';
 export * as dome from './dome.ts';
 export * from './engine.ts';
 export * from './orders.ts';
+export * as reaper from './reaper.ts';
 export * from './storm.ts';
 export * from './ways.ts';
