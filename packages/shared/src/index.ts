@@ -57,6 +57,7 @@ export * from './season/warRules.ts';
 export * from './config/loadoutV12.ts';
 export * from './season/beastEvent.ts';
 export * from './config/assault.ts';
+export * from './config/powers.ts';
 export * from './season/assault.ts';
 export * as assault from './battle/assault/index.ts';
 export { DEN_SEASON, DEN_VERSION } from './config/den.ts';

@@ -1,23 +1,25 @@
 /** What the attacker did, as he did it: with the setup and the seed it is the whole battle. Pure. */
 import { z } from 'zod';
 import { ASSAULT_VERSION } from '../../config/assault.ts';
-import { drop, retreat, skill, start, step, type Battle, type Setup } from './rules.ts';
+import { callPower, drop, retreat, skill, start, step, type Battle, type Setup } from './rules.ts';
 
 const at = z.number().int().min(0).max(120_000);
 const card = z.number().int().min(0).max(15);
 const OrderSchema = z.discriminatedUnion('do', [
   z.object({ do: z.literal('drop'), t: at, card, x: z.number().finite(), y: z.number().finite() }).strict(),
   z.object({ do: z.literal('skill'), t: at, card }).strict(),
+  z.object({ do: z.literal('power'), t: at, x: z.number().finite(), y: z.number().finite() }).strict(),
   z.object({ do: z.literal('leave'), t: at }).strict(),
 ]);
 export type Order = z.infer<typeof OrderSchema>;
-/** Eight squads, eight skills and going home; a little more for nothing lost. */
+/** Eight squads, eight skills, a power and going home; a little more for nothing lost. */
 export const OrdersSchema = z.array(OrderSchema).max(24);
 
 /** Does it, or says no and leaves the battle as it was. Only what was done belongs in the list. */
 export function obey(b: Battle, o: Order): boolean {
   if (o.do === 'drop') return drop(b, o.card, o);
   if (o.do === 'skill') return skill(b, o.card);
+  if (o.do === 'power') return callPower(b, o);
   if (b.won !== null) return false;
   retreat(b);
   return true;
@@ -48,8 +50,9 @@ const same = (a: Order, b: Order | undefined): boolean =>
   !!b &&
   a.do === b.do &&
   a.t === b.t &&
-  (a.do === 'leave' || (b.do !== 'leave' && a.card === b.card)) &&
-  (a.do !== 'drop' || (b.do === 'drop' && a.x === b.x && a.y === b.y));
+  ('card' in a ? a.card : null) === ('card' in b ? b.card : null) &&
+  ('x' in a ? a.x : null) === ('x' in b ? b.x : null) &&
+  ('y' in a ? a.y : null) === ('y' in b ? b.y : null);
 /** `now` goes on from `before`: nobody takes back what he already did. */
 export const goesOn = (before: readonly Order[], now: readonly Order[]): boolean =>
   before.length <= now.length && before.every((o, i) => same(o, now[i]));

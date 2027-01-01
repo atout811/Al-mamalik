@@ -3,6 +3,7 @@
 import { cell, CELLS, colOf, GRID, rowOf } from './nav.ts';
 import type { Kind } from './rules.ts';
 import { ASSAULT_PIECES as PIECES } from '../../config/assault.ts';
+import { POWER_IDS, type PowerId } from '../../config/powers.ts';
 
 /**
  * How the owner told his men to answer: `run` to whoever comes, wherever he comes; `half`, each to his own side of the
@@ -28,7 +29,11 @@ export interface Plan {
   readonly traps: readonly number[];
   readonly guards: Readonly<Record<Guard, number>>;
   readonly answer: Answer;
+  /** The kingdom's power, which works by itself. The storm and the net have a place of their own, the others none. */
+  readonly power?: { readonly id: PowerId; readonly at: number | null } | null | undefined;
 }
+/** These stand on a cell of the plan. */
+export const hasPlace = (id: PowerId): boolean => id === 'storm' || id === 'net';
 export const FLAG_CELL = cell(3, GRID.rows - 1);
 
 /** The owner builds and posts his men here: behind the front rows, and nothing beside the flag. */
@@ -39,13 +44,14 @@ export const canStand = (c: number): boolean =>
   !(Math.abs(colOf(c) - colOf(FLAG_CELL)) <= 1 && rowOf(FLAG_CELL) - rowOf(c) <= 1);
 
 export type Thing =
-  { what: 'wall' | 'fort' | 'gate' | 'tower' | 'trap' } | { what: 'guard'; kind: Guard } | null;
+  { what: 'wall' | 'fort' | 'gate' | 'tower' | 'trap' | 'power' } | { what: 'guard'; kind: Guard } | null;
 export function thingAt(p: Plan, c: number): Thing {
   if (p.walls.includes(c)) return { what: 'wall' };
   if (p.fort.includes(c)) return { what: 'fort' };
   if (p.gate === c) return { what: 'gate' };
   if (p.tower === c) return { what: 'tower' };
   if (p.traps.includes(c)) return { what: 'trap' };
+  if (p.power?.at === c) return { what: 'power' };
   const kind = GUARDS.find((k) => p.guards[k] === c);
   return kind ? { what: 'guard', kind } : null;
 }
@@ -58,8 +64,10 @@ export function fair(p: Plan): boolean {
     ...(p.gate === null ? [] : [p.gate]),
     ...p.traps,
     ...GUARDS.map((k) => p.guards[k]),
+    ...(p.power && p.power.at !== null ? [p.power.at] : []),
   ];
   return (
+    (!p.power || (POWER_IDS.includes(p.power.id) && hasPlace(p.power.id) === (p.power.at !== null))) &&
     p.walls.length <= PIECES.walls &&
     p.fort.length <= PIECES.fort &&
     p.traps.length <= PIECES.traps &&

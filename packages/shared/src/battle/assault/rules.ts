@@ -29,6 +29,7 @@ import {
   ASSAULT_MOST as MOST,
   ASSAULT_TUNE as TUNE,
 } from '../../config/assault.ts';
+import { ASSAULT_POWER as POWER, type PowerId } from '../../config/powers.ts';
 import type { V6xTerrain, V6xType } from '../../config/battleSimHex.ts';
 
 export type Kind = V6xType;
@@ -64,6 +65,8 @@ export interface Side {
   readonly army: Army;
   readonly levels?: Levels | undefined;
   readonly ally?: Ally | null | undefined;
+  /** The attacker's power; the owner's stands in his plan. */
+  readonly power?: PowerId | null | undefined;
 }
 /** Everything a battle starts from, besides its seed. */
 export interface Setup {
@@ -110,6 +113,20 @@ export interface Squad {
   burned: number;
   /** Who struck it last, and when. */
   stung: { by: number; t: number } | null;
+  /** Raised from the other side's dead: it fights, but is nobody's soldier when men are counted. */
+  readonly ghost?: true;
+}
+
+/** A side's power in this battle. */
+export interface Power {
+  readonly id: PowerId;
+  used: boolean;
+  /** Where it was called, or where the owner placed it. */
+  at: Point | null;
+  /** A bolt or a net: when it falls. A dome: when it is over. */
+  due: number;
+  /** It is called and has not fallen yet, or still stands. */
+  on: boolean;
 }
 
 export interface Event {
@@ -126,6 +143,10 @@ export interface Event {
     | 'charge'
     | 'spears'
     | 'skill'
+    /** A power is called; `struck` is the bolt or the net itself, `rise` a squad of the dead. */
+    | 'power'
+    | 'struck'
+    | 'rise'
     | 'fell'
     | 'end';
   readonly x: number;
@@ -134,6 +155,7 @@ export interface Event {
   readonly by?: number;
   readonly mine?: boolean;
   readonly cell?: number;
+  readonly power?: PowerId;
 }
 
 export const HAND: readonly Kind[] = [
@@ -202,6 +224,7 @@ export interface Battle {
   tower: { readonly at: Point; mine: boolean; hold: number; next: number };
   readonly traps: { readonly at: Point; sprung: boolean }[];
   flag: { hold: number };
+  readonly powers: { readonly mine: Power | null; readonly theirs: Power | null };
   readonly events: Event[];
   /** Health lost to each thing, for the words at the end. */
   readonly tally: { towerOnMe: number; towerForMe: number; trap: number; pots: number; charge: number };
@@ -320,6 +343,18 @@ export function start({ plan, terrain, attack, defence }: Setup, seed: number): 
     tower: { at: centre(plan.tower), mine: false, hold: 0, next: 0 },
     traps: plan.traps.map((c) => ({ at: centre(c), sprung: false })),
     flag: { hold: 0 },
+    powers: {
+      mine: attack.power ? { id: attack.power, used: false, at: null, due: 0, on: false } : null,
+      theirs: plan.power
+        ? {
+            id: plan.power.id,
+            used: false,
+            at: plan.power.id === 'dome' ? FIELD.flag : plan.power.at === null ? null : centre(plan.power.at),
+            due: 0,
+            on: false,
+          }
+        : null,
+    },
     events: [],
     tally: { towerOnMe: 0, towerForMe: 0, trap: 0, pots: 0, charge: 0 },
     won: null,
@@ -503,6 +538,96 @@ export function skill(b: Battle, card: number): boolean {
   tell(b, 'skill', at, { squad: s.id });
   return true;
 }
+
+/** The attacker's power, called by hand where he points. The reaper waits by himself for the first of their dead. */
+export function callPower(b: Battle, p: Point): boolean {
+  const mine = b.powers.mine;
+  if (!mine || mine.used || mine.id === 'reaper' || b.won !== null) return false;
+  if (!b.squads.some((s) => s.mine && alive(s))) return false;
+  const wait = { storm: POWER.storm.warn, dome: POWER.dome.attack.ms, net: POWER.net.attack.warn }[mine.id];
+  call(b, mine, true, { x: clampTo(p.x, 4, 96), y: clampTo(p.y, 4, 146) }, wait);
+  return true;
+}
+function call(b: Battle, p: Power, mine: boolean, at: Point, wait: number): void {
+  p.used = p.on = true;
+  p.at = at;
+  p.due = b.t + wait;
+  tell(b, 'power', at, { mine, power: p.id });
+}
+const domeWide = (mine: boolean): number => POWER.dome[mine ? 'attack' : 'defence'].wide;
+/** Under his own side's dome nothing touches him. */
+function domed(b: Battle, s: Squad): boolean {
+  const p = s.mine ? b.powers.mine : b.powers.theirs;
+  return !!p?.on && p.id === 'dome' && !!p.at && dist(s, p.at) < domeWide(s.mine);
+}
+/** The owner's power works by itself once somebody comes near it; then every power does what it does. */
+function powers(b: Battle): void {
+  const own = b.powers.theirs;
+  if (own && !own.used && own.at && own.id !== 'reaper') {
+    const near = { storm: POWER.storm.wide, dome: POWER.dome.defence.near, net: POWER.net.defence.near }[
+      own.id
+    ];
+    const at = own.at;
+    if (b.squads.some((s) => s.mine && alive(s) && dist(s, at) < near))
+      call(
+        b,
+        own,
+        false,
+        at,
+        { storm: POWER.storm.warn, dome: POWER.dome.defence.ms, net: POWER.net.defence.warn }[own.id],
+      );
+  }
+  for (const mine of [true, false]) {
+    const p = mine ? b.powers.mine : b.powers.theirs;
+    if (!p) continue;
+    if (p.id === 'reaper') {
+      if (!p.used && b.won === null) rise(b, p, mine);
+      continue;
+    }
+    if (!p.on || !p.at || b.t < p.due) continue;
+    p.on = false;
+    if (p.id === 'dome') continue;
+    const { wide } = POWER[p.id];
+    const { hurt: n, daze } = p.id === 'storm' ? POWER.storm : POWER.net[mine ? 'attack' : 'defence'];
+    tell(b, 'struck', p.at, { mine, power: p.id });
+    for (const s of b.squads) {
+      if (s.mine === mine || !alive(s) || dist(s, p.at) >= wide || domed(b, s)) continue;
+      s.dazed = Math.max(s.dazed, b.t + daze);
+      s.run = 0;
+      hurt(b, s, n);
+    }
+  }
+}
+function rise(b: Battle, p: Power, mine: boolean): void {
+  const fell = b.events.find((e) => e.what === 'fell' && e.mine !== mine && !b.squads[e.squad!]?.ghost);
+  const dead = fell && b.squads[fell.squad!];
+  if (!dead) return;
+  p.used = true;
+  const at = { x: dead.x, y: dead.y };
+  b.squads.push({
+    ...dead,
+    id: b.squads.length,
+    mine,
+    card: null,
+    ally: false,
+    ghost: true,
+    hp: dead.max * POWER.reaper[mine ? 'attack' : 'defence'],
+    state: 'stand',
+    target: null,
+    tower: false,
+    post: at,
+    dazed: b.t + POWER.reaper.daze,
+    run: 0,
+    nextPot: 0,
+    used: true,
+    until: 0,
+    breaks: null,
+    burned: -1e9,
+    stung: null,
+  });
+  tell(b, 'rise', at, { squad: b.squads.length - 1, mine, power: 'reaper' });
+}
+
 const active = (b: Battle, s: Squad): boolean => s.until > b.t;
 /** Raised shields keep off most of what flies. */
 function flying(b: Battle, q: Squad, n: number): number {
@@ -650,7 +775,7 @@ function tell(b: Battle, what: Event['what'], at: Point, more: Partial<Event> = 
 }
 
 function hurt(b: Battle, s: Squad, n: number, by?: Squad): void {
-  if (!alive(s)) return;
+  if (!alive(s) || domed(b, s)) return;
   if (by) s.stung = { by: by.id, t: b.t };
   s.hp = Math.max(0, s.hp - n);
   if (s.hp > 0) return;
@@ -678,6 +803,7 @@ export function step(b: Battle): void {
   shoot(b);
   take(b, dt);
   finish(b);
+  powers(b);
 }
 
 function act(b: Battle, s: Squad, dt: number, blows: (() => void)[]): void {
@@ -937,7 +1063,10 @@ function take(b: Battle, dt: number): void {
       tell(b, 'tower', b.tower.at);
     }
   }
-  const n = held(FIELD.flag, TUNE.flagClear) ? 0 : work(FIELD.flag, TUNE.near);
+  const own = b.powers.theirs;
+  const kept = own?.on && own.id === 'dome';
+  const n = kept || held(FIELD.flag, TUNE.flagClear) ? 0 : work(FIELD.flag, TUNE.near);
+  if (kept) b.flag.hold = 0;
   b.flag.hold = n ? b.flag.hold + dt : Math.max(0, b.flag.hold - dt);
 }
 
@@ -970,7 +1099,7 @@ export function pick(army: Army, most: number = MOST.men): Army {
 }
 
 export const menOf = (s: Squad): number =>
-  s.hp <= 0 ? 0 : Math.min(s.men, Math.max(1, Math.ceil((s.hp / s.max) * s.men - 0.02)));
+  s.hp <= 0 || s.ghost ? 0 : Math.min(s.men, Math.max(1, Math.ceil((s.hp / s.max) * s.men - 0.02)));
 /** Men the attacker takes home: those on the field, and those who never went in. */
 export const menHome = (b: Battle): number =>
   b.hand.reduce((n, c) => n + c.men, 0) + b.squads.filter((s) => s.mine).reduce((n, s) => n + menOf(s), 0);
@@ -985,7 +1114,7 @@ export function strays(b: Battle): Losses {
   const standing: Losses = {};
   const add = (kind: Kind, n: number) => (standing[kind] = (standing[kind] ?? 0) + n);
   for (const c of b.hand) if (!c.ally) add(c.kind, c.men);
-  for (const s of b.squads) if (s.mine && !s.ally && alive(s)) add(s.kind, menOf(s));
+  for (const s of b.squads) if (s.mine && !s.ally && !s.ghost && alive(s)) add(s.kind, menOf(s));
   const all = menIn(standing);
   return all ? pick(standing, Math.ceil(all * ASSAULT_RETREAT)) : {};
 }
@@ -1004,7 +1133,8 @@ export function outcome(b: Battle): Outcome {
   const side = (mine: boolean): Losses => {
     const out: Losses = {};
     for (const s of b.squads)
-      if (s.mine === mine && !s.ally && menOf(s) < s.men) out[s.kind] = (out[s.kind] ?? 0) + s.men - menOf(s);
+      if (s.mine === mine && !s.ally && !s.ghost && menOf(s) < s.men)
+        out[s.kind] = (out[s.kind] ?? 0) + s.men - menOf(s);
     return out;
   };
   const attacker = side(true);
