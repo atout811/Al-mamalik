@@ -24,6 +24,7 @@ import {
   type StockCost,
   type StockResource,
 } from '../config/economy.ts';
+import { ACTIVE_ECONOMY } from '../config/activeEconomy.ts';
 import type { MapSiteKind } from '../config/mapgen.ts';
 import type { DailyDecree } from '../config/decrees.ts';
 import { decreeMultiplier } from '../season/decree.ts';
@@ -112,6 +113,8 @@ export interface EconomyInput {
   readonly decree?: DailyDecree | null;
   /** Pace of a paced season: production is stored this much faster, and the cap must still hold 12 real hours. */
   readonly capPace?: number;
+  /** Resources come from playing: buildings give less, the storehouse holds more hours of it. */
+  readonly active?: boolean;
 }
 
 export interface RegionEconomy {
@@ -131,10 +134,15 @@ export interface KingdomEconomy {
   readonly storehouseLevels: number;
 }
 
+/** How long the storehouse waits for its owner in this season. */
+export const stockpileOf = (active: boolean): Readonly<Record<keyof typeof STOCKPILE, number>> =>
+  active ? ACTIVE_ECONOMY.stockpile : STOCKPILE;
+
 /** Stockpile cap for one resource: `hours` of production (`ratePerHour` in real hours for a paced season), never under the floor (both raised by storehouses). */
-export function stockCap(ratePerHour: number, storehouseLevels: number): number {
-  const hours = STOCKPILE.hours + STOCKPILE.storehouseHoursPerLevel * storehouseLevels;
-  const floor = STOCKPILE.minCap + STOCKPILE.storehouseFloorPerLevel * storehouseLevels;
+export function stockCap(ratePerHour: number, storehouseLevels: number, active = false): number {
+  const { hours: base, storehouseHoursPerLevel, minCap, storehouseFloorPerLevel } = stockpileOf(active);
+  const hours = base + storehouseHoursPerLevel * storehouseLevels;
+  const floor = minCap + storehouseFloorPerLevel * storehouseLevels;
   return Math.max(floor, ratePerHour * hours);
 }
 
@@ -166,13 +174,14 @@ export function kingdomEconomy(input: EconomyInput): KingdomEconomy {
         production[SITE_BUILDINGS[s.building].resource] += slotOutputPerHour(s.building, s.level) * factor;
     }
     for (const k of STOCK_RESOURCES) {
-      production[k] *= decreeMultiplier(input.decree, k);
+      production[k] *= decreeMultiplier(input.decree, k) * (input.active ? ACTIVE_ECONOMY.production : 1);
       total[k] += production[k];
     }
     regions.set(r.id, { supplied: isSupplied, stabilizing: calm < 1, production });
   }
   const cap = zeroStock();
-  for (const k of STOCK_RESOURCES) cap[k] = stockCap(total[k] * (input.capPace ?? 1), storehouseLevels);
+  for (const k of STOCK_RESOURCES)
+    cap[k] = stockCap(total[k] * (input.capPace ?? 1), storehouseLevels, input.active);
   return { regions, ratePerHour: total, cap, storehouseLevels };
 }
 

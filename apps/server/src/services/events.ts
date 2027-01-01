@@ -6,6 +6,7 @@ import { AID_ARRIVAL, AID_RETURN, completeAidArrival, completeAidReturn } from '
 import { BEAST_EVENT, completeBeastEvent } from './beastEvent.ts';
 import { completeAssault } from './assault.ts';
 import { ASSAULT_EVENT } from './assaultHold.ts';
+import { CAMP_EVENT, completeCamp } from './camps.ts';
 import { ApiError } from '../errors.ts';
 import { ARMY_MOVE_EVENT, completeArmyMove } from './freeArmies.ts';
 import { BUILD_COMPLETE_EVENT, completeBuild } from './build.ts';
@@ -90,6 +91,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
     await completeArrival(tx, payload, at);
   },
   [ASSAULT_EVENT]: completeAssault,
+  [CAMP_EVENT]: completeCamp,
   [ARMY_RETURNS_EVENT]: completeReturn,
   [REGION_STABILIZED_EVENT]: completeStabilized,
   [ERA_OPENS_EVENT]: completeEraOpening,

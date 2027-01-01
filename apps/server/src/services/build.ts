@@ -47,7 +47,7 @@ import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 import { trainFactors } from './warRules.ts';
-import { kingdomClock } from './clock.ts';
+import { kingdomIsActive, kingdomClock } from './clock.ts';
 import { decreeForKingdom } from './decree.ts';
 import { enqueueIdle, enqueuePush } from './push.ts';
 import { kingdomUpkeep, scheduleDesertion, scheduleStarvation } from './upkeep.ts';
@@ -69,11 +69,16 @@ export const STOCK_COLUMNS = STOCK_RESOURCES.flatMap((r) => [
   `${r}_cap`,
 ]).join(', ');
 
+const stockSql = (lock: string) =>
+  `select ${STOCK_COLUMNS}, resources_updated_at from kingdoms where id = $1${lock}`;
+/** To look at only: whoever changes it takes `lockStock`. */
+export async function stockOf(q: Queryable, kingdomId: string): Promise<Stockpile> {
+  const [row] = await q.query<StockRow>(stockSql(''), [kingdomId]);
+  if (!row) throw new ApiError(404, 'not_found');
+  return stockFromRow(row);
+}
 export async function lockStock(tx: Queryable, kingdomId: string): Promise<Stockpile> {
-  const [row] = await tx.query<StockRow>(
-    `select ${STOCK_COLUMNS}, resources_updated_at from kingdoms where id = $1 for update`,
-    [kingdomId],
-  );
+  const [row] = await tx.query<StockRow>(stockSql(' for update'), [kingdomId]);
   if (!row) throw new ApiError(404, 'not_found');
   return stockFromRow(row);
 }
@@ -173,6 +178,7 @@ export async function recomputeEconomy(
     ...(await economyInput(tx, kingdomId, now)),
     decree,
     capPace: clock.paced ? clock.speed : 1,
+    active: await kingdomIsActive(tx, kingdomId),
   });
   // The stored rate is production − soldiers' upkeep; the cap still follows production (GDD §5, §7).
   // A fast test season runs its rates faster in real time while its cap stays in units; a paced season's cap

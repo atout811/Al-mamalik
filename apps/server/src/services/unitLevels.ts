@@ -1,11 +1,14 @@
 /** Combat V6 kingdom-wide unit levels: read them, order an upgrade, finish it (scheduled event). */
 import {
+  eraPlanFrom,
   levelsFromRows,
   planUpgrade,
   realMs,
+  seasonIsActiveEconomy,
   spendStock,
   stockAt,
   stockShortfall,
+  upgradeOpensAt,
   type UnitLevels,
   type UtcMillis,
 } from '@mamalik/shared';
@@ -39,11 +42,17 @@ export async function orderUpgrade(db: Db, kingdomId: string, unit: string, now:
       kingdomId,
       'in_progress',
     ]);
+    const [season] = await tx.query<{ config: unknown }>('select config from seasons where id = $1', [
+      seasonId,
+    ]);
+    const level = (levels as Record<string, number>)[unit] ?? 1;
     const plan = planUpgrade({
       combatV6: await seasonIsCombatV6(tx, seasonId),
       unit,
-      level: (levels as Record<string, number>)[unit] ?? 1,
+      level,
       running: Boolean(running),
+      active: seasonIsActiveEconomy(season?.config),
+      opensAt: upgradeOpensAt(level + 1, eraPlanFrom(season?.config), now),
     });
     if (!plan.ok) throw new ApiError(409, plan.error);
     const missing = stockShortfall(stock, plan.cost, now);

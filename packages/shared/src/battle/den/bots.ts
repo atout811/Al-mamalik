@@ -34,6 +34,7 @@ import {
   type Attack,
   type End,
   type Muster,
+  type Post,
   type Raid,
   type Rng,
 } from './rules.ts';
@@ -92,7 +93,7 @@ const LONG = { sakhr: 1900, shoela: 2700 } as const;
 
 const parts = (d: Raid, squad: Squad, spot: Spot): (Part | null)[] =>
   !AIMS.has(squad) ? [null] : loaded(post(d, spot)) ? ['men', 'base', 'load'] : ['men', 'base'];
-const acts = (d: Raid): Act[] => {
+export const acts = (d: Raid): Act[] => {
   const all = d.troops
     .filter((t) => canAct(d, t))
     .flatMap((t): Act[] =>
@@ -109,6 +110,20 @@ const kind = (d: Raid, a: Act): Squad => troop(d, a[0]).squad;
 const hopes = (squad: Squad, hand: Hand): number =>
   squad === 'sakhr' ? steadied(LONG.sakhr) * 0.95 : squad === 'shoela' ? heated(LONG.shoela) * 0.9 : hand.q;
 
+/** In the yard: the chief, or whatever a stage asks for. Null: this post is not it. */
+const aimed = (d: Raid, p: Post): number | null =>
+  d.cull !== undefined
+    ? 0.1
+    : d.both
+      ? p.spot === 'mid'
+        ? null
+        : 1.35
+      : p.spot === 'mid'
+        ? 1.35
+        : d.shielded !== undefined
+          ? 0.9
+          : null;
+
 /** How far a blow brings the player on: the way through, and in the yard the chief. */
 const gain = (d: Raid, a: Act, hand: Hand): number => {
   const squad = kind(d, a);
@@ -116,10 +131,11 @@ const gain = (d: Raid, a: Act, hand: Hand): number => {
   const p = post(d, a[1]);
   const w = worth(d, a[0], a[1], hopes(squad, hand), a[2]);
   const yard = placeOf(d) === 'yard';
-  const goal = !yard ? 1 : p.kind === 'chief' ? 1.35 : p.kind === 'pen' && d.flee !== null ? 0.8 : 0.35;
+  const goal = !yard ? 1 : (aimed(d, p) ?? (p.kind === 'pen' && d.flee !== null ? 0.8 : 0.35));
   // A post nearly down is worth more than two half down.
+  const each = d.cull === undefined ? 2.1 : 5;
   const near = 1 + (1 - p.life / p.full) * 0.6;
-  return Math.min(p.life, w.damage) * goal * near + w.kills * 2.1 + (w.damage >= p.life && !yard ? 45 : 0);
+  return Math.min(p.life, w.damage) * goal * near + w.kills * each + (w.damage >= p.life && !yard ? 45 : 0);
 };
 
 /** Sees who left, who hides, who aims, and who had better stand in front. */
@@ -196,7 +212,7 @@ export const rotates: Head = (d) => {
   return all[0] as Act;
 };
 /** Throws after a while, and is shot at meanwhile. */
-function throws(d: Raid, [id, at, part]: Act, hand: Hand, rng: Rng): Order {
+export function throws(d: Raid, [id, at, part]: Act, hand: Hand, rng: Rng): Order {
   const squad = troop(d, id).squad as keyof typeof LONG;
   const { off, sand } = holding(hand);
   const ms = Math.round(Math.max(200, LONG[squad] + bell(rng) * 2 * off));
@@ -206,7 +222,7 @@ function throws(d: Raid, [id, at, part]: Act, hand: Hand, rng: Rng): Order {
   return { do: 'throw', id, at, part: rng() < sand ? null : part, ms, pelts };
 }
 
-function guarded(d: Raid, a: Attack, hand: Hand, rng: Rng): Grade[] {
+export function guarded(d: Raid, a: Attack, hand: Hand, rng: Rng): Grade[] {
   const taps = hand.taps(a, rng).sort((x, y) => x - y);
   const grades: Grade[] = [];
   let free = 0;
@@ -233,7 +249,7 @@ function guarded(d: Raid, a: Attack, hand: Hand, rng: Rng): Grade[] {
 }
 
 /** Balsam's finger on as many as it reaches, where most are missing. */
-function heals(d: Raid, id: number, hand: Hand, rng: Rng): Order {
+export function heals(d: Raid, id: number, hand: Hand, rng: Rng): Order {
   const reach = Math.floor(calls(d, troop(d, id).men) * { perfect: 1, ok: 0.72, miss: 0.45 }[hand.hit(rng)]);
   const gone = d.troops.map((t) => t.full - t.men);
   const men: number[] = [];
