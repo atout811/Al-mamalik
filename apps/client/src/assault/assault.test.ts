@@ -52,6 +52,8 @@ describe('an army at the border', () => {
         view: v,
         now: NOW,
         busy: false,
+        power: null,
+        onPower: () => undefined,
         onStart: () => undefined,
         onPractise: () => undefined,
         onClose: () => undefined,

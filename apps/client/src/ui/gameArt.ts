@@ -144,6 +144,11 @@ const UI_IMAGES: readonly { key: string; file: string }[] = [
   { key: 'paint:res:stone', file: `${ICON_ART}/res-stone.png` },
   { key: 'paint:res:iron', file: `${ICON_ART}/res-iron.png` },
   { key: 'paint:res:horses', file: `${ICON_ART}/res-horses.png` },
+  // The four powers of a kingdom (`powers/words.ts`).
+  ...['storm', 'dome', 'reaper', 'net'].map((id) => ({
+    key: `paint:power:${id}`,
+    file: `${ICON_ART}/power-${id}.png`,
+  })),
 ];
 
 /** The 64×64 icons, numbered 1–10 (names in `ICON`). */

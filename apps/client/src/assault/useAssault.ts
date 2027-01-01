@@ -11,6 +11,8 @@ import {
   type BattleReplayView,
   type DefencePlansView,
   type DenOpening,
+  type PowerId,
+  ownsPower,
   type SeasonMapView,
 } from '@mamalik/shared';
 import { api, ApiRequestError } from '../api.ts';
@@ -92,9 +94,10 @@ function latest<A extends unknown[]>(send: (...a: A) => Promise<unknown>): (...a
 export interface AssaultUi {
   readonly shown: AssaultShown | null;
   readonly busy: boolean;
-  readonly start: (assaultId: string) => Promise<void>;
+  /** `power`: the kingdom's, which goes along. */
+  readonly start: (assaultId: string, power?: PowerId | null) => Promise<void>;
   /** The same army on a camp of the computer's: nothing counts. */
-  readonly practise: (army: Army) => void;
+  readonly practise: (army: Army, power?: PowerId | null) => void;
   readonly watch: (battle: BattleReplayView, role: 'attacker' | 'defender' | null) => void;
   readonly defend: (regionId: string) => Promise<void>;
   /** The camps and their fights (seasons with `activeEconomy`). */
@@ -110,6 +113,8 @@ export function useAssault(o: {
   opened: () => void;
   /** `tried`: it was only training, so what was open before it comes back. */
   closed: (tried: boolean) => void;
+  /** The corridors of the powers, opened from the camps' page. */
+  corridors: () => void;
 }): AssaultUi {
   const [shown, setShown] = useState<AssaultShown | null>(null);
   const [busy, setBusy] = useState(false);
@@ -182,10 +187,13 @@ export function useAssault(o: {
   }, [roomId, finish]);
 
   const start = useCallback(
-    async (assaultId: string) => {
+    async (assaultId: string, power: PowerId | null = null) => {
       setBusy(true);
       try {
-        const it: AssaultOpening | DenOpening = await api.startAssault(roomId, assaultId);
+        const it: AssaultOpening | DenOpening = await api.startAssault(roomId, {
+          assaultId,
+          ...(power ? { power } : {}),
+        });
         // One message at a time, always with everything so far.
         let sending = false;
         let last: readonly (Order | DenOrder)[] | null = null;
@@ -230,14 +238,14 @@ export function useAssault(o: {
   );
 
   const practise = useCallback(
-    (army: Army) =>
+    (army: Army, power: PowerId | null = null) =>
       open({
         fight: {
           mode: 'try',
           setup: {
             plan: CAMPS.both,
             terrain: 'plain',
-            attack: { army: assault.pick(army) },
+            attack: { army: assault.pick(army), ...(power ? { power } : {}) },
             defence: { army: asMany(assault.pick(army)) },
           },
           seed: Math.floor(Math.random() * 1e9),
@@ -281,6 +289,7 @@ export function useAssault(o: {
             },
             kingdom: plans.kingdom,
             own: plans.regions[regionId] ?? null,
+            powers: (now.current.map.corridors ?? []).filter(ownsPower).map((c) => c.power),
             save: (scope, plan) => {
               pending.current.set(scope === 'region' ? regionId : null, plan);
               window.clearTimeout(timer.current);
@@ -356,6 +365,15 @@ export function useAssault(o: {
             await new Promise((r) => window.setTimeout(r, 30));
         },
         close,
+        ...(now.current.map.corridors
+          ? {
+              corridors: () => {
+                // First, so they take the page's place under the back button.
+                now.current.corridors();
+                close();
+              },
+            }
+          : {}),
       },
     });
   }, [roomId, open, close]);

@@ -120,7 +120,7 @@ export const rotates: Head = (d) => {
 };
 
 /** What this hand makes of his turn. */
-function blow(d: Duel, hand: Hand, [s, limb]: Act, rng: Rng): Order {
+export function blow(d: Duel, hand: Hand, [s, limb]: Act, rng: Rng): Order {
   if (s !== 'balsam')
     return {
       do: 'hit',
@@ -139,7 +139,7 @@ function blow(d: Duel, hand: Hand, [s, limb]: Act, rng: Rng): Order {
   return { do: 'heal', men };
 }
 /** The shields: what comes of the taps of this hand. */
-function shields(d: Duel, a: Attack, hand: Hand, rng: Rng): Order {
+export function shields(d: Duel, a: Attack, hand: Hand, rng: Rng): Order {
   let free = 0;
   let wasted = 0;
   const real: number[] = [];

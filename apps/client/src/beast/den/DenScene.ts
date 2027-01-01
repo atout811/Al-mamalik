@@ -6,6 +6,7 @@
 import Phaser from 'phaser';
 import { soldiers } from '../../assault/words.ts';
 import { arDigits } from '../../digits.ts';
+import { loadPowers, POWER_ABOUT, POWER_NAME, powerIcon } from '../../powers/words.ts';
 import { gameNow } from '../../season/gameClock.ts';
 import { loadGameArt } from '../../ui/gameArt.ts';
 import { COLORS, kitText, prepareKit, setKitText } from '../../ui/kit/index.ts';
@@ -21,6 +22,7 @@ import { near, Theatre, WIDTH } from '../turns/theatre.ts';
 import { ACTS, NAMES } from '../turns/words.ts';
 import { pots, spears, type Field } from './aim.ts';
 import { melee, shoot, volley } from './blows.ts';
+import { Called, GLOW } from './called.ts';
 import { Camp, cutEmpty, foeArt, FOES, kindArt, KINDS } from './camp.ts';
 import {
   advance,
@@ -28,6 +30,7 @@ import {
   blow,
   burnTick,
   burstAt,
+  callPower,
   calls,
   DEN,
   endAttack,
@@ -45,6 +48,7 @@ import {
   pelt,
   placeOf,
   post,
+  reap,
   replay,
   standing,
   stands,
@@ -100,6 +104,11 @@ export class DenScene extends Theatre implements Field {
   men!: Men;
   fx!: Effects;
   camp!: Camp;
+  /** What his power left on the place. */
+  private called!: Called;
+  /** The power's button, while he chooses; and that he touched it. */
+  private button: Phaser.GameObjects.Container | null = null;
+  private calling = false;
   /** The post under attack, as the moves see it. */
   readonly rig: Body = {
     x: WIDTH / 2,
@@ -182,6 +191,7 @@ export class DenScene extends Theatre implements Field {
     }
     this.load.image('den-boulder', beastArt('den/boulder'));
     this.load.image('den-waterpot', beastArt('den/waterpot'));
+    loadPowers(this);
     loadGameArt(this, { groups: ['ui'] });
   }
 
@@ -204,7 +214,9 @@ export class DenScene extends Theatre implements Field {
     const high = this.add.container(0, 0);
     this.fx = new Effects(this, this.clock, high, low);
     this.lives = this.add.graphics();
-    this.world.add([low, campBox, this.lives, menBox, high]);
+    const deadBox = this.add.container(0, 0);
+    this.world.add([low, campBox, this.lives, deadBox, menBox, high]);
+    this.called = new Called(this, this.fx, this.clock, this.front, deadBox);
     this.men = new Men(this, menBox, low, this.fx, { w: WIDTH, front: this.front }, 0, true);
     this.camp = new Camp(this, campBox, low, this.fx, this.line);
     this.add.image(WIDTH / 2, this.h / 2, 'turn-edge').setDisplaySize(WIDTH * 1.5, this.h * 1.25);
@@ -292,6 +304,7 @@ export class DenScene extends Theatre implements Field {
       if (p) setKitText(name, this.nameOf(p));
     });
     this.camp.build(raid);
+    this.called.place(raid);
     this.shown = [1, 1, 1];
     this.target = null;
   }
@@ -538,6 +551,7 @@ export class DenScene extends Theatre implements Field {
     for (const im of this.backdrop) im.setTint(tint);
     for (const m of this.men.all) m.im.setTint(tint);
     camp.step(dt, (spot) => post(raid, spot).burn.turns > 0, tint);
+    this.called.step(raid, camp, dt);
     this.gleam += dt;
     if (this.gleam > 850) {
       this.gleam = 0;
@@ -713,6 +727,8 @@ export class DenScene extends Theatre implements Field {
     this.stats.turns += 1;
     this.hit = null;
     const id = await this.choose();
+    // His power alone may have opened the way.
+    if (outcome(raid) || through(raid)) return;
     if (id === null) {
       raid.left = true;
       this.note({ do: 'leave' });
@@ -748,6 +764,7 @@ export class DenScene extends Theatre implements Field {
     if (hit?.broken) await this.topple(spot);
     if (!outcome(raid) && !through(raid) && hit && squad !== 'balsam') await this.respond(spot, hit);
     if (!outcome(raid) && !through(raid)) await this.smoulder();
+    if (!outcome(raid)) await this.rise();
     if (!outcome(raid) && !through(raid)) await this.between();
     if (outcome(raid) || through(raid)) return;
     if (!raid.stopped && nextAttacks(raid).length) {
@@ -858,8 +875,114 @@ export class DenScene extends Theatre implements Field {
     return true;
   }
 
-  /** Which squad; null: he goes home. */
-  protected async choose(): Promise<number | null> {
+  /** Which squad; null: he goes home. His power may go first, and costs him no turn. */
+  private async choose(): Promise<number | null> {
+    for (;;) {
+      const chosen = this.pick();
+      this.offer(this.powerArt());
+      const id = await chosen;
+      this.button?.destroy();
+      this.button = null;
+      if (!this.calling) return id;
+      this.calling = false;
+      await this.callIt();
+      if (outcome(this.raid) || through(this.raid)) return null;
+    }
+  }
+
+  /** The picture on the button; null: there is none to call. */
+  protected powerArt(): string | null {
+    const { power, powerUsed } = this.raid;
+    return power && !powerUsed ? powerIcon(power) : null;
+  }
+  /** It comes by itself: a touch only tells when. */
+  protected patient(): boolean {
+    return this.raid.power === 'reaper';
+  }
+  private offer(art: string | null): void {
+    if (!art) return;
+    const c = this.add.container(44, this.h - 232);
+    const pic = this.add.image(0, 0, art).setDisplaySize(64, 64);
+    const zone = this.add.zone(0, 0, 76, 76).setInteractive({ useHandCursor: true });
+    zone.on('pointerdown', () => {
+      if (this.button !== c || !this.cards) return;
+      const { power } = this.raid;
+      if (this.patient()) {
+        play('tap');
+        if (power) this.fx.word(WIDTH / 2, this.front - 64, POWER_ABOUT.den[power], GOOD, 19, 2400);
+        return;
+      }
+      play('confirm');
+      this.calling = true;
+      this.fold();
+      this.onPress = null;
+      this.chosen?.(null);
+    });
+    c.add([pic, zone]).setScale(0.4);
+    this.tweens.add({ targets: c, scale: 1, duration: 280, ease: 'Back.easeOut' });
+    this.button = c;
+  }
+  /** Calls the choice off for the power. */
+  private chosen: ((id: null) => void) | null = null;
+
+  /** His power comes down where he has marked, or over his own men. */
+  protected async callIt(): Promise<void> {
+    const { raid, camp, fx, clock } = this;
+    const { power } = raid;
+    if (!power) return;
+    const spot = power === 'dome' ? null : (this.target ?? 'mid');
+    this.note({ do: 'power', at: spot });
+    const v = spot ? camp.view(spot) : { x: WIDTH / 2, y: this.front };
+    play(power === 'storm' ? 'storm' : power === 'dome' ? 'confirm' : 'horn');
+    fx.ring(v.x, v.y, 260, GLOW[power], 480);
+    fx.put(powerIcon(power), v.x, this.front - 90, { size: 54, grow: 1.3, life: 900, vy: -14 });
+    fx.word(WIDTH / 2, this.front - 40, `${POWER_NAME[power]}!`, GOOD, 40, 1100);
+    if (spot) void this.look(v.x, v.y - 10, 1.14, 300);
+    await clock.wait(power === 'storm' ? 620 : 300);
+    const { damage, kills } = callPower(raid, spot);
+    if (power === 'storm' && spot) {
+      const at = camp.aim(spot);
+      play('burst');
+      play('breach');
+      this.called.bolt({ x: v.x, y: v.y + 4 });
+      this.boom(22, 120, 0.5, 0xcfe4ff);
+      camp.jolt(spot, 1);
+      camp.fell(spot, kills, at, 1.2);
+      fx.word(at.x, at.y - 36, arDigits(damage), GOOD, 50, 1000);
+      await clock.wait(620);
+      if (!stands(post(raid, spot))) await this.topple(spot);
+    } else if (power === 'net' && spot) {
+      play('stakes');
+      this.boom(8, 30);
+      fx.dust(v.x, v.y, 8, 90, 50);
+      camp.settle(raid, 150);
+      fx.word(near(v.x, 100), v.y + 62, 'اتشبكوا!', GOOD, 32, 1200);
+    }
+    await clock.wait(500);
+    await this.wide(300);
+    if (!outcome(raid) && !through(raid)) this.check();
+  }
+
+  /** The reaper: the dead of the first post that fell stand before his men. */
+  private async rise(): Promise<void> {
+    const n = reap(this.raid);
+    if (!n) return;
+    play('horn');
+    play('heal');
+    this.boom(8, 0, 0.3, GLOW.reaper);
+    this.fx.ring(WIDTH / 2, this.front - 20, 360, GLOW.reaper, 620);
+    this.fx.put(powerIcon('reaper'), WIDTH / 2, this.front - 96, {
+      size: 54,
+      grow: 1.3,
+      life: 1100,
+      vy: -14,
+    });
+    this.fx.word(WIDTH / 2, this.front - 46, `${arDigits(n)} قاموا معاك!`, '#9dffc4', 36, 1500);
+    await this.clock.wait(1100);
+  }
+
+  /** His cards, and the post he means to hit. */
+  private async pick(): Promise<number | null> {
     const { raid, camp } = this;
     const at = standing(raid).map((p) => p.spot);
     this.target = at.find((s) => s === this.target) ?? at.find((s) => s === raid.raised[0]) ?? at[0] ?? null;
@@ -890,7 +1013,10 @@ export class DenScene extends Theatre implements Field {
         return { squad: s, men, note, alarm, off: !mayAct(raid, t) };
       }),
     );
-    const id = await (this.homeward ? this.orHome(cards) : cards);
+    const off = new Promise<null>((done) => (this.chosen = done));
+    const id = await Promise.race([this.homeward ? this.orHome(cards) : cards, off]);
+    this.chosen = this.away = null;
+    this.retreat?.setVisible(false);
     this.marking = false;
     return id;
   }
@@ -1072,6 +1198,14 @@ export class DenScene extends Theatre implements Field {
     const { men, fx, raid } = this;
     const lost = takeBlow(raid, attack, grade);
     const fallen = sum(lost);
+    if (raid.domed) {
+      play('brace');
+      this.boom(9, 60, 0.2, GLOW.dome);
+      fx.ring(at.x, at.y - 20, 300, GLOW.dome);
+      fx.sparks(at.x, at.y - 20, 22, GLOW.dome);
+      fx.word(near(at.x, 100), at.y - 86, 'القبة صدّتها!', GOOD, 36, 900);
+      return;
+    }
     if (grade === 'perfect') {
       men.play(men.of(men.ahead), 'block', 1);
       play('brace');

@@ -577,6 +577,20 @@ export class TurnScene extends Theatre implements Stage {
     await this.finish();
   }
 
+  /** A fight that goes on: who fell lies there, what came off her is off, and nothing is counted down again. */
+  protected resume(army: readonly Levy[]): void {
+    const { duel, men, rig, shown } = this;
+    men.lead = duel.lead;
+    army.forEach((t, i) =>
+      men.lay(i, t.men - duel.men[t.squad], (m) => ({
+        x: 30 + m.nudge * (WIDTH - 60),
+        y: this.front + 90 + m.nudge * 30,
+      })),
+    );
+    for (const l of LIMBS) if (duel.parts[l].life <= 0) rig.lost.add(l);
+    shown.now = shown.trail = duel.health / DUEL.health;
+  }
+
   /** She comes up out of the sand. */
   protected async enter(): Promise<void> {
     const { rig, home, clock } = this;

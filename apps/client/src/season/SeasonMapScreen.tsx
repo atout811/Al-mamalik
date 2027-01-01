@@ -58,6 +58,7 @@ import {
   assault,
   den,
   type AssaultView,
+  type PowerId,
 } from '@mamalik/shared';
 import { api, ApiRequestError, getPlaytestClock, shareUrl, type JournalEntry } from '../api.ts';
 import { shareOrCopy } from '../share/text.ts';
@@ -88,6 +89,9 @@ import { AssaultGame } from '../assault/AssaultGame.tsx';
 import { denResult, denSheet } from './denCard.ts';
 import { assaultSheet } from '../assault/assaultSheet.ts';
 import { useAssault } from '../assault/useAssault.ts';
+import { Corridors, type CorridorPhase } from '../powers/Corridors.tsx';
+import { corridorsRow } from '../powers/corridorsSheet.ts';
+import { usualPower } from '../powers/words.ts';
 import { BeastEvent, beastCovers, type BeastPhase } from '../beast/BeastEvent.tsx';
 import { beastRow } from '../beast/beastSheet.ts';
 import { beastNew, beastSeen, goesOn, keptFight, markBeastSeen, omenShown } from '../beast/beastState.ts';
@@ -451,6 +455,7 @@ export function SeasonMapScreen({
   );
   const [updatesOpen, setUpdatesOpen] = useState(false);
   const [beastPhase, setBeastPhase] = useState<BeastPhase | null>(null);
+  const [corridorPhase, setCorridorPhase] = useState<CorridorPhase | null>(null);
   /** The last stage of the scorpion event shown on this device. */
   const [beastTold, setBeastTold] = useState(() => beastSeen(safeStorage()));
   // The Book of Kings opens inside the Diwan sheet (same nav entry), so back returns to the Diwan.
@@ -1630,6 +1635,8 @@ export function SeasonMapScreen({
   const quietSay = useCallback((text: string, kind?: Toast['kind']) => say(text, kind, false), [say]);
   /** The battle that waits, on its sheet; the battle itself and the defence editor are `assaults.shown`. */
   const [assaultId, setAssaultId] = useState<string | null>(null);
+  /** The power that goes along; undefined: he has not said, so his own. */
+  const [power, setPower] = useState<PowerId | null | undefined>();
   const assaults = useAssault({
     roomId,
     map,
@@ -1644,11 +1651,16 @@ export function SeasonMapScreen({
       setAssaultId(null);
       nav.close('assault');
     },
+    corridors: () => {
+      setCorridorPhase('list');
+      nav.swap('assault', 'corridors');
+    },
   });
   const openAssault = (id: string) => {
     if (!mapRef.current.assaults?.some((a) => a.id === id && a.role === 'attacker'))
       return say('المعركة دي خلصت.', 'info');
     setAssaultId(id);
+    setPower(undefined);
     nav.open('assault');
   };
   assaultRef.current = {
@@ -1659,11 +1671,14 @@ export function SeasonMapScreen({
   };
   const assaultView = map.assaults?.find((a) => a.id === assaultId && a.role === 'attacker');
   const waitingSheet = (view: AssaultView) => {
+    const taken = power === undefined ? usualPower(map.corridors) : power;
     const both = {
       map,
       now,
       busy: assaults.busy,
-      onStart: () => void assaults.start(view.id),
+      onStart: () => void assaults.start(view.id, taken),
+      power: taken,
+      onPower: setPower,
       onClose: () => {
         setAssaultId(null);
         nav.close('assault');
@@ -1671,7 +1686,7 @@ export function SeasonMapScreen({
     };
     return view.den
       ? denSheet({ ...both, view: { ...view, den: view.den } })
-      : assaultSheet({ ...both, view, onPractise: assaults.practise });
+      : assaultSheet({ ...both, view, onPractise: (army) => assaults.practise(army, taken) });
   };
   // It was fought meanwhile (the hour passed): the sheet has nothing to open.
   useEffect(() => {
@@ -1683,6 +1698,14 @@ export function SeasonMapScreen({
   const openBeast = (phase: BeastPhase) => {
     setBeastPhase(phase);
     nav.open('beast');
+  };
+  const openCorridors = () => {
+    setCorridorPhase('list');
+    nav.open('corridors');
+  };
+  const closeCorridors = () => {
+    setCorridorPhase(null);
+    nav.close('corridors');
   };
   const closeBeast = () => {
     setBeastPhase(null);
@@ -1796,6 +1819,11 @@ export function SeasonMapScreen({
         if (beastCovers(beastPhase)) return false;
         if (beastPhase === 'telling') beastWasSeen();
         setBeastPhase(null);
+        return true;
+      case 'corridors':
+        // A fight is left by its own button, never by a slip of the thumb.
+        if (corridorPhase === 'walk') return false;
+        setCorridorPhase(null);
         return true;
       case 'menu':
         setMenuOpen(false);
@@ -3092,6 +3120,21 @@ export function SeasonMapScreen({
                 },
               ]
             : []),
+          ...(map.corridors && !map.finalStandings
+            ? [
+                {
+                  k: 'row' as const,
+                  title: 'دهاليز القدرات',
+                  subtitle: corridorsRow(map),
+                  value: '‹',
+                  h: 64,
+                  onTap: () => {
+                    closeMenu();
+                    openCorridors();
+                  },
+                },
+              ]
+            : []),
           {
             k: 'row' as const,
             title: 'المخزون',
@@ -3197,7 +3240,8 @@ export function SeasonMapScreen({
     replay ||
     arenaOpen ||
     assaults.shown ||
-    beastCovers(beastPhase)
+    beastCovers(beastPhase) ||
+    corridorPhase === 'walk'
   );
   mapCoveredRef.current = mapCovered;
   useEffect(() => {
@@ -3228,6 +3272,7 @@ export function SeasonMapScreen({
     assaultId ||
     assaults.shown ||
     beastPhase ||
+    corridorPhase ||
     armyOrder
   );
   useEffect(() => {
@@ -4350,6 +4395,15 @@ export function SeasonMapScreen({
             me={map.myKingdomId}
             nameOf={kingdomName}
             say={beastSay}
+            reload={reload}
+            {...(toast ? { toast } : {})}
+          />
+          <Corridors
+            roomId={roomId}
+            map={map}
+            phase={corridorPhase}
+            onPhase={setCorridorPhase}
+            onClose={closeCorridors}
             reload={reload}
             {...(toast ? { toast } : {})}
           />

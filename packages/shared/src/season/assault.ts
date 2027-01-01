@@ -7,6 +7,7 @@ import { CELLS } from '../battle/assault/nav.ts';
 import type { Setup } from '../battle/assault/rules.ts';
 import type { DenView } from './den.ts';
 import { ASSAULT_PIECES } from '../config/assault.ts';
+import { POWER_IDS } from '../config/powers.ts';
 
 /** `seasons.config.assault`: set when the season starts, never changed after. */
 export const seasonHasAssault = (config: unknown): boolean =>
@@ -68,6 +69,7 @@ export const DefencePlanSchema = z
       hakim: Cell,
     }),
     answer: z.enum(['run', 'half', 'stay']),
+    power: z.strictObject({ id: z.enum(POWER_IDS), at: Cell.nullable() }).nullish(),
   })
   .refine((p) => fair(p), 'not a fair plan');
 
@@ -85,12 +87,17 @@ export interface DefencePlansView {
   readonly regions: Readonly<Record<string, Plan>>;
 }
 
-export const AssaultStartCommand = z.strictObject({ assaultId: z.string().uuid() });
+/** `power`: the one he takes into this battle, if his kingdom has it. */
+export const AssaultStartCommand = z.strictObject({
+  assaultId: z.string().uuid(),
+  power: z.enum(POWER_IDS).nullish(),
+});
+export type AssaultStartCommand = z.infer<typeof AssaultStartCommand>;
 export const AssaultOrdersCommand = z.strictObject({ assaultId: z.string().uuid(), orders: OrdersSchema });
 export type AssaultOrdersCommand = z.infer<typeof AssaultOrdersCommand>;
 /** Of an assault or of a den: which of the two is known only by the battle itself. */
 export const WaitingOrdersCommand = z.strictObject({
   assaultId: z.string().uuid(),
-  orders: z.array(z.unknown()).max(48),
+  orders: z.array(z.unknown()).max(49),
 });
 export type WaitingOrdersCommand = z.infer<typeof WaitingOrdersCommand>;

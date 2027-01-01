@@ -52,6 +52,8 @@ import {
   CampOrdersCommand,
   OpenCampCommand,
   SendExpeditionCommand,
+  OpenCorridorCommand,
+  CorridorOrdersCommand,
   BeastFinishCommand,
   BeastStartCommand,
   DefencePlanCommand,
@@ -88,6 +90,7 @@ import { cancelTrain, orderTrain } from './services/train.ts';
 import { orderUpgrade, readRunningUpgrade, readUnitLevels } from './services/unitLevels.ts';
 import { openChest } from './services/chests.ts';
 import { sendExpedition } from './services/expedition.ts';
+import { finishCorridor, saveCorridor, startCorridor } from './services/corridor.ts';
 import { finishCamp, saveCamp, startCamp } from './services/camps.ts';
 import { assertClashReady, processDueEvents } from './services/events.ts';
 import { proposeAgreement, respondToAgreement } from './services/agreements.ts';
@@ -169,6 +172,8 @@ export interface AppDeps {
   readonly activeEconomy?: boolean;
   /** New seasons are visited by the scorpion, fought in turns (2027-01-01). Real rooms: `LIVE_SEASON`. */
   readonly beasts?: boolean;
+  /** With `assault`: corridors that end in a power for the kingdom (2027-01-01). Real rooms: `LIVE_SEASON`. */
+  readonly powers?: boolean;
   readonly mapSeed?: () => string;
   /** Secret battle seeds (tests inject a fixed one). */
   readonly newSeed?: () => string;
@@ -355,6 +360,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         deps.den,
         deps.activeEconomy,
         deps.beasts,
+        deps.powers,
       ),
     };
   });
@@ -422,7 +428,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     politicsRoute(req, (k, at) => finishBeastFight(deps.db, k, BeastFinishCommand.parse(req.body), at)),
   );
   app.post('/rooms/:roomId/assaults/start', (req) =>
-    armyRoute(req, (k, at) => startAssault(deps.db, k, AssaultStartCommand.parse(req.body).assaultId, at)),
+    armyRoute(req, (k, at) => startAssault(deps.db, k, AssaultStartCommand.parse(req.body), at)),
   );
   app.post('/rooms/:roomId/assaults/orders', (req) =>
     armyRoute(req, (k, at) => saveAssault(deps.db, k, WaitingOrdersCommand.parse(req.body), at)),
@@ -598,6 +604,17 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.post('/rooms/:roomId/expedition', (req) =>
     buildRoute(req, (k, at) => sendExpedition(deps.db, k, SendExpeditionCommand.parse(req.body), at)),
+  );
+
+  // The corridors: five fights that end in a power for the kingdom.
+  app.post('/rooms/:roomId/corridors/start', (req) =>
+    politicsRoute(req, (k, at) => startCorridor(deps.db, k, OpenCorridorCommand.parse(req.body), at)),
+  );
+  app.post('/rooms/:roomId/corridors/orders', (req) =>
+    politicsRoute(req, (k, at) => saveCorridor(deps.db, k, CorridorOrdersCommand.parse(req.body), at)),
+  );
+  app.post('/rooms/:roomId/corridors/finish', (req) =>
+    politicsRoute(req, (k, at) => finishCorridor(deps.db, k, CorridorOrdersCommand.parse(req.body), at)),
   );
 
   app.post('/rooms/:roomId/train/:entryId/cancel', (req) =>

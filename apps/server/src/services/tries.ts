@@ -59,6 +59,25 @@ export async function spendTries(tx: Queryable, kingdomId: string, n: number, no
   );
 }
 
+/** Tries that come back from a fight that was lost: never more than a kingdom can keep. */
+export async function returnTries(
+  tx: Queryable,
+  kingdomId: string,
+  n: number,
+  now: UtcMillis,
+): Promise<void> {
+  if (n <= 0) return;
+  await tx.query('select id from kingdoms where id = $1 for update', [kingdomId]);
+  const { tries } = await readTriesRow(tx, kingdomId, true);
+  const have = triesNow(tries, now, everyMs(await kingdomClock(tx, kingdomId)));
+  const amount = Math.min(CAMPS.tries.most, have.amount + n);
+  await tx.query('update kingdom_tries set amount = $2, counted_at = $3 where kingdom_id = $1', [
+    kingdomId,
+    amount,
+    new Date(amount >= CAMPS.tries.most ? now : have.at).toISOString(),
+  ]);
+}
+
 /** `n` tries were won with: every few of them fill a chest of one prize in every resource. Call it once for each fight. */
 export async function winTries(
   tx: Queryable,

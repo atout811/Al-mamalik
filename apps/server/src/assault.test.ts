@@ -78,6 +78,7 @@ async function start(byHand: boolean) {
     warRules: true,
     battleKit: true,
     assault: byHand,
+    powers: byHand,
   });
   for (const who of [A, B, C]) {
     await db.addAuthUser(who);
@@ -455,4 +456,62 @@ it('the older kind of season does not know any of it', async () => {
   expect((await getMap(A)).assaults).toBeUndefined();
   expect((await battles())[0]?.log).not.toHaveProperty('assault');
   expect((await put({ regionId: null, plan: assault.CAMPS.flag })).statusCode).toBe(409);
+});
+
+const walk = (kingdom: string, power: string, stage: number) =>
+  db.query(
+    `insert into kingdom_corridors (kingdom_id, power, stage) values ($1, $2, $3)
+     on conflict (kingdom_id, power) do update set stage = excluded.stage`,
+    [kingdom, power, stage],
+  );
+const corridor = async (power: string) => (await getMap(A)).corridors?.find((c) => c.power === power);
+
+it('a power goes into a battle only once its corridor is won, or half way, for one battle', async () => {
+  expect((await getMap(A)).season.powers).toBe(true);
+  expect(await corridor('storm')).toEqual({ power: 'storm', stage: 0, beastLeft: null, tried: false });
+  const one = await atBorder();
+  const ask = (power: string) => post('assaults/start', { assaultId: one.id, power });
+  await walk(kA, 'storm', 2);
+  expect((await ask('storm')).json().error).toBe('power_locked');
+  // Refused before anything began: the army still waits, and the seed is not out.
+  expect((await waiting())[0]?.open).toBeUndefined();
+  await walk(kA, 'storm', 3);
+  const o = (await ask('storm')).json() as AssaultOpening;
+  expect(o.setup.attack.power).toBe('storm');
+  expect((await corridor('storm'))?.tried).toBe(true);
+  // Opened again with another wish: the same battle.
+  await walk(kA, 'dome', 5);
+  expect(((await ask('dome')).json() as AssaultOpening).setup).toEqual(o.setup);
+
+  // The power is called among the other orders, and the server fights it the same.
+  const led = leadTo(o, true);
+  expect(led.orders.some((x) => x.do === 'power')).toBe(true);
+  await post('assaults/finish', { assaultId: one.id, orders: led.orders });
+  expect((await battles())[0]?.log.setup.attack.power).toBe('storm');
+});
+
+it('the trial is one battle; a power that was won stays', async () => {
+  await walk(kA, 'net', 4);
+  await db.query('update kingdom_corridors set tried_at = now()');
+  await walk(kA, 'reaper', 5);
+  const one = await atBorder();
+  expect((await post('assaults/start', { assaultId: one.id, power: 'net' })).json().error).toBe(
+    'power_locked',
+  );
+  const o = (await post('assaults/start', { assaultId: one.id, power: 'reaper' })).json() as AssaultOpening;
+  expect(o.setup.attack.power).toBe('reaper');
+  expect((await corridor('reaper'))?.tried).toBe(false);
+});
+
+it('an owner puts only his own power in his defence, and an army alone takes none', async () => {
+  const plan = { ...assault.CAMPS.gate, power: { id: 'dome', at: null } };
+  await walk(kB, 'dome', 4);
+  expect((await put({ regionId: front, plan })).json().error).toBe('power_locked');
+  await walk(kB, 'dome', 5);
+  expect((await put({ regionId: front, plan })).statusCode).toBe(200);
+  await walk(kA, 'storm', 5);
+  const one = await atBorder();
+  await run(one.at + HOUR);
+  const { setup } = (await battles())[0]?.log ?? {};
+  expect([setup?.plan.power, setup?.attack.power]).toEqual([{ id: 'dome', at: null }, undefined]);
 });

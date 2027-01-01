@@ -1,6 +1,6 @@
-import { den, scorpion } from '@mamalik/shared';
 import { describe, expect, it } from 'vitest';
-import { crew, frontOf, outcome, post, share, stands, total, type Raid } from '../den/den.ts';
+import { CampArmySchema } from '../../season/camps.ts';
+import { crew, frontOf, outcome, post, share, stands, total, worth, type Raid } from '../den/rules.ts';
 import {
   coatsOf,
   DUEL,
@@ -10,9 +10,9 @@ import {
   total as men,
   type Grade,
   type Squad,
-} from '../turns/duel.ts';
-import { fair, FIRST } from './army.ts';
-import { beastFight, stageFight, triesFor, type Mind } from './bots.ts';
+} from '../scorpion/index.ts';
+import { fight, lead, PLAYERS, triesFor, type Mind } from './bots.ts';
+import { goesOn, obey, replay, resultOf, start, VERSION, type Order, type Setup } from './orders.ts';
 import {
   boltOnHer,
   boltOnLine,
@@ -30,9 +30,16 @@ import {
   STORM,
   unleash,
   wave,
-} from './storm.ts';
+} from './index.ts';
 
-const { HANDS } = scorpion;
+const FIRST = [
+  { squad: 'sanad', men: 30 },
+  { squad: 'haddam', men: 30 },
+  { squad: 'sakhr', men: 20 },
+  { squad: 'watar', men: 20 },
+] as const;
+const fair = (army: unknown) => CampArmySchema.safeParse(army).success;
+const { average, sleeper } = PLAYERS;
 const TRIO: Squad[] = ['sanad', 'haddam', 'watar'];
 const EVEN = share(TRIO, STORM.army);
 const THREE: Grade[] = ['perfect', 'perfect', 'perfect'];
@@ -94,7 +101,7 @@ describe('the first stage of the storm path', () => {
     expect(total(many)).toBe(100);
     expect(lit(many)).toEqual(['mid']);
     const d = stage();
-    expect(den.worth(d, 1, 'mid', 1).damage).toBeGreaterThan(den.worth(many, 2, 'mid', 1).damage * 1.4);
+    expect(worth(d, 1, 'mid', 1).damage).toBeGreaterThan(worth(many, 2, 'mid', 1).damage * 1.4);
     expect(fair(FIRST)).toBe(true);
     expect(fair(share(['sanad', 'sanad'], 100))).toBe(false);
     expect(fair(share(TRIO, 60))).toBe(false);
@@ -108,9 +115,8 @@ describe('the first stage of the storm path', () => {
 
   it('is won by whoever watches the sky, not by habit', () => {
     const won = (mind: Mind) =>
-      Array.from({ length: 40 }, (_, i) => stageFight(EVEN, 0, den.HANDS.average, mind, 1 + i * 7919)).filter(
-        (f) => f.won,
-      ).length / 40;
+      Array.from({ length: 40 }, (_, i) => fight(EVEN, 0, average, mind, 1 + i * 7919)).filter((f) => f.won)
+        .length / 40;
     const watches = won('watches');
     expect(watches).toBeGreaterThan(0.6);
     expect(watches).toBeGreaterThan(won('blind') + 0.2);
@@ -126,9 +132,8 @@ describe('the first stage of the storm path', () => {
     ];
     for (const army of armies) {
       const won = (mind: Mind) =>
-        Array.from({ length: 24 }, (_, i) =>
-          stageFight(army, 0, den.HANDS.average, mind, 1 + i * 7919),
-        ).filter((f) => f.won).length / 24;
+        Array.from({ length: 24 }, (_, i) => fight(army, 0, average, mind, 1 + i * 7919)).filter((f) => f.won)
+          .length / 24;
       expect(won('watches')).toBeGreaterThan(0.4);
       expect(won('blind')).toBeLessThan(0.3);
     }
@@ -189,9 +194,9 @@ describe('the stages after it', () => {
         [FIRST, share(['sanad', 'sakhr', 'haddam', 'watar'], 100)].reduce(
           (sum, army) =>
             sum +
-            Array.from({ length: 16 }, (_, i) =>
-              stageFight(army, n, den.HANDS.average, mind, 1 + i * 7919),
-            ).filter((f) => f.won).length,
+            Array.from({ length: 16 }, (_, i) => fight(army, n, average, mind, 1 + i * 7919)).filter(
+              (f) => f.won,
+            ).length,
           0,
         ) / 32;
       expect(won('watches')).toBeGreaterThan(0.5);
@@ -257,12 +262,59 @@ describe('the beast of the storm', () => {
 
   it('falls to a watchful player in one or two tries, later to one who does not look up', () => {
     const tries = (mind: Mind) =>
-      Array.from({ length: 30 }, (_, i) => triesFor(EVEN, i % 6, HANDS.average, mind, 1 + i)).reduce(
+      Array.from({ length: 30 }, (_, i) => triesFor(EVEN, i % 6, average, mind, 1 + i)).reduce(
         (n, k) => n + k,
         0,
       ) / 30;
     expect(tries('watches')).toBeLessThan(2);
     expect(tries('blind')).toBeGreaterThan(tries('watches'));
-    expect(beastFight(EVEN, 0, HANDS.sleeper, 'random', 5).won).toBe(false);
+    expect(fight(EVEN, 4, sleeper, 'random', 5).won).toBe(false);
+  });
+});
+
+describe('a fight in the corridor as orders', () => {
+  const setup = (n: number, more: Partial<Setup> = {}): Setup => ({
+    version: VERSION,
+    power: 'storm',
+    stage: n,
+    troops: FIRST,
+    ...more,
+  });
+  it('is the same fight when it is played again, at every stage', () => {
+    for (const n of [0, 1, 2, 3, 4]) {
+      const s = setup(n, n === 4 ? { coats: coatsOf(2), health: 420 } : {});
+      const { orders, result } = lead(s, 77 + n, average, 'watches', seeded(5));
+      // As it comes back from the database.
+      const again = replay(JSON.parse(JSON.stringify(s)) as Setup, 77 + n, orders);
+      expect(resultOf(again)).toEqual(result);
+      // Half of it is a fight that goes on from there.
+      const half = replay(s, 77 + n, orders.slice(0, 5));
+      for (const o of orders.slice(5)) expect(obey(half, o)).toBe(true);
+      expect(resultOf(half)).toEqual(result);
+    }
+  });
+  it('gives his own storm once, and only where there is one', () => {
+    const own: Order = { do: 'own', at: 'mid', grades: THREE };
+    expect(obey(start(setup(0), 1), own)).toBe(false);
+    const f = start(setup(3), 1);
+    expect(obey(f, { ...own, at: 'tail' })).toBe(false);
+    expect(obey(f, own)).toBe(true);
+    expect(obey(f, own)).toBe(false);
+    const b = start(setup(4), 1);
+    expect(obey(b, own)).toBe(false);
+    const at = b.bout?.d.raised ?? null;
+    expect(obey(b, { ...own, at })).toBe(true);
+    expect(obey(b, { ...own, at })).toBe(false);
+  });
+  it('refuses what is not his to do, and keeps what he did', () => {
+    const f = start(setup(0), 1);
+    expect(obey(f, { do: 'guard', grades: [['perfect']] })).toBe(false);
+    expect(obey(f, { do: 'leave' })).toBe(true);
+    expect(resultOf(f)).toMatchObject({ end: 'left', won: false });
+    const a: Order = { do: 'hit', id: 0, at: 'mid', grades: THREE };
+    const same = { grades: THREE, at: 'mid', do: 'hit', id: 0 } as Order;
+    expect(goesOn([a], [same, { do: 'leave' }])).toBe(true);
+    expect(goesOn([a], [{ ...a, at: 'left' } as Order])).toBe(false);
+    expect(goesOn([a], [])).toBe(false);
   });
 });

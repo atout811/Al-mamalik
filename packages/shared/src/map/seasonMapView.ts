@@ -8,6 +8,8 @@
  */
 import type { AssaultView } from '../season/assault.ts';
 import type { DenView } from '../season/den.ts';
+import type { CorridorNow } from '../season/corridors.ts';
+import type { CorridorView } from '../season/powers.ts';
 import type { EraPlan } from '../season/eras.ts';
 import type { MarchKit } from '../season/battleKit.ts';
 import type { MapDistricts, MapIslands } from './mapgenV2.ts';
@@ -127,6 +129,8 @@ export interface SeasonMapView {
     den?: true;
     /** Resources come from playing: buildings give half, prizes that do not fit wait in chests (2027-01-01). */
     activeEconomy?: true;
+    /** Corridors that end in a power for the kingdom (`config.powers`). */
+    powers?: true;
     /** Prototype "kingdoms and passes" map: headlands and bays; `walls` = touching regions split by mountains. */
     kingdomsMap?: {
       walls: [string, string][];
@@ -157,6 +161,9 @@ export interface SeasonMapView {
   warnings: MapWarningView[];
   /** Armies that stand at a border, yours and those at yours. */
   assaults?: readonly AssaultView[];
+  /** How far this kingdom has come to each of the four powers (seasons with `config.powers`). */
+  corridors?: readonly CorridorView[];
+  corridorNow?: CorridorNow | undefined;
   /** Your standing by the journal's score (same `JOURNAL_SCORE`); null without a kingdom. */
   rank?: { rank: number; points: number; total: number } | null;
   /** Combat V6 seasons: the score breakdown, today's objectives and the leaderboard. */

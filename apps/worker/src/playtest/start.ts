@@ -3,7 +3,7 @@ import { mkdir, open, realpath, rm, unlink } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { BEAST, MAX_SEASON_PLAYERS, MIN_SEASON_PLAYERS } from '@mamalik/shared';
+import { BEAST, CORRIDOR, MAX_SEASON_PLAYERS, MIN_SEASON_PLAYERS, POWER_IDS } from '@mamalik/shared';
 import { buildApp } from '../../../server/src/app.ts';
 import { supabaseVerifier } from '../../../server/src/auth.ts';
 import { placeBeast } from '../../../server/src/services/beastEvent.ts';
@@ -53,6 +53,10 @@ const { values } = parseArgs({
     assault: { type: 'boolean' },
     /** With --assault: free land is held by dens stormed in turns. */
     den: { type: 'boolean' },
+    /** With --assault: corridors that end in a power for the kingdom. */
+    powers: { type: 'boolean' },
+    /** With --powers: every kingdom has all four from the start, to see them in battles. */
+    'all-powers': { type: 'boolean' },
     /** Resources come from playing: the camps, the chest, half of the production. */
     active: { type: 'boolean' },
     /** Scorpion event, with --landmarks: the storm rises this many minutes after the season starts. */
@@ -177,9 +181,16 @@ try {
       values.den ?? false,
       values.active ?? false,
       values.beasts ?? false,
+      values.powers ?? false,
     );
     seasonId = started.season?.id;
     if (!seasonId) throw new Error('season did not start');
+    if (values['all-powers'])
+      await localDb.query(
+        `insert into kingdom_corridors (kingdom_id, power, stage, won_at)
+         select k.id, p, $2, $3 from kingdoms k, unnest($4::text[]) p where k.season_id = $1`,
+        [seasonId, CORRIDOR.stages, new Date(startsAt).toISOString(), [...POWER_IDS]],
+      );
     if (values.beast !== undefined) {
       const minutes = Number(values.beast);
       if (!Number.isFinite(minutes) || minutes < 0) throw new Error('--beast must be minutes');

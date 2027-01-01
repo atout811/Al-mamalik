@@ -230,6 +230,12 @@ export class Effects {
     });
   }
 
+  /** The strip of the field that is on the screen now. */
+  private seen(): { left: number; right: number } {
+    const m = this.box.getWorldTransformMatrix();
+    return { left: (4 - m.tx) / m.a, right: (386 - m.tx) / m.a };
+  }
+
   step(dt: number): void {
     const now = this.clock.now;
     this.bits = this.bits.filter((b) => {
@@ -243,11 +249,14 @@ export class Effects {
       b.y += (b.vy * dt) / 1000;
       b.vx *= 1 - Math.min(0.5, dt / 500);
       const words = b.o instanceof Phaser.GameObjects.Text;
-      const pop = words
-        ? // Wide words open less, so their ends stay on the screen.
-          Math.min(1 + Math.max(0, 1 - t * 7) * 0.9, Math.max(1, 372 / b.o.width))
+      // Words stay whole on the screen wherever the camera looks, so the wide ones open less.
+      const seen = words ? this.seen() : null;
+      const pop = seen
+        ? Math.min(1 + Math.max(0, 1 - t * 7) * 0.9, (seen.right - seen.left) / b.o.width)
         : (b.from + (b.to - b.from) * (1 - (1 - t) ** 2)) / b.o.scaleX;
-      b.o.setPosition(b.x, b.y).setAlpha(b.alpha * (t < 0.55 ? 1 : 1 - (t - 0.55) / 0.45));
+      const half = (b.o.width * pop) / 2;
+      const x = seen ? Math.min(seen.right - half, Math.max(seen.left + half, b.x)) : b.x;
+      b.o.setPosition(x, b.y).setAlpha(b.alpha * (t < 0.55 ? 1 : 1 - (t - 0.55) / 0.45));
       if (words) b.o.setScale(pop);
       else b.o.setScale(b.o.scaleX * pop, b.o.scaleY * pop);
       b.o.rotation += (b.spin * dt) / 1000;

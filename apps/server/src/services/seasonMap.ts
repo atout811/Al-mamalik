@@ -6,6 +6,8 @@
 import { REGION_TROOPS_SQL } from './armyRoster.ts';
 import { readAssaults } from './assault.ts';
 import { densInSight } from './den.ts';
+import { readCorridors } from './powers.ts';
+import { readCorridorNow } from './corridor.ts';
 import { randomUUID } from 'node:crypto';
 import {
   clockOf,
@@ -38,6 +40,7 @@ import {
   seasonHasDens,
   seasonIsActiveEconomy,
   ACTIVE_ECONOMY,
+  seasonHasPowers,
   type DenView,
   seasonHasBattleKit,
   seasonHasBattlePlan,
@@ -92,6 +95,8 @@ export const LIVE_SEASON = {
   activeEconomy: false,
   /** The scorpion in turns, twice in a season. Built 2027-01-01; closed until Hesham opens it. */
   beasts: false,
+  /** Only with `assault`. Closed until Hesham opens it. */
+  powers: false,
 } as const;
 
 /** Writes the plan's regions, roads, sites, slots and bandits; returns the new region ids by plan index. */
@@ -609,6 +614,7 @@ export async function readSeasonMap(
       ...(seasonHasAssault(calendar?.config) ? { assault: true as const } : {}),
       ...(seasonHasDens(calendar?.config) ? { den: true as const } : {}),
       ...(active ? { activeEconomy: true as const } : {}),
+      ...(seasonHasPowers(calendar?.config) ? { powers: true as const } : {}),
       ...(dailyClash ? { dailyClash: true } : {}),
     },
     ...(landmarks ? { landmarks } : {}),
@@ -645,6 +651,12 @@ export async function readSeasonMap(
       : {}),
     ...(kingdomId && seasonHasAssault(calendar?.config)
       ? { assaults: await readAssaults(db, kingdomId) }
+      : {}),
+    ...(kingdomId && seasonHasPowers(calendar?.config)
+      ? {
+          corridors: await readCorridors(db, kingdomId),
+          corridorNow: await readCorridorNow(db, kingdomId, now),
+        }
       : {}),
     rank: ranking && kingdomId ? rankOf(ranking, kingdomId) : null,
     ...(ranking && kingdomId && (await seasonIsCombatV6(db, season.id))

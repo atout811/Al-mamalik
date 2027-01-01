@@ -4,6 +4,7 @@
  * Pure: the screen gives it a snapshot saved at the last visit plus the live map, inbox and journal count.
  * (Ideas from the old `ui/away.ts` / `ReturnCard`, rebuilt on the season data.)
  */
+import { triesText } from '../camps/words.ts';
 import {
   STOCK_RESOURCE_NAMES,
   inboxText,
@@ -188,9 +189,9 @@ export function buildAway(i: AwayInput): AwaySummary | null {
   const chests = i.chests ?? [];
   const tries = i.tries ?? 0;
   if (chests.length || tries >= WORTH_TELLING) {
-    const waits =
-      chests.length === 1 ? 'معاك صندوق' : chests.length ? `معاك ${arDigits(chests.length)} صناديق` : '';
-    const left = tries >= WORTH_TELLING ? `معاك ${arDigits(tries)} محاولات في المعسكرات` : '';
+    const n = chests.length;
+    const waits = n > 2 ? `معاك ${arDigits(n)} صناديق` : ['', 'معاك صندوق', 'معاك صندوقين'][n] || '';
+    const left = tries >= WORTH_TELLING ? `معاك ${triesText(tries)} في المعسكرات` : '';
     const title = chests.includes('expedition') ? 'البعثة رجعت بصندوق' : waits || left;
     rows.push({
       id: 'camps',

@@ -2,9 +2,11 @@
 import { dist } from './nav.ts';
 import type { Order } from './orders.ts';
 import type { Plan } from './plan.ts';
+import { ASSAULT_POWER as POWER } from '../../config/powers.ts';
 import {
   alive,
   ARMY,
+  callPower,
   drop,
   GARRISON,
   HAND,
@@ -107,8 +109,33 @@ export function player(habit: Habit, seed: number, did?: (o: Order) => void): (b
         }
       }
     }
-    if (!habit.plain) fire(b, want, r, did);
+    if (habit.plain) return;
+    fire(b, want, r, did);
+    calls(b, r, did);
   };
+}
+
+/** The power: a bolt or a net where they stand thickest, a dome over whoever is losing his fight. */
+function calls(b: Battle, r: Roll, did?: (o: Order) => void): void {
+  const p = b.powers.mine;
+  if (!p || p.used || p.id === 'reaper') return;
+  let at: { x: number; y: number } | null = null;
+  if (p.id === 'dome') {
+    const s = b.squads.find((q) => q.mine && alive(q) && q.state === 'fight' && q.hp < q.max * 0.7);
+    if (s) at = { x: s.x, y: s.y };
+  } else if (b.t >= 6000) {
+    const { wide } = POWER[p.id];
+    const foes = b.squads.filter((q) => !q.mine && alive(q));
+    let most = 1;
+    for (const s of foes)
+      for (const q of foes) {
+        const mid = { x: (s.x + q.x) / 2, y: (s.y + q.y) / 2 };
+        const n = foes.filter((z) => dist(z, mid) < wide).length;
+        if (n > most) [most, at] = [n, mid];
+      }
+    if (at) at = { x: at.x + (r() - 0.5) * 8, y: at.y + (r() - 0.5) * 8 };
+  }
+  if (at && callPower(b, at)) did?.({ do: 'power', t: b.t, ...at });
 }
 
 /** Fires each skill when it has something to do, about a second after it is seen. */

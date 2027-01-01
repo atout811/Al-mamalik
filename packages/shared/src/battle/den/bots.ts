@@ -4,6 +4,7 @@
  */
 import type { Grade, Part, Spot, Squad } from '../../config/den.ts';
 import { DEN, HAND } from '../../config/den.ts';
+import type { PowerId } from '../../config/powers.ts';
 import { beatsOf, obey, start, type Order, type Setup } from './orders.ts';
 import {
   AFAR,
@@ -262,12 +263,27 @@ export function heals(d: Raid, id: number, hand: Hand, rng: Rng): Order {
   return { do: 'heal', id, men };
 }
 
+/** When it calls its power: in the yard, on the chief or under his worst blow; before that if the army melts. */
+function calling(d: Raid): Order | null {
+  if (!d.power || d.powerUsed || d.theirs) return null;
+  if (placeOf(d) !== 'yard' && total(d) > d.army * 0.55) return null;
+  if (d.power === 'dome')
+    return d.raised.length > 1 || total(d) < d.army * 0.5 ? { do: 'power', at: null } : null;
+  const goal = standing(d).find((p) => p.kind === 'chief') ?? standing(d).sort((a, b) => b.men - a.men)[0];
+  return goal ? { do: 'power', at: goal.spot } : null;
+}
+
 /** A whole den, stormed by the computer, and what it did in it. */
 export function lead(setup: Setup, seed: number, hand: Hand, head: Head): { d: Raid; orders: Order[] } {
   const d = start(setup, seed);
   const rng = seeded(seed ^ 0x5bd1e995);
   const orders: Order[] = [];
   while (!outcome(d)) {
+    const power = calling(d);
+    if (power && obey(d, power)) {
+      orders.push(power);
+      continue;
+    }
     const [id, at, part] = d.theirs ? [0, 'mid' as const, null] : head(d, hand);
     const { squad } = troop(d, id);
     const o: Order = d.theirs
@@ -290,10 +306,17 @@ export const TRIOS: readonly (readonly Squad[])[] = SQUADS.flatMap((a, i) =>
   SQUADS.slice(i + 1).flatMap((b, j) => SQUADS.slice(i + j + 2).map((c) => [a, b, c] as const)),
 );
 /** Share of fights won, over all eight dens. */
-export function rate(troops: Muster, hand: Hand, head: Head, n = 160, size: number = DEN.army) {
+export function rate(
+  troops: Muster,
+  hand: Hand,
+  head: Head,
+  n = 160,
+  size: number = DEN.army,
+  power: PowerId | null = null,
+) {
   const all = Array.from(
     { length: n },
-    (_, i) => lead({ shape: denOf(i), size, troops }, 1 + i * 7919, hand, head).d,
+    (_, i) => lead({ shape: denOf(i), size, troops, power }, 1 + i * 7919, hand, head).d,
   );
   const share = (end: End) => all.filter((d) => outcome(d) === end).length / n;
   const mean = (f: (d: Raid) => number) => all.reduce((s, d) => s + f(d), 0) / n;

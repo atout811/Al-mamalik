@@ -12,7 +12,7 @@ import { foeArt, kindArt } from '../beast/den/camp.ts';
 import { arDigits } from '../digits.ts';
 import { countdown } from '../season/economyView.ts';
 import { gameNow } from '../season/gameClock.ts';
-import { COLORS, kitButton, kitPanel, setKitText } from '../ui/kit/index.ts';
+import { COLORS, kitPanel, setKitText } from '../ui/kit/index.ts';
 import { play } from '../ui/sound.ts';
 import { goalUnit, nearer, percentOf, pinnable, savedFor, type Stock } from './goal.ts';
 import { askGoal } from './goalPage.ts';
@@ -114,6 +114,29 @@ export function chooseCamp(
       used = false;
       if (box.active) draw();
     };
+
+    /** A small button; the painted ones are too tall for a row. */
+    const pill = (x: number, y: number, w: number, label: string, size: number, tap: () => void) => {
+      const g = scene.add.graphics();
+      g.fillStyle(0x0f4a3c, 1).fillRoundedRect(x - w / 2, y - 20, w, 44, 12);
+      g.fillStyle(0x1f8a70, 1).fillRoundedRect(x - w / 2, y - 22, w, 41, 12);
+      g.lineStyle(2, 0xf2c14e, 1).strokeRoundedRect(x - w / 2, y - 22, w, 46, 12);
+      const hit = scene.add.zone(x, y, w + 8, 58).setInteractive({ useHandCursor: true });
+      hit.on('pointerdown', tap);
+      return [g, text(x, y - 2, label, size, COLORS.cream), hit];
+    };
+    if (host.corridors) {
+      const { corridors } = host;
+      // Beside the camps: they take the same tries.
+      box.add(
+        pill(WIDTH - 66, 34, 116, 'دهاليز القدرات', 15, () => {
+          if (used) return;
+          used = true;
+          play('tap');
+          corridors();
+        }),
+      );
+    }
 
     const draw = () => {
       const view = host.view();
@@ -218,8 +241,7 @@ export function chooseCamp(
         put(text(WIDTH - 32, y + 31, name, 20, COLORS.ink, { display: true, align: 'start' }));
         const t = text(WIDTH - 32, y + 59, more, 15, '#7a4a2c', { align: 'start', width: label ? 225 : 320 });
         put(t);
-        if (label)
-          put(kitButton(scene, { x: 82, y: y + 44, w: 108, h: 64, label, color: 'blue', onTap: go }));
+        if (label) parts.rows.add(pill(80, y + 43, 96, label, 19, go));
         return t;
       };
       if (chest)
@@ -227,7 +249,9 @@ export function chooseCamp(
           chest.from === 'expedition'
             ? 'صندوق البعثة'
             : more.length
-              ? `معاك ${arDigits(more.length + 1)} صناديق`
+              ? more.length === 1
+                ? 'معاك صندوقين'
+                : `معاك ${arDigits(more.length + 1)} صناديق`
               : 'معاك صندوق',
           holdsText(chest.holds),
           'افتح',

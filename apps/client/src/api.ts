@@ -7,6 +7,7 @@ import type {
   OpenCampCommand,
   SendExpeditionCommand,
   AssaultOpening,
+  AssaultStartCommand,
   DenOpening,
   WaitingOrdersCommand,
   DefencePlansView,
@@ -19,6 +20,10 @@ import type {
   BeastFinishCommand,
   BeastOpening,
   BeastStartCommand,
+  CorridorEnd,
+  CorridorOpening,
+  CorridorOrdersCommand,
+  OpenCorridorCommand,
   RegionKit,
   RegionKitCommand,
   NextSeasonVotes,
@@ -204,8 +209,14 @@ const realApi = {
     request<BeastOpening>('POST', `/rooms/${roomId}/beast/start`, body),
   beastFinish: (roomId: string, body: BeastFinishCommand) =>
     request<{ damage: number; left: number; slain: boolean }>('POST', `/rooms/${roomId}/beast/finish`, body),
-  startAssault: (roomId: string, assaultId: string) =>
-    request<AssaultOpening | DenOpening>('POST', `/rooms/${roomId}/assaults/start`, { assaultId }),
+  startCorridor: (roomId: string, body: OpenCorridorCommand) =>
+    request<CorridorOpening>('POST', `/rooms/${roomId}/corridors/start`, body),
+  saveCorridor: (roomId: string, body: CorridorOrdersCommand) =>
+    request<{ saved: number }>('POST', `/rooms/${roomId}/corridors/orders`, body),
+  finishCorridor: (roomId: string, body: CorridorOrdersCommand) =>
+    request<CorridorEnd>('POST', `/rooms/${roomId}/corridors/finish`, body),
+  startAssault: (roomId: string, body: AssaultStartCommand) =>
+    request<AssaultOpening | DenOpening>('POST', `/rooms/${roomId}/assaults/start`, body),
   saveAssault: (roomId: string, body: WaitingOrdersCommand) =>
     request<{ saved: number }>('POST', `/rooms/${roomId}/assaults/orders`, body),
   finishAssault: (roomId: string, body: WaitingOrdersCommand) =>

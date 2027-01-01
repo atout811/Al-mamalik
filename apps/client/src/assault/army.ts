@@ -11,7 +11,7 @@ import {
   type SoldierClip,
 } from '../replayV6/soldierArt.ts';
 import { RANKS_ATLAS_NAME } from '../replayV6/ranksCanvas.ts';
-import { alive, FULL, type Battle, type Kind, type Squad } from './engine.ts';
+import { alive, FULL, POWER, type Battle, type Kind, type Squad } from './engine.ts';
 
 const CELL: Record<Kind, number> = {
   shieldbearer: 42,
@@ -33,10 +33,12 @@ interface Man {
   fell: number | null;
   readonly offset: number;
 }
+/** The dead who got up are only so many of the squad they were. */
+const share = (s: Squad): number => (s.ghost ? POWER.reaper[s.mine ? 'attack' : 'defence'] : 1);
 /** Six figures stand for a full squad, fewer or more for others. */
-const figures = (s: Squad): number => Phaser.Math.Clamp(Math.round((s.men / FULL) * 6), 1, 8);
+const figures = (s: Squad): number => Phaser.Math.Clamp(Math.round(((s.men * share(s)) / FULL) * 6), 1, 8);
 const standingOf = (s: Squad): number =>
-  s.hp <= 0 ? 0 : Math.max(1, Math.ceil((s.hp / s.max) * figures(s) - 0.02));
+  s.hp <= 0 ? 0 : Math.max(1, Math.ceil((s.hp / (s.max * share(s))) * figures(s) - 0.02));
 export type ToPixels = (x: number, y: number) => { x: number; y: number };
 
 export class Army {
@@ -70,6 +72,7 @@ export class Army {
         const image = scene.make.image({}, false);
         if (key) image.setTexture(key);
         image.setOrigin(0.5, FEET);
+        if (s.ghost) image.setTint(0x8fe3b0);
         box.add(image);
         const slot = this.slot(s, n, at);
         men.push({
@@ -183,7 +186,7 @@ export class Army {
           .setFlipX(flip)
           .setPosition(m.x, m.y)
           .setDisplaySize(cell, cell)
-          .setAlpha(1);
+          .setAlpha(s.ghost ? 0.8 : 1);
       }
       if (alive(s)) this.bar(s, at, now);
     }
@@ -196,7 +199,13 @@ export class Army {
     const y = at.y + (s.mine ? 22 : -48);
     g.fillStyle(0x1b0e06, 0.8).fillRoundedRect(at.x - w / 2 - 2, y - 2, w + 4, 8, 4);
     const k = Math.max(0, s.hp / s.max);
-    g.fillStyle(s.mine ? 0x35d0bd : 0xef5a43, 1).fillRoundedRect(at.x - w / 2, y, Math.max(3, w * k), 4, 2);
+    g.fillStyle(s.ghost && s.mine ? 0x8fe3b0 : s.mine ? 0x35d0bd : 0xef5a43, 1).fillRoundedRect(
+      at.x - w / 2,
+      y,
+      Math.max(3, w * k),
+      4,
+      2,
+    );
     if (s.dazed > this.battle.t)
       for (let k2 = 0; k2 < 3; k2++) {
         const a = now / 260 + (k2 * Math.PI * 2) / 3;

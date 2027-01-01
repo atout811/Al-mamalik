@@ -61,7 +61,7 @@ export const SIDES = ['شمال', 'النص', 'يمين'] as const;
 export const COMES: Record<Onset, string> = { arrows: 'سهام', rocks: 'صخور', charge: 'هجوم' };
 
 export const triesText = (n: number): string =>
-  n === 1 ? 'محاولة' : n === 2 ? 'محاولتين' : `${arDigits(n)} محاولات`;
+  n === 1 ? 'محاولة' : n === 2 ? 'محاولتين' : `${arDigits(n)} ${n > 10 ? 'محاولة' : 'محاولات'}`;
 /** «500 حديد و200 دهب» */
 export const goods = (a: StockCost): string => {
   const have = STOCK_RESOURCES.filter((r) => (a[r] ?? 0) > 0);
