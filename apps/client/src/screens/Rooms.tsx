@@ -766,7 +766,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
       k: 'card',
       title: 'معركة تدريب',
       children: [
-        { k: 'text', text: 'اتعلم ترتّب جيشك وانت مستني. أقل من دقيقتين.', tone: 'muted' },
+        { k: 'text', text: 'اقتحم أرض مع سند وانت مستني. أقل من دقيقتين.', tone: 'muted' },
         { k: 'button', label: 'جرّب مع سند', onTap: () => setTraining(true) },
       ],
     },

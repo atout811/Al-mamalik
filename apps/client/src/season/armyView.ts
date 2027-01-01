@@ -17,6 +17,7 @@ import {
   type SimCounts,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
+import { seasonByHand } from './seasonClock.ts';
 import { gameNow } from './gameClock.ts';
 import { marchTargets } from './marchView.ts';
 
@@ -148,7 +149,9 @@ export function armyRingOptions(map: SeasonMapView, a: MapArmyView): ArmyRingOpt
   const split = splitBlocker(map, a);
   out.push({ id: 'split', label: 'تقسيم', ...(split ? { blocked: split } : {}) });
   if (mergePartners(map, a).length) out.push({ id: 'merge', label: 'دمج' });
-  out.push({ id: 'formation', label: 'تشكيلة', ...(empty ? { blocked: emptyText } : {}) });
+  // Where each squad stands is settled inside a battle led by hand, not before it.
+  if (!seasonByHand())
+    out.push({ id: 'formation', label: 'تشكيلة', ...(empty ? { blocked: emptyText } : {}) });
   return out;
 }
 

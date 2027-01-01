@@ -24,6 +24,7 @@ import {
 } from './armyView.ts';
 import { durationText } from './economyView.ts';
 import { arrivalText } from './marchView.ts';
+import { seasonByHand } from './seasonClock.ts';
 import { BARRACKS_MAX, fitCounts, regionRoom } from './trainV6.ts';
 import { UNIT_PLURAL } from './trainView.ts';
 
@@ -139,7 +140,7 @@ export function mergeSheet(ui: MergeUi): PanelModel {
     { k: 'title', text: `دمج في ${a.name ?? 'الجيش'}`, color: 'blue' },
     {
       k: 'text',
-      text: 'اختار الجيش اللي هينضم. الجيش ده بيحتفظ باسمه وتشكيلته.',
+      text: `اختار الجيش اللي هينضم. الجيش ده بيحتفظ باسمه${seasonByHand() ? '' : ' وتشكيلته'}.`,
       size: 14,
       tone: 'muted',
     },
