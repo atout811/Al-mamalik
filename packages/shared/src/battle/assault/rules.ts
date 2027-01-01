@@ -119,6 +119,8 @@ export interface Squad {
   /** What its character has learned, and whether it pushed the first one back. */
   readonly skills?: readonly SkillId[];
   shoved?: true;
+  /** When the ones that work all the time were last seen to. */
+  told?: Partial<Record<SkillId, number>>;
   /** Who struck it last, and when. */
   stung: { by: number; t: number } | null;
   /** Raised from the other side's dead: it fights, but is nobody's soldier when men are counted. */
@@ -647,7 +649,10 @@ function flying(b: Battle, q: Squad, n: number): number {
   const { near, share } = TUNE.skill.shieldbearer;
   const beside = b.squads.filter((s) => s.mine === q.mine && s.kind === 'shieldbearer' && alive(s));
   if (beside.some((s) => active(b, s) && dist(s, q) < near)) return n * share;
-  return beside.some((s) => knows(s, 'cover') && dist(s, q) < SKILL.cover.near) ? n * SKILL.cover.share : n;
+  const over = beside.find((s) => knows(s, 'cover') && dist(s, q) < SKILL.cover.near);
+  if (!over) return n;
+  always(b, over, 'cover');
+  return n * SKILL.cover.share;
 }
 
 /** A wall or the gate is gone. */
@@ -789,9 +794,19 @@ function tell(b: Battle, what: Event['what'], at: Point, more: Partial<Event> = 
 const knack = (b: Battle, s: Squad, id: SkillId): void =>
   tell(b, 'knack', s, { squad: s.id, mine: s.mine, knack: id });
 
+/** The same for what never stops working: told now and then. */
+function always(b: Battle, s: Squad, id: SkillId): void {
+  s.told ??= {};
+  if (b.t < (s.told[id] ?? -Infinity) + SKILL.again) return;
+  s.told[id] = b.t;
+  knack(b, s, id);
+}
+
 function hurt(b: Battle, s: Squad, all: number, by?: Squad): void {
   if (!alive(s) || domed(b, s)) return;
-  const n = knows(s, 'banner') && dist(s, FIELD.flag) < SKILL.banner.near ? all * SKILL.banner.share : all;
+  const stands = knows(s, 'banner') && dist(s, FIELD.flag) < SKILL.banner.near;
+  if (stands) always(b, s, 'banner');
+  const n = stands ? all * SKILL.banner.share : all;
   if (by) s.stung = { by: by.id, t: b.t };
   s.hp = Math.max(0, s.hp - n);
   if (s.hp > 0) return;

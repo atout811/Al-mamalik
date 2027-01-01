@@ -149,6 +149,11 @@ const UI_IMAGES: readonly { key: string; file: string }[] = [
     key: `paint:power:${id}`,
     file: `${ICON_ART}/power-${id}.png`,
   })),
+  // What the characters may learn (`skills/words.ts`).
+  ...['cover', 'stop', 'shove', 'banner'].map((id) => ({
+    key: `paint:skill:${id}`,
+    file: `${ICON_ART}/skill-${id}.png`,
+  })),
 ];
 
 /** The 64×64 icons, numbered 1–10 (names in `ICON`). */

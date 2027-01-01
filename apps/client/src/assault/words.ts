@@ -1,6 +1,7 @@
 import { arDigits } from '../digits.ts';
 import type { V6xTerrain } from '@mamalik/shared';
 import { TERRAIN_NAME } from '../replayV6/terrainInfo.ts';
+import { skillList } from '../skills/words.ts';
 import { FULL, menIn, strays, type Answer, type Battle, type Kind } from './engine.ts';
 
 export const NAMES: Record<Kind, string> = {
@@ -79,6 +80,12 @@ export function facts(b: Battle, owner = false): { text: string; good: boolean }
     .sort((p, q) => q.n - p.n)
     .slice(0, 3)
     .map((q) => ({ text: arDigits(q.say(lost(q.n))), good: q.good }));
+  // Only those that did their work: what the other side has learned and did not use stays its own.
+  for (const mine of [true, false]) {
+    const ids = b.events.flatMap((e) => (e.knack && !!e.mine === mine ? [e.knack] : []));
+    const good = mine !== owner;
+    if (ids.length) told.push({ text: `${good ? 'سند بتاعك' : 'سند عندهم'}: ${skillList(ids)}`, good });
+  }
   const back = b.won === false ? menIn(strays(b)) : 0;
   return back
     ? [

@@ -42,8 +42,8 @@ export async function orderSkill(
   kingdomId: string,
   cmd: PickSkillCommand,
   now: UtcMillis,
-): Promise<void> {
-  await db.transaction(async (tx) => {
+): Promise<{ skills: SkillPicks[] }> {
+  return db.transaction(async (tx) => {
     await lockCommandSeason(tx, kingdomId, now, cmd.unit);
     await tx.query('select id from kingdoms where id = $1 for update', [kingdomId]);
     const all = await readSkillPicks(tx, kingdomId);
@@ -57,5 +57,6 @@ export async function orderSkill(
          set picks = excluded.picks, changes = excluded.changes, updated_at = excluded.updated_at`,
       [kingdomId, cmd.unit, JSON.stringify(got.picks.picks), got.picks.changes, new Date(now).toISOString()],
     );
+    return { skills: [...all.filter((p) => p.unit !== cmd.unit), got.picks] };
   });
 }

@@ -7,6 +7,8 @@ import Phaser from 'phaser';
 import { soldiers } from '../../assault/words.ts';
 import { arDigits } from '../../digits.ts';
 import { loadPowers, POWER_ABOUT, POWER_NAME, powerIcon } from '../../powers/words.ts';
+import type { SkillId } from '@mamalik/shared';
+import { SKILL_SHOUT, skillIcon, skillList, loadSkills } from '../../skills/words.ts';
 import { gameNow } from '../../season/gameClock.ts';
 import { loadGameArt } from '../../ui/gameArt.ts';
 import { COLORS, kitText, prepareKit, setKitText } from '../../ui/kit/index.ts';
@@ -35,7 +37,6 @@ import {
   DEN,
   endAttack,
   endRound,
-  fits,
   frontOf,
   HAND,
   judge,
@@ -52,6 +53,7 @@ import {
   replay,
   standing,
   stands,
+  suited,
   takeBlow,
   tend,
   through,
@@ -192,6 +194,7 @@ export class DenScene extends Theatre implements Field {
     this.load.image('den-boulder', beastArt('den/boulder'));
     this.load.image('den-waterpot', beastArt('den/waterpot'));
     loadPowers(this);
+    loadSkills(this);
     loadGameArt(this, { groups: ['ui'] });
   }
 
@@ -505,6 +508,13 @@ export class DenScene extends Theatre implements Field {
           fx.put(FX.blaze, at.x + (i - 2) * 26, at.y + 40, { size: 70, grow: 1.4, life: 620, vy: -20 });
         fx.word(near(at.x, 80), at.y + 84, 'زيت مغلي!', BAD, 34, 1300);
         men.fell(acting, hit.oiled, { x: at.x, y: at.y + 60 }, 0.9);
+      }
+      if (hit.shoved) {
+        const v = camp.view(spot);
+        play('breach');
+        fx.ring(v.x, v.y, 330, 0xffd54a);
+        fx.dust(v.x, v.y, 10, 110);
+        this.knack('shove', { x: near(v.x + (v.x > WIDTH / 2 ? -110 : 110), 100), y: v.y - 10 });
       }
       if (hit.lit) fx.put(FX.burst, at.x, at.y, { size: 160, life: 420 });
       const weak = squad !== 'balsam' && DEN.suits[kind][squad] <= 0.35 && !hit.kills;
@@ -1090,6 +1100,7 @@ export class DenScene extends Theatre implements Field {
   protected async onslaught(attack: Attack): Promise<Grade[]> {
     const { clock, raid, men, pad, camp, fx } = this;
     const start = clock.now;
+    this.known.clear();
     /** Until the first blow of each kind is shown, a touch does nothing. */
     let early = !this.learned.has(attack.onset);
     const words = () => (raid.turn < 4 && this.tries === 1 ? 'دوس لما الدايرة تقفل' : '');
@@ -1177,7 +1188,7 @@ export class DenScene extends Theatre implements Field {
       fx.word(WIDTH / 2, this.line + 60, SPENT[attack.onset], GOOD, 36, 1100);
       men.cheer(men.standing());
       play('charge');
-    } else if (!grades.includes('miss') && !fits(lead, attack.onset) && !this.slipped) {
+    } else if (!grades.includes('miss') && !suited(raid, attack.onset) && !this.slipped) {
       // Told once: the guard was good, the squad was not the one.
       this.slipped = true;
       fx.word(WIDTH / 2, this.front + 34, `${NAMES[lead]} مش أحسن واحد يصد دي`, FAIR, 26, 1500);
@@ -1193,11 +1204,28 @@ export class DenScene extends Theatre implements Field {
     return Promise.resolve();
   }
 
+  /** Shown already in this attack. */
+  private readonly known = new Set<SkillId>();
+  /** What a soldier has learned did its work: its sign, and its name. */
+  protected knack(id: SkillId, at: Point): void {
+    const { fx } = this;
+    fx.put(skillIcon(id), at.x, at.y - 44, { size: 74, grow: 1.15, life: 1200, vy: -12 });
+    fx.word(at.x, at.y + 12, SKILL_SHOUT[id], GOOD, 28, 1300);
+  }
+
   /** What a blow does where it lands, by how it was met. */
   protected impact(attack: Attack, grade: Grade, at: Point, early: boolean): void {
     const { men, fx, raid } = this;
+    const told = raid.knacks.length;
     const lost = takeBlow(raid, attack, grade);
     const fallen = sum(lost);
+    // Beside the thumb: where the blow lands, its own word is read.
+    raid.knacks.slice(told).forEach((id, i) => {
+      // Once for each post that strikes: the blows of one come close together.
+      if (this.known.has(id)) return;
+      this.known.add(id);
+      this.knack(id, { x: i ? WIDTH - 92 : 92, y: this.h - 166 });
+    });
     if (raid.domed) {
       play('brace');
       this.boom(9, 60, 0.2, GLOW.dome);
@@ -1464,6 +1492,7 @@ export class DenScene extends Theatre implements Field {
       ...(end === 'fled' ? ['الإقليم بقى بتاعك، بس الزعيم نجا على ضهر حصان.'] : []),
       ...(won ? [] : [`وصلت لحد ${PLACE_NAMES[placeOf(raid)]}`]),
       `وقّعت ${arDigits(raid.felled)} من قطاع الطرق`,
+      ...(raid.knacks.length ? [`سند: ${skillList(raid.knacks)}`] : []),
       ...(fell ? [`وانت راجع خسرت ${arDigits(soldiers(fell))}`] : []),
       home ? `${won ? 'فضل' : 'رجع'} معاك ${arDigits(home)} جندي من ${arDigits(raid.army)}` : 'محدش رجع',
     ];

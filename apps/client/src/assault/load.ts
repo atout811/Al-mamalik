@@ -9,6 +9,7 @@ import { HAND } from './engine.ts';
 import { FX_KEY, makeTextures } from './fx.ts';
 import { loadLand } from './land.ts';
 import { loadPowers } from '../powers/words.ts';
+import { loadSkills } from '../skills/words.ts';
 
 export function loadAssault(scene: Phaser.Scene, terrain: V6xTerrain): void {
   loadArenaArt(scene, terrain);
@@ -16,6 +17,7 @@ export function loadAssault(scene: Phaser.Scene, terrain: V6xTerrain): void {
   scene.load.image(FX_KEY, '/assets/v6/battle-fx.webp');
   loadLand(scene);
   loadPowers(scene);
+  loadSkills(scene);
   preloadReplaySoldiers(
     scene,
     HAND.flatMap((k) => [true, false].map((mine) => ({ name: RANKS_ATLAS_NAME[k], mine }))),

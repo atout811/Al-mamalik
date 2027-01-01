@@ -30,6 +30,8 @@ export const ASSAULT_SKILL = {
   shove: { wide: 15, daze: 2000 },
   /** This near the flag everything does less to him. */
   banner: { near: 36, share: 0.5 },
+  /** Those that work all the time are shown again after this long. */
+  again: 6000,
 } as const;
 
 /** In a den, a camp and a corridor. */

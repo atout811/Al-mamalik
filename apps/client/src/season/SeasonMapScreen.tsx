@@ -45,6 +45,7 @@ import {
   type SeasonMapView,
   type SimCounts,
   type SimUnit,
+  type SkillId,
   type V6Unit,
   V6_UNIT_NAMES,
   type TrainingEntryView,
@@ -146,6 +147,9 @@ import { FormationEditorV6, type AttackSourceV6 } from '../formation/FormationEd
 import { levelsState, refreshLevels, subscribeLevels } from '../formation/levelsV6.ts';
 import { v6api } from '../formation/v6api.ts';
 import { upgradeSheetV6 } from './upgradeCardV6.ts';
+import { NAMES as SOLDIERS } from '../assault/words.ts';
+import { skillSheet } from '../skills/pick.ts';
+import { SKILL_NAME } from '../skills/words.ts';
 import { BARRACKS_MAX, fitCounts, regionRoom } from './trainV6.ts';
 import {
   ambushText,
@@ -293,6 +297,8 @@ export function SeasonMapScreen({
   /** Combat V6: the type picked in the training tab, the upgrade sheet, and the shared levels source. */
   const [unitV6, setUnitV6] = useState<V6Unit>('shieldbearer');
   const [upgradesOpen, setUpgradesOpen] = useState(false);
+  /** One of a character's two places, over the upgrade sheet; `sure`: touched once. */
+  const [skillAt, setSkillAt] = useState<{ unit: V6Unit; slot: number; sure: SkillId | null } | null>(null);
   const [levelsV6, setLevelsV6] = useState(levelsState);
   /** One army order being set up on the map (v2.1): move (pick a region), split, merge or rename. */
   const [armyOrder, setArmyOrder] = useState<ArmyOrder | null>(null);
@@ -1050,8 +1056,29 @@ export function SeasonMapScreen({
     void refreshLevels(roomId).catch(() => undefined);
   };
   const closeUpgrades = () => {
+    setSkillAt(null);
     setUpgradesOpen(false);
     nav.close('upgrades');
+  };
+
+  const closeSkill = () => {
+    setSkillAt(null);
+    nav.close('skill');
+  };
+  const learn = async (unit: V6Unit, slot: number, skill: SkillId) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const { skills } = await v6api.skill(roomId, { unit, slot, skill });
+      setMap((m) => ({ ...m, skills }));
+      say(`${SOLDIERS[unit]} اتعلم «${SKILL_NAME[skill]}»`, 'good');
+      closeSkill();
+    } catch (err) {
+      say(errorMessage(err), 'bad');
+      void reload().catch(() => undefined);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const started = (e: KingdomEconomyView, regionId: string, target: 'site' | 'slot', position: number) => {
@@ -1830,6 +1857,9 @@ export function SeasonMapScreen({
         return true;
       case 'shield':
         setShieldOpen(false);
+        return true;
+      case 'skill':
+        setSkillAt(null);
         return true;
       case 'upgrades':
         setUpgradesOpen(false);
@@ -3944,7 +3974,26 @@ export function SeasonMapScreen({
             <PanelCanvas mode="modal" label="جيوشك" model={{ ...armiesModel, ...(toast ? { toast } : {}) }} />
           )}
           {menuModel && <PanelCanvas mode="modal" label="المزيد" model={menuModel} />}
-          {upgradesOpen && isCombatV6() && map.economy && (
+          {upgradesOpen && skillAt && map.skills && (
+            <PanelCanvas
+              mode="modal"
+              className="panel-above"
+              label="مهارات الشخصية"
+              model={{
+                ...skillSheet({
+                  ...skillAt,
+                  all: map.skills,
+                  level: levelsV6.levels[skillAt.unit] ?? 1,
+                  busy,
+                  onSure: (sure) => setSkillAt({ ...skillAt, sure }),
+                  onPick: (skill) => void learn(skillAt.unit, skillAt.slot, skill),
+                  close: closeSkill,
+                }),
+                ...(toast ? { toast } : {}),
+              }}
+            />
+          )}
+          {upgradesOpen && !skillAt && isCombatV6() && map.economy && (
             <PanelCanvas
               mode="modal"
               className="panel-above"
@@ -3958,6 +4007,17 @@ export function SeasonMapScreen({
                   upgrade: levelsV6.upgrade,
                   busy,
                   color: mine?.color ?? 0,
+                  ...(map.skills
+                    ? {
+                        skills: {
+                          all: map.skills,
+                          open: (unit, slot) => {
+                            setSkillAt({ unit, slot, sure: null });
+                            nav.open('skill');
+                          },
+                        },
+                      }
+                    : {}),
                   onStart: startUpgrade,
                   onExplain: (text) => say(text, 'bad'),
                   close: closeUpgrades,

@@ -70,6 +70,7 @@ const level = (n: number) =>
   );
 const pick = async (slot: number, skill: string, unit = 'shieldbearer') => {
   const r = await post('units/skill', { unit, slot, skill });
+  if (r.statusCode === 200) expect(r.json().skills).toEqual((await getMap()).skills);
   return r.statusCode === 200 ? 'ok' : (r.json().error as string);
 };
 

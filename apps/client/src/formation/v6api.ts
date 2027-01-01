@@ -6,8 +6,10 @@ import type {
   ArmyFormationViewRanks,
   FormationTemplateViewRanks,
   KingdomEconomyView,
+  PickSkillCommand,
   RanksFormationSquad,
   RegionFormationViewRanks,
+  SkillPicks,
   V6Unit,
   MarchKit,
 } from '@mamalik/shared';
@@ -121,6 +123,9 @@ export const v6api = {
     request<{ economy: KingdomEconomyView; serverNow: number }>('POST', `/rooms/${roomId}/units/upgrade`, {
       unit,
     }),
+  /** One of a character's two skills, for the rest of the season. */
+  skill: (roomId: string, body: PickSkillCommand) =>
+    request<{ skills: SkillPicks[] }>('POST', `/rooms/${roomId}/units/skill`, body),
   /** Read-only: win % of my SAVED formation (or an unsaved attack draft sent inline) over throwaway seeds. */
   preview: (roomId: string, body: PreviewV6Body) =>
     request<{ preview: PreviewV6Answer }>('POST', `/rooms/${roomId}/preview-v6`, body),

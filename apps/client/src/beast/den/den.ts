@@ -46,6 +46,7 @@ export const {
   squadsOf,
   standing,
   start,
+  suited,
   stands,
   steadied,
   takeBlow,

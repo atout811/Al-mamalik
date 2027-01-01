@@ -44,6 +44,7 @@ import { lessonStep, type LessonStep } from './lesson.ts';
 import { loadAssault, readyAssault } from './load.ts';
 import { plate } from './plate.ts';
 import { POWER_ABOUT, POWER_NAME, POWER_SHORT, powerIcon } from '../powers/words.ts';
+import { SKILL_SHOUT, skillIcon } from '../skills/words.ts';
 import { ABOUT, facts, LAND_LINE, NAMES, SKILLS, soldiers } from './words.ts';
 
 const W = 390;
@@ -101,6 +102,8 @@ export class AssaultScene extends Phaser.Scene {
   private orders: Order[] = [];
   /** A second touch on the way home means it. */
   private leaving = 0;
+  /** Until when a character's skill is being named. */
+  private spoken = 0;
   /** The number of the squad that goes next, or the power that waits for a place. */
   picked: number | 'power' | null = null;
   private gift: {
@@ -147,7 +150,7 @@ export class AssaultScene extends Phaser.Scene {
     this.cameras.main.setOrigin(0, 0).setZoom(zoom).setBackgroundColor('#1c120b');
     this.clock = new Clock();
     this.battle = this.army = this.aim = this.land = this.gift = this.sign = this.asked = null;
-    this.leaving = 0;
+    this.leaving = this.spoken = 0;
     this.picked = null;
     this.cards = [];
     this.late = this.heard = this.real = this.shake = 0;
@@ -880,6 +883,9 @@ export class AssaultScene extends Phaser.Scene {
       case 'power':
         this.showCall(e, p);
         break;
+      case 'knack':
+        void this.clock.wait(this.turnOf()).then(() => this.over || this.showKnack(e, p));
+        break;
       case 'struck':
         this.showStruck(e, p);
         break;
@@ -919,6 +925,53 @@ export class AssaultScene extends Phaser.Scene {
       26,
       1200,
     );
+  }
+
+  /** Two that work at the same moment are seen one after the other. */
+  private turnOf(): number {
+    const at = Math.max(this.clock.now, this.spoken);
+    this.spoken = at + 850;
+    return at - this.clock.now;
+  }
+
+  /** What a character has learned did its work: its sign over him, and what it did around him. */
+  private showKnack(e: Event, from: Point): void {
+    const { fx } = this;
+    const id = e.knack!;
+    const p = this.army!.at.get(e.squad!) ?? from;
+    const good = e.mine !== this.fight.owner;
+    const light = { cover: 0x8ffbea, stop: 0xfff2c0, shove: 0xffd54a, banner: 0xfff0d0 }[id];
+    const high = Math.max(TOP + 20, p.y - 112);
+    fx.put(skillIcon(id), p.x, high + 42, { size: 44, grow: 1.2, life: 1000, vy: -34 });
+    fx.ring(p.x, p.y, { cover: 170, stop: 130, shove: 230, banner: 120 }[id], light, 460);
+    fx.word(
+      Phaser.Math.Clamp(p.x, 104, W - 104),
+      high,
+      SKILL_SHOUT[id],
+      good ? '#ffe27a' : '#ff8a6a',
+      22,
+      1100,
+    );
+    if (id === 'cover') {
+      for (let i = 0; i < 4; i++)
+        fx.put(FX.snapped, p.x + (i - 1.5) * 20, p.y - 34, {
+          size: 24,
+          life: 620,
+          vx: (i - 1.5) * 50,
+          vy: -50,
+          fall: 300,
+          spin: (i - 1.5) * 3,
+        });
+      return;
+    }
+    if (id === 'banner') {
+      fx.put('turn-glow', p.x, p.y - 12, { size: 130, life: 620, tint: light, add: true });
+      return;
+    }
+    play(id === 'stop' ? 'hitHeavy' : 'breach');
+    this.jolt(id === 'stop' ? 8 : 10);
+    fx.put(FX.star, p.x, p.y - 20, { size: 84, grow: 1.4, life: 320 });
+    fx.dust(p.x, p.y, 9, id === 'stop' ? 60 : 110, 34);
   }
 
   private showStruck(e: Event, p: Point): void {

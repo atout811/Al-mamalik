@@ -38,6 +38,7 @@ export type OverlayId =
   | 'push'
   | 'shield'
   | 'upgrades'
+  | 'skill'
   | 'agreement'
   | 'aid'
   | 'pact'

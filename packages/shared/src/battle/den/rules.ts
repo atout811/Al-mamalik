@@ -159,6 +159,8 @@ export interface Raid {
   ghosts: number;
   /** Sanad has pushed a post back in this place. */
   shoved?: true;
+  /** Each time something a character has learned did its work. */
+  readonly knacks: SkillId[];
   /** The post his net lies on: its men run nowhere this round. */
   netted: Spot | null;
 }
@@ -323,6 +325,7 @@ export function newRaid(
     left: false,
     pelts: 0,
     wounded: 0,
+    knacks: [],
     turn: 0,
     stage: 0,
     posts: build(shape, row.places[0] ?? 'yard', crew, row.life),
@@ -688,7 +691,10 @@ export function strike(d: Raid, id: number, spot: Spot, grades: readonly Grade[]
         )
       : nothing.raised;
   const shoved = mayShove(d, mine, spot) && !grades.includes('miss') && stands(p);
-  if (shoved) d.shoved = true;
+  if (shoved) {
+    d.shoved = true;
+    d.knacks.push('shove');
+  }
   if (shoved || spilt || !stands(p) || (w.kills > 0 && p.men <= crewed / 2 && p.kind !== 'chief'))
     stop(d, spot);
   d.open = null;
@@ -864,6 +870,15 @@ export function force(d: Raid, p: Post): number {
   return Math.max(least, Math.min(most, n / men / d.crew));
 }
 
+/** What his soldiers have learned that softens this blow. */
+const helping = (d: Raid, onset: Onset, grade: Grade): SkillId[] => {
+  const t = frontOf(d);
+  return [
+    ...(onset === 'arrows' && d.troops.some((o) => knows(o, 'cover')) ? (['cover'] as const) : []),
+    ...(onset === 'charge' && grade === 'perfect' && knows(t, 'stop') ? (['stop'] as const) : []),
+    ...(placeOf(d) === 'yard' && knows(t, 'banner') ? (['banner'] as const) : []),
+  ];
+};
 /** Men lost to a blow: the front line first. Changes `d`. */
 export function takeBlow(d: Raid, attack: Attack, grade: Grade): number[] {
   const { might: skill } = frontOf(d);
@@ -882,6 +897,7 @@ export function takeBlow(d: Raid, attack: Attack, grade: Grade): number[] {
     (burden(d, attack.onset) / skill) *
     d.harm;
   const all = Math.round(hard * share);
+  if (hard * share > 0) d.knacks.push(...helping(d, attack.onset, grade));
   const spared = Math.min(d.ghosts, all);
   d.ghosts -= spared;
   for (let left = all - spared; left > 0 && total(d) > 0; left--) {
