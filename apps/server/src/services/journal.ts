@@ -273,12 +273,12 @@ export async function gatherRanking(tx: Queryable, seasonId: string, to: UtcMill
        order by region_id, fought_at, created_at, id
      ), ownership as (
        select case when b.region_id is null then r.owner_kingdom_id else b.defender_kingdom_id end as owner_id,
-              r.richness
+              r.richness = 'rich' and r.start_slot is null as rich
        from regions r left join later_captures b on b.region_id = r.id where r.season_id = $1
      )
      select k.id, k.name,
        (select count(*)::int from ownership r where r.owner_id = k.id) as regions,
-       (select count(*)::int from ownership r where r.owner_id = k.id and r.richness = 'rich') as rich,
+       (select count(*)::int from ownership r where r.owner_id = k.id and r.rich) as rich,
        (select count(*)::int from battles b where b.season_id = $1 and b.kind = 'march' and b.fought_at <= $2
           and ((b.attacker_kingdom_id = k.id and b.result = 'attacker')
             or (b.defender_kingdom_id = k.id and b.result = 'defender'))) as wins

@@ -55,6 +55,8 @@ const { values } = parseArgs({
     den: { type: 'boolean' },
     /** With --assault: corridors that end in a power for the kingdom. */
     powers: { type: 'boolean' },
+    /** Every kingdom starts with the first soldiers in its capital. */
+    soldiers: { type: 'boolean' },
     /** With --assault: each character keeps two skills of its own, two of four. */
     skills: { type: 'boolean' },
     /** With --powers: every kingdom has all four from the start, to see them in battles. */
@@ -184,6 +186,7 @@ try {
       values.active ?? false,
       values.beasts ?? false,
       values.powers ?? false,
+      values.soldiers ?? false,
       values.skills ?? false,
     );
     seasonId = started.season?.id;

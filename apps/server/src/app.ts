@@ -176,6 +176,8 @@ export interface AppDeps {
   readonly beasts?: boolean;
   /** With `assault`: corridors that end in a power for the kingdom (2027-01-01). Real rooms: `LIVE_SEASON`. */
   readonly powers?: boolean;
+  /** Every kingdom starts with `ECONOMY_START.soldiers` in its capital (2027-01-01). Real rooms: `LIVE_SEASON`. */
+  readonly startSoldiers?: boolean;
   /** With `assault`: each character keeps two skills of its own (2027-01-01). Real rooms: `LIVE_SEASON`. */
   readonly skills?: boolean;
   readonly mapSeed?: () => string;
@@ -365,6 +367,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         deps.activeEconomy,
         deps.beasts,
         deps.powers,
+        deps.startSoldiers,
         deps.skills,
       ),
     };

@@ -1,7 +1,8 @@
 /** Real rooms (owner decision, 2026-12-23): what a season started with the production options looks like. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { districtLayout, type SeasonMapView } from '@mamalik/shared';
+import { districtLayout, ECONOMY_START, type SeasonMapView } from '@mamalik/shared';
 import { buildApp } from './app.ts';
+import { rankingV6 } from './services/scoreV6.ts';
 import { LIVE_SEASON } from './services/seasonMap.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
@@ -58,6 +59,35 @@ describe('a season in a real room', () => {
       expect(places.filter((p) => p.kind === 'tower')).toHaveLength(districtLayout(players).counts.length);
       expect(map.season).toMatchObject({ assault: true, den: true, warRules: true });
       expect(map.season.kingdomsMap?.districts).toBeDefined();
+      // Every capital is rich, with each resource at three stars, and holds the first soldiers.
+      const capitals = map.regions.filter((r) => r.isCapital);
+      const mine = capitals.find((r) => r.ownerId === map.myKingdomId);
+      expect(mine?.richness).toBe('rich');
+      expect(mine?.sites?.map((x) => x.kind).sort()).toEqual([
+        'farmland',
+        'forest',
+        'gold_vein',
+        'iron_mine',
+        'quarry',
+      ]);
+      expect(mine?.sites?.every((x) => x.stars === 3)).toBe(true);
+      expect(mine?.garrison).toEqual({
+        shieldbearer: 12,
+        halberdier: 12,
+        archer: 12,
+        cavalry: 12,
+        sapper: 12,
+      });
+      const [all] = await db.query<{ kingdoms: number; men: number }>(
+        `select count(distinct r.id)::int as kingdoms, sum(g.count)::int as men
+         from garrisons g join regions r on r.id = g.region_id where r.owner_kingdom_id is not null`,
+      );
+      expect(all).toEqual({ kingdoms: players, men: players * ECONOMY_START.soldiers });
+      // A capital is rich for everybody: it is worth no points.
+      const [season] = await db.query<{ id: string }>('select id from seasons');
+      expect(
+        (await rankingV6(db, season?.id ?? '', Date.UTC(2026, 11, 24, 10))).every((r) => r.richRegions === 0),
+      ).toBe(true);
       // A kingdom sees its own two reserved lands at the start. Free land that is no landmark is a den.
       expect(map.regions.filter((r) => r.reservedFor === map.myKingdomId)).toHaveLength(2);
       const free = map.regions.filter(

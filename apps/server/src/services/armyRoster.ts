@@ -1,5 +1,7 @@
 import {
   DEFAULT_ARMY_NAME,
+  ECONOMY_START,
+  ERA1_STARTER_UNITS,
   addArmyCounts,
   canRaiseArmy,
   type SimCounts,
@@ -155,6 +157,12 @@ export async function createArmy(
 
 export async function foundRoyalArmy(_tx: Queryable, _kingdomId: string, _capitalId: string, _name: string) {
   // Region forces live directly in `garrisons`; no standing royal army is created.
+}
+
+/** The soldiers a kingdom has on its first day, in equal parts of the first era's kinds. */
+export async function giveFirstSoldiers(tx: Queryable, capitalId: string, at: UtcMillis) {
+  const each = Math.floor(ECONOMY_START.soldiers / ERA1_STARTER_UNITS.length);
+  await addToReserve(tx, capitalId, Object.fromEntries(ERA1_STARTER_UNITS.map((u) => [u, each])), at);
 }
 
 export async function receiveTraining(

@@ -182,4 +182,6 @@ export const ECONOMY_START = {
   capitalSiteLevel: 1,
   /** The capital's free wall (GDD §4.2): a fort at this level in its first slot. */
   capitalFortLevel: 1,
+  /** Soldiers in the capital, in equal parts of the first era's kinds (owner decision 2027-01-01). Only with `startSoldiers`. */
+  soldiers: 60,
 } as const;
