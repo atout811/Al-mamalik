@@ -190,11 +190,11 @@ export function chooseCamp(
       const [chest, ...more] = host.chests();
       if (chest) {
         const y = foot;
-        put(kitPanel(scene, 10, y, WIDTH - 20, 78, 'paper'));
+        put(kitPanel(scene, 10, y, WIDTH - 20, 88, 'paper'));
         put(
           text(
             WIDTH - 32,
-            y + 24,
+            y + 32,
             more.length ? `معاك ${arDigits(more.length + 1)} صناديق` : 'معاك صندوق',
             20,
             COLORS.ink,
@@ -204,11 +204,11 @@ export function chooseCamp(
             },
           ),
         );
-        put(text(WIDTH - 32, y + 52, goods(chest.holds), 15, COLORS.ink, { align: 'start', width: 225 }));
+        put(text(WIDTH - 32, y + 60, goods(chest.holds), 15, COLORS.ink, { align: 'start', width: 225 }));
         put(
           kitButton(scene, {
             x: 76,
-            y: y + 39,
+            y: y + 42,
             w: 108,
             label: 'افتح',
             color: 'blue',
@@ -225,7 +225,7 @@ export function chooseCamp(
             COLORS.cream,
           ),
         );
-      const note = text(WIDTH / 2, Math.min(h - 18, foot + (chest ? 94 : 44)), ' ', 16, '#ffd9a8', {
+      const note = text(WIDTH / 2, Math.min(h - 18, foot + (chest ? 108 : 44)), ' ', 16, '#ffd9a8', {
         width: 350,
       });
       put(note);

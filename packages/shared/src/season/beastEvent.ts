@@ -124,12 +124,18 @@ export function beastLandsLost(
 }
 
 /** What a fighter gets when she falls; null for whoever never hurt her. */
-export function beastReward(damage: number, total: number, fighters: number): StockAmounts | null {
+export function beastReward(
+  damage: number,
+  total: number,
+  fighters: number,
+  /** What an average fighter gets. */
+  average: Readonly<Record<keyof typeof BEAST.reward, number>> = BEAST.reward,
+): StockAmounts | null {
   if (damage <= 0 || total <= 0) return null;
   const { min, max } = BEAST.rewardShare;
   const share = clamp((damage * fighters) / total, min, max);
   const part = (n: number) => Math.round(n * share);
-  const { food, wood, stone, iron, gold } = BEAST.reward;
+  const { food, wood, stone, iron, gold } = average;
   return { food: part(food), wood: part(wood), stone: part(stone), iron: part(iron), gold: part(gold) };
 }
 

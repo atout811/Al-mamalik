@@ -4,11 +4,9 @@
  */
 import {
   ACTIVE_ECONOMY,
-  STOCK_RESOURCES,
   addStock,
   fitStock,
   fixedHoursMs,
-  stockAt,
   sumStock,
   type ChestView,
   type StockCost,
@@ -77,13 +75,7 @@ export async function openChest(db: Db, kingdomId: string, chestId: string, now:
     );
     if (!chest) throw new ApiError(404, 'chest_gone');
     const { in: put, over } = fitStock(stock, chest.holds, now);
-    if (sumStock(put) <= 0) {
-      const have = stockAt(stock, now);
-      const full = STOCK_RESOURCES.filter((r) => (over[r] ?? 0) > 0);
-      throw new ApiError(409, 'chest_no_room', {
-        have: Object.fromEntries(full.map((r) => [r, Math.floor(have[r])])),
-      });
-    }
+    if (sumStock(put) <= 0) throw new ApiError(409, 'chest_no_room');
     await tx.query('update chests set holds = $2::jsonb, opened_at = $3 where id = $1', [
       chestId,
       JSON.stringify(over),

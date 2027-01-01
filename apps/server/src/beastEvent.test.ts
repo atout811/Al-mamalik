@@ -282,6 +282,10 @@ describe('scorpion event', () => {
     );
     expect(chests.map((c) => c.source)).toEqual([`beast:${(await beast()).id}`]);
     expect(chests[0]?.holds.wood).toBe(reward?.wood);
+    // Alone he is the average: five of the camps' prizes, in equal parts.
+    expect(reward?.wood).toBeGreaterThanOrEqual(500);
+    expect(reward?.wood).toBeLessThanOrEqual(900);
+    expect(reward?.gold).toBe(reward?.wood);
     expect((await wood(0)) - w0).toBeCloseTo(0, 0);
   });
 

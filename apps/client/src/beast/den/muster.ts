@@ -251,6 +251,7 @@ export function chooseArmy(
     scene.events.on('update', beat);
     const end = () => {
       used = true;
+      scene.tweens.add({ targets: box, alpha: 0, duration: 180, onComplete: () => box.destroy() });
       stop();
       scene.input.off('pointerup', stop);
       scene.events.off('update', beat);
@@ -280,7 +281,6 @@ export function chooseArmy(
         onTap: () => {
           if (used) return;
           end();
-          scene.tweens.add({ targets: box, alpha: 0, duration: 180, onComplete: () => box.destroy() });
           done(army);
         },
       }),

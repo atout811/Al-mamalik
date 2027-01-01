@@ -11,6 +11,7 @@ import {
   campsFor,
   den,
   fixedHoursMs,
+  beastPrizeAt,
   prizeAt,
   scarcestOf,
   seasonIsActiveEconomy,
@@ -64,6 +65,16 @@ async function seasonOf(q: Queryable, kingdomId: string) {
   );
   if (!row?.starts_at || !row.ends_at || !seasonIsActiveEconomy(row.config)) return null;
   return { id: row.id, startsAt: row.starts_at.getTime(), endsAt: row.ends_at.getTime() };
+}
+
+/** In this coin only where resources come from playing; undefined: the beast's own numbers. */
+export async function beastPrize(q: Queryable, seasonId: string, at: UtcMillis) {
+  const [s] = await q.query<{ config: unknown; starts_at: Date | null; ends_at: Date | null }>(
+    'select config, starts_at, ends_at from seasons where id = $1',
+    [seasonId],
+  );
+  if (!s?.starts_at || !s.ends_at || !seasonIsActiveEconomy(s.config)) return undefined;
+  return beastPrizeAt(s.starts_at.getTime(), s.ends_at.getTime(), at);
 }
 
 async function offers(

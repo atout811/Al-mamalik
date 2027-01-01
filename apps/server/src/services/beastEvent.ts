@@ -33,6 +33,7 @@ import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { addToReserve } from './armyRoster.ts';
 import { assaultSeed } from './assaultHold.ts';
+import { beastPrize } from './camps.ts';
 import { payPrize } from './chests.ts';
 import { addInbox } from './inbox.ts';
 import { loseLands } from './march.ts';
@@ -267,9 +268,10 @@ async function settle(tx: Queryable, seasonId: string, beastId: string, at: UtcM
   if (slain) {
     const fighters = (await fightersOf(tx, beastId)).filter((f) => f.damage > 0);
     const total = fighters.reduce((n, f) => n + f.damage, 0);
+    const average = await beastPrize(tx, seasonId, at);
     for (const k of kingdoms) {
       const damage = fighters.find((f) => f.kingdomId === k.id)?.damage ?? 0;
-      const reward = beastReward(damage, total, fighters.length);
+      const reward = beastReward(damage, total, fighters.length, average);
       if (reward) await payPrize(tx, k.id, reward, `beast:${beastId}`, at, { chest: true });
       outcome[k.id] = { reward, lost: [] };
     }

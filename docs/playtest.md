@@ -11,7 +11,8 @@ pnpm --filter @mamalik/client playtest      # second terminal, or the playtest-c
 
 Add `--assault` (here and in bot seasons) for battles over land led by hand, and `--den` with it for the bandits' dens on free
 land; both are in new seasons. `--beasts` brings the scorpion on her own two days (closed in new seasons), and `--beast 1` raises her
-storm a minute from now (here only): three game hours later she stands.
+storm a minute from now (here only): three game hours later she stands. `--active` (closed in new seasons) makes
+resources come from playing: the camps, the chest and half of the production.
 
 Open `http://127.0.0.1:5180/?playtest=bot1` (`bot2`, `bot3`… for the others, one tab each). The flags above are the rules of a real new
 season; without them you get older rules. `--map districts` is the next season's map. `--speed 360` makes a game day last four minutes, and is the default.
