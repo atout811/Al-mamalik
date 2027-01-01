@@ -90,7 +90,8 @@ it('keeps the map buttons on the screen, apart, and above the bars', () => {
     expect(at.world.x + at.world.w).toBeLessThanOrEqual(w);
     expect(at.world.y + HOME_BTN_H).toBeLessThanOrEqual(h - 170);
     expect(at.build.y + HOME_BTN_H).toBeLessThan(at.world.y);
-    expect(at.build.y).toBeGreaterThan(at.chip.y + 40);
+    expect(at.camps.y + HOME_BTN_H).toBeLessThan(at.build.y);
+    expect(at.camps.y).toBeGreaterThan(at.chip.y + 40);
   }
 });
 

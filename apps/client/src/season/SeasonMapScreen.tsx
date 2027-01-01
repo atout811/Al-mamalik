@@ -540,6 +540,7 @@ export function SeasonMapScreen({
     watch: (battle: BattleReplayView, role: 'attacker' | 'defender' | null) => void;
     defend: (regionId: string) => void;
     practise: (army: assault.Army) => void;
+    camps: () => void;
   } | null>(null);
   const openReplay = useCallback(
     (battleId: string, viewer?: SimSideId, why = false) => {
@@ -1152,6 +1153,7 @@ export function SeasonMapScreen({
       s.onOpenRegion = (id, opts) => openRef.current(id, opts);
       s.onHomeUi = {
         onBuild: () => homeTap.current.build(),
+        onCamps: () => assaultRef.current?.camps(),
         onWorld: () => scene.current?.toggleFar(),
         onSeason: () => homeTap.current.season(),
       };
@@ -1653,6 +1655,7 @@ export function SeasonMapScreen({
     watch: assaults.watch,
     defend: (id) => void assaults.defend(id),
     practise: assaults.practise,
+    camps: assaults.camps,
   };
   const assaultView = map.assaults?.find((a) => a.id === assaultId && a.role === 'attacker');
   const waitingSheet = (view: AssaultView) => {
@@ -3360,15 +3363,21 @@ export function SeasonMapScreen({
       nav.open('decree');
     },
   };
+  const { tries } = map.camps ?? {};
+  const campTries =
+    tries && !map.finalStandings && !guideStep
+      ? Math.min(tries.most, tries.amount + (tries.nextAt !== null && now >= tries.nextAt ? 1 : 0))
+      : null;
   const homeBuilders = economy && buildable.length && !guideStep ? freeBuilders(economy) : 0;
   useEffect(() => {
     homeUiRef.current = {
       builders: homeBuilders,
       season: map.finalStandings ? null : seasonChip,
+      tries: campTries,
       top: (economy ? 54 : 0) + safeInset('top'),
     };
     scene.current?.setHomeUi(homeUiRef.current);
-  }, [homeBuilders, seasonChip, map.finalStandings, !!economy]);
+  }, [homeBuilders, seasonChip, map.finalStandings, !!economy, campTries]);
   const guideRegion = advisorVisible && guideStep && !guideStep.until ? guideStep.regionId : null;
   guideRegionRef.current = guideRegion;
   useEffect(() => {

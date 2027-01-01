@@ -53,6 +53,8 @@ const { values } = parseArgs({
     assault: { type: 'boolean' },
     /** With --assault: free land is held by dens stormed in turns. */
     den: { type: 'boolean' },
+    /** Resources come from playing: the camps, the chest, half of the production. */
+    active: { type: 'boolean' },
     /** Scorpion event, with --landmarks: the storm rises this many minutes after the season starts. */
     beast: { type: 'string' },
     'starts-at': { type: 'string' },
@@ -171,6 +173,7 @@ try {
       values.war ?? false,
       values.assault ?? false,
       values.den ?? false,
+      values.active ?? false,
     );
     seasonId = started.season?.id;
     if (!seasonId) throw new Error('season did not start');
