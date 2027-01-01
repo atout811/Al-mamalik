@@ -161,7 +161,7 @@ export class TurnScene extends Theatre implements Stage {
   protected readonly called: string = 'أم العقارب';
   protected readonly parts: PartWords = SCORPION_WORDS;
   /** What of her is over the soldiers now. */
-  private readonly over_ = new Set<Layer>();
+  private readonly lifted_ = new Set<Layer>();
 
   constructor(key = 'turns') {
     super(key);
@@ -479,11 +479,22 @@ export class TurnScene extends Theatre implements Stage {
   }
   private raise(over: boolean, ...layers: readonly Layer[]): void {
     for (const l of layers)
-      if (over) this.over_.add(l);
-      else this.over_.delete(l);
-    const { rig, world, menBox } = this;
-    for (const l of rig.order) if (!this.over_.has(l)) world.moveBelow(rig[l], menBox);
-    for (const l of [...rig.order].reverse()) if (this.over_.has(l)) world.moveAbove(rig[l], menBox);
+      if (over) this.lifted_.add(l);
+      else this.lifted_.delete(l);
+    const { rig, world } = this;
+    // Each below the one in front of it, each above the one behind it: a move that is not needed is not made.
+    let next: Phaser.GameObjects.Container = this.menBox;
+    for (const l of [...rig.order].reverse())
+      if (!this.lifted_.has(l)) {
+        world.moveBelow(rig[l], next);
+        next = rig[l];
+      }
+    next = this.menBox;
+    for (const l of rig.order)
+      if (this.lifted_.has(l)) {
+        world.moveAbove(rig[l], next);
+        next = rig[l];
+      }
   }
 
   /* ------------------------------------------------------------- pages */
@@ -1544,7 +1555,7 @@ export class TurnScene extends Theatre implements Stage {
       const at = { x: this.laneX(blow.lane * 0.75), y: this.front - 4 };
       // The claw stays on her shoulder: she throws her whole body at the line to bring it there.
       const { high, drawn, hit, past, off, rest } = rig.poses;
-      const near = { y: Math.max(home.y + 34, this.front - 168), size: 1.7 };
+      const near = { y: Math.max(home.y + 34, this.front - 168) + rig.lunge, size: 1.7 };
       const body = (to: { y: number; size: number }, ms: number, ease = inOut) => {
         const from = { y: rig.y, size: rig.size };
         return clock.tween(

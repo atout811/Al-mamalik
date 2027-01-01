@@ -13,6 +13,16 @@ type Point = { x: number; y: number };
 type Spot = Readonly<Point>;
 type Side = 'left' | 'right';
 
+/** Places in the painted body, told in its own pixels, in the creature's measure: `k` of it to a pixel, 0 at (x, y). */
+export const grid = (k: number, x0: number, y0: number) => ({
+  at: (x: number, y: number): Spot => ({ x: (x - x0) * k, y: (y - y0) * k }),
+  /** A part as wide as it was painted, its joint told in its pixels. */
+  part: (w: number, h: number, x: number, y: number, size = 1): Part => ({
+    wide: w * k * size,
+    joint: { x: x / w, y: y / h },
+  }),
+});
+
 /** One painted picture: how wide it stands in the creature's own measure, and where its joint is, 0..1. */
 export interface Part {
   readonly wide: number;
@@ -27,18 +37,30 @@ export interface Anatomy {
   /** From the back to the front. */
   readonly order: readonly [Layer, Layer, Layer];
   readonly trunk: Part;
+  /** From this share of its height down the trunk lies over the root of the chain, until that comes down. */
+  readonly lip?: number;
   /** How far down it goes until the sand has it; a spirit thins out instead. */
   readonly sinks: number;
   readonly melts?: boolean;
   /** How far it rises and falls with its breath. */
   readonly bob: number;
   readonly heart: Spot;
+  /** How wide the scar is once the middle is broken. */
+  readonly scar: number;
   /** Half the width and height of what can be struck, round the middle. */
   readonly bulk: Spot;
   readonly arms: Readonly<Record<Side, Part & { readonly from: Spot; readonly mark: Spot }>>;
   readonly chain: {
+    /** Where it grows from, and where it comes out once it is down; none: the same place. */
     readonly from: Spot;
-    readonly link: { readonly wide: number; readonly last: number; readonly gap: number };
+    readonly mouth?: Spot;
+    /** `edge`: every second link is seen from the side, and is so much narrower. */
+    readonly link: {
+      readonly wide: number;
+      readonly last: number;
+      readonly gap: number;
+      readonly edge?: number;
+    };
     /** The two points that bend it, for where its end is and how far it has come down. */
     bend(end: Spot, strike: number): readonly [Spot, Spot];
   };
@@ -58,11 +80,16 @@ export interface Anatomy {
   };
   /** What it loses it draws in under its shell instead of leaving it on the sand. */
   readonly hides?: boolean;
+  /** How far the trunk sinks down when nothing holds it up in front any more. */
+  readonly slump?: number;
+  /** How much closer it comes to the line to sweep across it. */
+  readonly lunge?: number;
   /** Where a limb that is drawn back gleams. */
   readonly gleam: Spot;
 }
 
 const LINKS = 26;
+const SHADE = [0x1c0d06, 0x3f2413, 0x74502f, 0xa98258, 0xd9bd98] as const;
 const key = (art: string, part: string) => `beast-${art}-${part}`;
 const PARTS = ['body', 'rage', 'arm_left', 'arm_right', 'segment', 'head', 'head_up'] as const;
 export function loadCreature(scene: Phaser.Scene, { art, head }: Anatomy): void {
@@ -77,13 +104,18 @@ export class Creature extends Figure {
   readonly tail: Phaser.GameObjects.Container;
   readonly arms: Phaser.GameObjects.Container;
   readonly order: Anatomy['order'];
+  override readonly lunge: number;
   private readonly trunk: Phaser.GameObjects.Image;
   private readonly glow: Phaser.GameObjects.Image;
   private readonly wound: Phaser.GameObjects.Image;
   private readonly links: Phaser.GameObjects.Image[];
+  private readonly lip: Phaser.GameObjects.Image | null;
+  /** The coat of the middle, over the lip and under the head; under the whole chain once that comes down. */
+  private readonly bib: Phaser.GameObjects.Container | null;
   private readonly head: Phaser.GameObjects.Image;
   private readonly limbs: readonly [Phaser.GameObjects.Image, Phaser.GameObjects.Image];
-  /** How much of what it has lost is still out. */
+  /** How much of what it has lost is not drawn in yet, and how much of each is out. */
+  private readonly kept = { tail: 1, claws: 1 };
   private readonly out = { tail: 1, claws: 1 };
 
   constructor(
@@ -92,6 +124,7 @@ export class Creature extends Figure {
   ) {
     super(scene, a.poses, a.tips, a.coats.size);
     this.order = a.order;
+    this.lunge = a.lunge ?? 0;
     const make = (part: string, { wide, joint }: Part) => {
       const im = new Phaser.GameObjects.Image(scene, 0, 0, key(a.art, part)).setOrigin(joint.x, joint.y);
       return im.setScale(wide / im.width);
@@ -101,7 +134,7 @@ export class Creature extends Figure {
       .setBlendMode(Phaser.BlendModes.ADD)
       .setTint(0xffd75e);
     this.wound = new Phaser.GameObjects.Image(scene, a.heart.x, a.heart.y, FX_KEY, String(FX.scorch))
-      .setDisplaySize(92, 92)
+      .setDisplaySize(a.scar, a.scar)
       .setVisible(false);
     this.body = scene.add.container(0, 0, [this.trunk, this.wound, this.glow]);
     this.limbs = [make('arm_left', a.arms.left), make('arm_right', a.arms.right)];
@@ -110,11 +143,18 @@ export class Creature extends Figure {
       make('segment', { wide: a.chain.link.wide, joint: { x: 0.5, y: 0.5 } }),
     );
     this.head = make('head_up', a.head.up);
-    this.tail = scene.add.container(0, 0, [...this.links, this.head]);
+    this.lip = a.lip === undefined ? null : make('body', a.trunk);
+    this.bib = this.lip && new Phaser.GameObjects.Container(scene);
+    const over = this.lip && this.bib ? [this.lip, this.bib] : [];
+    this.tail = scene.add.container(0, 0, [...this.links, ...over, this.head]);
   }
 
   protected skin(angry: boolean): void {
-    this.trunk.setTexture(key(this.a.art, angry ? 'rage' : 'body'));
+    for (const im of [this.trunk, this.lip]) im?.setTexture(key(this.a.art, angry ? 'rage' : 'body'));
+  }
+
+  protected override middle(): Phaser.GameObjects.Container {
+    return this.bib ?? this.body;
   }
 
   shards(limb: Limb, at: Point): readonly Shard[] {
@@ -184,10 +224,13 @@ export class Creature extends Figure {
   }
 
   draw(now: number, dt: number): void {
-    const { a, up, lost, out } = this;
+    const { a, up, lost, kept, out } = this;
     this.jolt = Math.max(0, this.jolt - dt / 260);
     for (const l of ['tail', 'claws'] as const)
-      out[l] = lost.has(l) ? (a.hides ? Math.max(0, out[l] - dt / 380) : 0) : 1;
+      kept[l] = lost.has(l) && a.hides ? Math.max(0, kept[l] - dt / 380) : 1;
+    // Coming up, the trunk is first, and the rest grows out of it.
+    const grown = a.melts ? 1 : Math.max(0, Math.min(1, (up - 0.7) / 0.3));
+    Object.assign(out, { tail: kept.tail * grown, claws: kept.claws * grown });
     const breath = Math.sin(now / (a.melts ? 620 : 460));
     const kick = Math.sin(now / 16) * this.jolt * 5;
     const sunk = a.sinks * (1 - up);
@@ -197,13 +240,15 @@ export class Creature extends Figure {
     if (!shown) return;
 
     const x = this.x + kick;
-    const y = this.y + (sunk + breath * a.bob) * this.size;
+    const y = this.y + (sunk + breath * a.bob + (a.slump ?? 0) * (1 - kept.claws)) * this.size;
     for (const c of [this.body, this.arms])
       c.setPosition(x, y)
         .setScale(this.size * (1 + this.jolt * 0.03), this.size * (1 - this.jolt * 0.04))
         .setAngle(this.roll + kick * 0.3);
     const { trunk } = this;
-    trunk.setCrop(0, 0, trunk.width, a.melts ? trunk.height : trunk.height * (0.12 + 0.88 * Math.min(1, up)));
+    // The sand closes where its foot stood.
+    const left = a.melts ? trunk.height : Math.max(0, trunk.height - sunk / (a.trunk.wide / trunk.width));
+    trunk.setCrop(0, 0, trunk.width, left);
     const pulse = 0.75 + Math.sin(now / 70) * 0.25;
     this.glow
       .setAlpha(this.chest * pulse)
@@ -216,7 +261,7 @@ export class Creature extends Figure {
 
   private drawArms(breath: number): void {
     const { a, out } = this;
-    this.arms.setVisible((a.melts || this.up > 0.55) && out.claws > 0.02);
+    this.arms.setVisible(out.claws > 0.02 && (a.hides || !this.lost.has('claws')));
     ([-1, 1] as const).forEach((side, i) => {
       const s = sideOf(side);
       const pose = side < 0 ? this.left : this.right;
@@ -241,13 +286,22 @@ export class Creature extends Figure {
   }
 
   private drawChain(now: number, x: number, y: number): void {
-    const { a, out, strike } = this;
-    const { from, link, bend } = a.chain;
+    const { a, out, lost, strike } = this;
+    const { link, bend, mouth } = a.chain;
+    const root = a.chain.from;
+    const low = mouth ? Math.min(1, strike * 3) : 0;
+    const from = mouth
+      ? { x: root.x + (mouth.x - root.x) * low, y: root.y + (mouth.y - root.y) * low }
+      : root;
     const sway = 1 - strike;
-    this.tail
-      .setPosition(x, y)
-      .setScale(this.size)
-      .setVisible((a.melts || this.up > 0.55) && Math.abs(this.roll) < 40 && out.tail > 0.02);
+    this.tail.setPosition(x, y).setScale(this.size);
+    const neck = Math.abs(this.roll) < 40 && out.tail > 0.02;
+    if (this.bib) {
+      this.bib.setAngle(this.roll);
+      const under = strike > 0.15;
+      if (under !== this.tail.getIndex(this.bib) < 1)
+        this.tail.moveTo(this.bib, under ? 0 : this.links.length + 1);
+    }
     const far = this.end({
       x: this.tip.x + Math.sin(now / 620) * 4 * sway,
       y: this.tip.y + Math.cos(now / 480) * 2.5 * sway,
@@ -259,7 +313,7 @@ export class Creature extends Figure {
     const count = Math.max(4, Math.min(LINKS, Math.round(runOf(spread(curve, 12)) / link.gap)));
     const points = spread(curve, count);
     // Cut off, a stump stays.
-    const cut = this.lost.has('tail') && !a.hides;
+    const cut = lost.has('tail') && !a.hides;
     const keep = cut ? Math.ceil(count * 0.35) : count;
     const along = (i: number) => {
       const p = points[Math.min(i, count - 1)] ?? end;
@@ -268,22 +322,31 @@ export class Creature extends Figure {
     };
     this.links.forEach((im, i) => {
       const p = points[i];
-      im.setVisible(i < keep && !!p);
+      im.setVisible(neck && i < keep && !!p);
       if (!p) return;
-      im.setScale((link.wide + ((link.last - link.wide) * i) / count) / im.width)
+      const wide = (link.wide + ((link.last - link.wide) * i) / count) / im.width;
+      im.setScale(i % 2 ? wide * (link.edge ?? 1) : wide, wide)
         .setPosition(p.x + Math.sin(now / 340 + i * 0.5) * 1.2 * sway, p.y)
         .setRotation(along(i));
+      // Under the rim of its shell it is dark.
+      if (a.lip !== undefined) im.setTint(strike < 0.15 || i > 4 ? 0xffffff : (SHADE[i] ?? 0xffffff));
     });
-    this.drawHead(now, end, cut, along(count - 1));
+    if (this.lip && a.lip !== undefined) {
+      const from_ = this.lip.height * a.lip;
+      this.lip
+        .setVisible(neck && strike < 0.15 && end.y < from.y && this.up > 0.98)
+        .setCrop(0, from_, this.lip.width, this.lip.height - from_);
+    }
+    this.drawHead(now, end, cut || !neck, along(count - 1));
     for (const p of this.pieces) {
       if (p.limb !== 'tail') continue;
       const i = Math.round((a.coats.chain[p.layer] ?? 0.5) * count);
       const at = points[i] ?? end;
-      p.im.setPosition(at.x, at.y).setRotation(along(i));
+      p.im.setPosition(at.x, at.y).setRotation(along(i)).setVisible(neck);
     }
   }
 
-  private drawHead(now: number, end: Point, cut: boolean, lean: number): void {
+  private drawHead(now: number, end: Point, gone: boolean, lean: number): void {
     const { a, strike, tip } = this;
     const { up, down, shuts } = a.head;
     const falls = strike > 0.15;
@@ -297,7 +360,7 @@ export class Creature extends Figure {
     this.head
       .setTexture(key(a.art, name))
       .setOrigin(part.joint.x, part.joint.y)
-      .setVisible(!cut)
+      .setVisible(!gone)
       .setScale((part.wide / this.head.width) * (0.4 + 0.6 * this.out.tail))
       .setPosition(end.x, end.y)
       .setRotation(turn);

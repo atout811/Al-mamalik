@@ -27,8 +27,8 @@ const PALE = '#c9fff7';
 const SURE: readonly Grade[] = ['perfect', 'perfect', 'perfect'];
 
 /** How large the shell over each limb is, and the one over all of her: its foot under `home`. For another body, here. */
-const ORB: Record<Limb, number> = { tail: 88, claws: 100, belly: 122 };
-const ALL = { foot: 128, w: 348, h: 288 } as const;
+const ORB: Record<Limb, number> = { tail: 104, claws: 96, belly: 112 };
+const ALL = { foot: 126, w: 316, h: 316 } as const;
 
 export class DomeBeast extends WayBeast<Shell> {
   protected override readonly strict = true;
@@ -70,7 +70,7 @@ export class DomeBeast extends WayBeast<Shell> {
   /* ------------------------------------------------------------ frames */
 
   /** Where the shell of a limb hangs: wherever the rig says that limb is. */
-  private over_(limb: Limb): Foot {
+  private shellOf(limb: Limb): Foot {
     const at = this.rig.limbAt(limb);
     return { x: at.x, y: at.y, w: ORB[limb], h: ORB[limb] };
   }
@@ -79,7 +79,7 @@ export class DomeBeast extends WayBeast<Shell> {
     if (!this.mine) return;
     const { rig, seen } = this;
     const up = this.lively && rig.up > 0.8;
-    this.orb.hold(up && seen.at && !rig.lost.has(seen.at) ? this.over_(seen.at) : null);
+    this.orb.hold(up && seen.at && !rig.lost.has(seen.at) ? this.shellOf(seen.at) : null);
     this.whole.hold(up && seen.shut ? this.all() : null);
     const own = this.lively && !!this.duel.domed;
     this.mine.hold(own ? this.ours() : null);
@@ -204,7 +204,7 @@ export class DomeBeast extends WayBeast<Shell> {
       if (!s.to) this.orb.burst();
       if (s.to) {
         play('aimed');
-        const leap = this.orb.leap(this.over_(s.to), 420);
+        const leap = this.orb.leap(this.shellOf(s.to), 420);
         this.seen = { at: s.to, shut: false };
         await leap;
         play('stakes');

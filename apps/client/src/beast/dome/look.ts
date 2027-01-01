@@ -3,6 +3,7 @@ import { powerIcon } from '../../powers/words.ts';
 import type { Look } from '../corridor/look.ts';
 import { foeArt, kindArt } from '../den/camp.ts';
 import { icon } from '../turns/moves.ts';
+import { TORTOISE } from './body.ts';
 import { BEAST, SAYS, STAGES } from './words.ts';
 
 export const DOME_LOOK: Look = {
@@ -12,7 +13,7 @@ export const DOME_LOOK: Look = {
   foe: BEAST.short,
   stages: STAGES,
   painted: ['entry', 'road-pass', 'yard', 'road-open'],
-  pictures: [kindArt('gate'), foeArt('brute'), kindArt('pen'), foeArt('chief'), 'beast-body'],
+  pictures: [kindArt('gate'), foeArt('brute'), kindArt('pen'), foeArt('chief'), 'beast-dome-body'],
   sign: powerIcon('dome'),
   lent: SAYS.lent,
   tried: SAYS.tried,
@@ -25,5 +26,5 @@ export const DOME_LOOK: Look = {
     { icon: powerIcon('dome'), text: BEAST.warns[2] },
   ],
   shade: 0x0c2326,
-  // art: 'dome'
+  body: TORTOISE,
 };

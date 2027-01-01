@@ -8,8 +8,8 @@ export const BEAST = {
   short: 'الحارسة',
   /** What she strikes with after all. */
   instead: {
-    tail: 'هتضرب بديلها!',
-    claws: 'هتضرب بكلّاباتها!',
+    tail: 'هتضرب براسها!',
+    claws: 'هتضرب برجليها!',
     belly: 'هتضرب ببطنها!',
   } satisfies Record<Limb, string>,
   hides: 'قفلت على نفسها!',

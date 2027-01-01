@@ -105,6 +105,8 @@ export abstract class Figure {
   /** The claw that is aimed at. */
   side: -1 | 1 = 1;
   jolt = 0;
+  /** How much closer than the scorpion it comes to the line to sweep across it. */
+  readonly lunge: number = 0;
   /** In its rage it has another skin. */
   angry = false;
   abstract readonly body: Phaser.GameObjects.Container;
@@ -149,7 +151,7 @@ export abstract class Figure {
       this.pieces.push({ limb, layer, side, im });
     };
     for (let i = 0; i < parts.tail.layers; i++) add('tail', i, 0, this.tail);
-    for (let i = 0; i < parts.belly.layers; i++) add('belly', i, 0, this.body);
+    for (let i = 0; i < parts.belly.layers; i++) add('belly', i, 0, this.middle());
     for (const side of [-1, 1] as const)
       for (let i = 0; i < parts.claws.layers; i++) add('claws', i, side, this.arms);
   }
@@ -160,11 +162,16 @@ export abstract class Figure {
     this.pieces = this.pieces.filter((p) => !gone.includes(p));
     return gone.map(({ im }) => {
       const m = im.getWorldTransformMatrix();
-      const world = im.parentContainer.parentContainer.getWorldTransformMatrix().invert();
+      const world = this.body.parentContainer.getWorldTransformMatrix().invert();
       const at = world.transformPoint(m.tx, m.ty);
       im.destroy();
       return { x: at.x, y: at.y };
     });
+  }
+
+  /** What the coat of its middle hangs on. */
+  protected middle(): Phaser.GameObjects.Container {
+    return this.body;
   }
 
   /** What flies when a limb comes off at this place. */
