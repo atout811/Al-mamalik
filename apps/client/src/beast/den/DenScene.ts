@@ -70,6 +70,7 @@ import {
   type Setup,
   type Spot,
   type Struck,
+  type Troop,
 } from './den.ts';
 import type { DenFight } from './fight.ts';
 import { ENDS, FALLS, HELP, PLACE_NAMES, SIGNS, SPENT } from './words.ts';
@@ -454,13 +455,20 @@ export class DenScene extends Theatre implements Field {
     return { hit, grade };
   }
 
+  /** What the blow does, and who has nothing to do now; a corridor has a word in both. */
+  protected blow(order: Extract<Order, { id: number }>): Struck {
+    return blow(this.raid, order);
+  }
+  protected idle(t: Troop): boolean {
+    return !mayAct(this.raid, t);
+  }
   /** The blow falls: the rules now, the picture when it arrives. */
   protected fall(squad: Squad, order: Extract<Order, { id: number }>): Struck {
     const { raid, men, acting } = this;
     const spot = this.target ?? 'mid';
     const { kind } = post(raid, spot);
     const before = men.ahead;
-    const hit = blow(raid, order);
+    const hit = this.blow(order);
     this.note(order);
     men.first = raid.lead;
     if (men.ahead !== before) this.stepped = men.front;
@@ -1020,7 +1028,7 @@ export class DenScene extends Theatre implements Field {
         const { squad: s, men } = t;
         const alarm = raid.ready === s;
         const note = s === 'balsam' && raid.wounded < 1 ? 'مفيش جرحى' : alarm ? 'مستنيينه' : ACTS[s];
-        return { squad: s, men, note, alarm, off: !mayAct(raid, t) };
+        return { squad: s, men, note, alarm, off: this.idle(t) };
       }),
     );
     const off = new Promise<null>((done) => (this.chosen = done));

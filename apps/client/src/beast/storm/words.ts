@@ -1,5 +1,5 @@
 /** What is said on the storm's path. No drawing here. */
-import type { Onset } from '../den/den.ts';
+import type { StageWords } from '../corridor/look.ts';
 
 export const SAYS = {
   path: 'دهليز العاصفة',
@@ -18,13 +18,6 @@ export const SAYS = {
   tried: 'العاصفة معاك لمعركة واحدة: جربها في اقتحام أو وكر.',
 } as const;
 
-export interface StageWords {
-  readonly name: string;
-  /** What it asks for, and the one rule it adds. */
-  readonly goal: string;
-  readonly rule: string;
-  readonly won: string;
-}
 /** In the order of the path; the beast stands at its end. */
 export const STAGES: readonly StageWords[] = [
   {
@@ -58,5 +51,3 @@ export const STAGES: readonly StageWords[] = [
     won: 'وقّعتها!',
   },
 ];
-export const SIDES = ['شمال', 'النص', 'يمين'] as const;
-export const COMES: Record<Onset, string> = { arrows: 'سهام', rocks: 'صخور', charge: 'هجوم' };

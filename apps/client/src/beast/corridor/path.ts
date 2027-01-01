@@ -4,14 +4,12 @@ import type { Door, DoorKind, DoorView, StockCost } from '@mamalik/shared';
 import { arDigits } from '../../digits.ts';
 import { COLORS, kitButton, kitPanel, kitText, setKitText } from '../../ui/kit/index.ts';
 import { play } from '../../ui/sound.ts';
-import { foeArt, kindArt } from '../den/camp.ts';
 import { NAMES } from '../turns/words.ts';
 import type { WalkHost } from './host.ts';
-import { STAGES, SAYS } from './words.ts';
-import { STORM } from './storm.ts';
+import { BEAST_STAGE as LAST, wayOf } from './corridor.ts';
+import type { Look } from './look.ts';
 
 const WIDTH = 390;
-export const LAST = STAGES.length - 1;
 
 const GOODS = { food: 'أكل', wood: 'خشب', stone: 'حجر', iron: 'حديد', gold: 'دهب' } as const;
 /** A prize in a few words: the same of every kind, or all of it in one. */
@@ -41,8 +39,6 @@ const AT = [
   [0.7, 0.38],
   [0.44, 0.12],
 ] as const;
-/** What stands on each step. */
-const PICTURES = [kindArt('barricade'), foeArt('raider'), kindArt('pen'), foeArt('chief'), 'beast-body'];
 
 export interface Way {
   readonly stage: number;
@@ -52,6 +48,7 @@ export function choosePath(
   scene: Phaser.Scene,
   h: number,
   host: WalkHost,
+  look: Look,
   /** The place behind the page follows the choice. */
   onChange: (n: number) => void,
 ): Promise<Way> {
@@ -77,8 +74,8 @@ export function choosePath(
     const way = scene.add.graphics();
     const tries = host.tries();
     box.add([
-      scene.add.rectangle(0, 0, WIDTH, h, 0x0e1230, 0.72).setOrigin(0).setInteractive(),
-      kitText(scene, WIDTH / 2, 36, SAYS.path, {
+      scene.add.rectangle(0, 0, WIDTH, h, look.shade, 0.72).setOrigin(0).setInteractive(),
+      kitText(scene, WIDTH / 2, 36, look.path, {
         size: 34,
         font: 'display',
         color: COLORS.cream,
@@ -113,7 +110,7 @@ export function choosePath(
       const r = (i === LAST ? 48 : 33) * small;
       const shut = i > reach;
       const back = scene.add.graphics();
-      const im = scene.add.image(0, 0, PICTURES[i] as string);
+      const im = scene.add.image(0, 0, look.pictures[i] as string);
       im.setScale(((i === LAST ? 1.72 : 1.42) * r) / Math.max(im.width, im.height));
       if (shut) im.setTint(0x3a4474).setAlpha(0.75);
       const mark = kitText(scene, r * 0.8, -r * 0.72, i < done ? '✓' : arDigits(i + 1), {
@@ -127,7 +124,7 @@ export function choosePath(
       badge
         .fillStyle(i < done ? 0x1f7a52 : shut ? 0x4a5278 : 0xa32a20, 1)
         .fillCircle(r * 0.8, -r * 0.72, 11.5);
-      const name = kitText(scene, 0, r + 14, STAGES[i]?.name ?? '', {
+      const name = kitText(scene, 0, r + 14, look.stages[i]?.name ?? '', {
         size: 17,
         font: 'display',
         color: shut ? '#a9b2dc' : COLORS.cream,
@@ -228,13 +225,13 @@ export function choosePath(
       box.add(button);
     };
     const draw = () => {
-      const words = STAGES[at];
+      const words = look.stages[at];
       if (!words) return;
       const d = doors[door];
       const wait = at === LAST ? host.beastIn() : null;
       const own = host.trial ? false : done > LAST;
       setKitText(title, words.name);
-      setKitText(goal, words.goal.replace('#', arDigits(STORM.stages[at]?.cull ?? 0)));
+      setKitText(goal, words.goal.replace('#', arDigits(wayOf(look.power).numbers.stages[at]?.cull ?? 0)));
       setKitText(rule, left !== null ? 'المعركة دي لسه مفتوحة. هتكمّل من مكانك.' : words.rule);
       drawDoors();
       const cost = tries !== null && d && left === null ? d.tries : 0;

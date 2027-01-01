@@ -74,3 +74,4 @@ export type Setup = den.Setup;
 export type Shape = den.Shape;
 export type Spot = den.Spot;
 export type Struck = den.Struck;
+export type Troop = den.Troop;

@@ -6,8 +6,8 @@ import { useCallback, useRef, useState } from 'react';
 import type { PowerId, SeasonMapView } from '@mamalik/shared';
 import { api, ApiRequestError } from '../api.ts';
 import { AssaultGame } from '../assault/AssaultGame.tsx';
-import type { Order, WalkHost } from '../beast/storm/host.ts';
-import { keepArmy, lastArmy } from '../beast/storm/army.ts';
+import type { Order, WalkHost } from '../beast/corridor/host.ts';
+import { keepArmy, lastArmy } from '../beast/corridor/army.ts';
 import { arDigits } from '../digits.ts';
 import { errorMessage, formatDuration } from '../format.ts';
 import { gameNow } from '../season/gameClock.ts';
@@ -38,6 +38,7 @@ export function serverHost(
   let sending = false;
   let last: readonly Order[] | null = null;
   return {
+    power,
     stage: () => map().corridors?.find((c) => c.power === power)?.stage ?? 0,
     open: () => map().corridorNow?.open?.stage ?? null,
     beastIn: () => {
