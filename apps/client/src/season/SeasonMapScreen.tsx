@@ -1649,6 +1649,10 @@ export function SeasonMapScreen({
       setAssaultId(null);
       nav.close('assault');
     },
+    corridors: () => {
+      setCorridorPhase('list');
+      nav.swap('assault', 'corridors');
+    },
   });
   const openAssault = (id: string) => {
     if (!mapRef.current.assaults?.some((a) => a.id === id && a.role === 'attacker'))

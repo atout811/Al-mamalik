@@ -105,6 +105,25 @@ export function chooseCamp(
       }
     };
 
+    if (host.corridors) {
+      const { corridors } = host;
+      // Beside the camps: they take the same tries.
+      box.add(
+        kitButton(scene, {
+          x: WIDTH / 2,
+          y: h - 38,
+          w: 230,
+          label: 'دهاليز القدرات',
+          color: 'blue',
+          onTap: () => {
+            if (used) return;
+            used = true;
+            corridors();
+          },
+        }),
+      );
+    }
+
     const draw = () => {
       const view = host.view();
       parts.rows.removeAll(true);
@@ -225,9 +244,16 @@ export function chooseCamp(
             COLORS.cream,
           ),
         );
-      const note = text(WIDTH / 2, Math.min(h - 18, foot + (chest ? 108 : 44)), ' ', 16, '#ffd9a8', {
-        width: 350,
-      });
+      const note = text(
+        WIDTH / 2,
+        Math.min(h - (host.corridors ? 76 : 18), foot + (chest ? 104 : 44)),
+        ' ',
+        16,
+        '#ffd9a8',
+        {
+          width: 350,
+        },
+      );
       put(note);
       tell = () => {
         if (word) setKitText(note, word);

@@ -14,4 +14,6 @@ export interface CampsHost {
   /** The map again, with what has changed. */
   readonly refresh: () => Promise<void>;
   readonly close: () => void;
+  /** On to the corridors of the powers, in a season that has them. */
+  readonly corridors?: () => void;
 }

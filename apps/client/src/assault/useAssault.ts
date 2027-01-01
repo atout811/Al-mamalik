@@ -107,6 +107,8 @@ export function useAssault(o: {
   opened: () => void;
   /** `tried`: it was only training, so what was open before it comes back. */
   closed: (tried: boolean) => void;
+  /** The corridors of the powers, opened from the camps' page. */
+  corridors: () => void;
 }): AssaultUi {
   const [shown, setShown] = useState<AssaultShown | null>(null);
   const [busy, setBusy] = useState(false);
@@ -323,6 +325,15 @@ export function useAssault(o: {
         openChest: async (id) => void (await api.openChest(roomId, id)),
         refresh: async () => void (await now.current.reload()),
         close,
+        ...(now.current.map.corridors
+          ? {
+              corridors: () => {
+                // First, so they take the page's place under the back button.
+                now.current.corridors();
+                close();
+              },
+            }
+          : {}),
       },
     });
   }, [roomId, open, close]);
