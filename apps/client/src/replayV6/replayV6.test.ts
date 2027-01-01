@@ -149,6 +149,23 @@ describe('public effect and inbox text', () => {
     const t = inboxText(card({ battleId: null, regionChange: 'gained' }));
     expect(t.detail).toBe('اتاخدت من غير معركة');
   });
+  it('says why a raid took less than it could, to the two sides only', () => {
+    const loot = { food: 100 };
+    expect(inboxText(card({ loot, lootHalf: 'away' })).detail).toContain('نص الغنيمة بس: صاحبها غايب');
+    expect(inboxText(card({ loot, lootHalf: 'empty', role: 'defender', won: false })).detail).toContain(
+      'خدوا النص بس عشان الأرض كانت فاضية',
+    );
+    // Nothing was left to take: the limit alone explains it.
+    const none = inboxText(card({ lootHalf: 'away', lootMax: true })).detail;
+    expect(none).toContain('الحد الأقصى: ٣٠٠٠ كل ٢٤ ساعة');
+    expect(none).not.toContain('نص الغنيمة');
+    const effect = publicEffect({ loot, lootHalf: 'away', lootMax: true });
+    expect(effect).toEqual({ loot, lootHalf: 'away', lootMax: true });
+    const lines = (role: 'attacker' | null) =>
+      effectLinesV6({ role, winner: 'attacker', goal: 'raid', effect }).join(' ');
+    expect(lines('attacker')).toContain('صاحبها غايب من يوم');
+    expect(lines(null)).not.toContain('غايب');
+  });
   it('core, shielded and retreat fields', () => {
     expect(inboxText(card({ core: true, lootShielded: true })).detail).toBe(
       'قلب المملكة: غنيمة بس · الغنيمة محمية، مفيش غنيمة',

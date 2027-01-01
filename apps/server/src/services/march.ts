@@ -1810,6 +1810,8 @@ async function completeArrivalV6(
         ...(effect.burned ? { burned: effect.burned } : {}),
         ...(effect.core ? { core: true } : {}),
         ...(effect.lootShielded ? { lootShielded: true } : {}),
+        ...(effect.lootHalf ? { lootHalf: effect.lootHalf } : {}),
+        ...(effect.lootMax ? { lootMax: true } : {}),
         ...(effect.wounded && role === 'defender' ? { wounded: effect.wounded } : {}),
         ...(effect.retreated ? { retreated: effect.retreated } : {}),
         ...(effect.lostInRetreat ? { lostInRetreat: effect.lostInRetreat } : {}),

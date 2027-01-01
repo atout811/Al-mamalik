@@ -4,6 +4,7 @@
  */
 import type { BattleAlly } from '../aid.ts';
 import { DUMMY_IDS, type DummyId } from '../config/arena.ts';
+import type { LootHalf } from '../inbox/inbox.ts';
 import type { AssaultLog } from './assault/orders.ts';
 import type { DenLog } from './den/orders.ts';
 import type { CombatHexLog } from './hex/types.ts';
@@ -28,6 +29,9 @@ export interface ReplayEffectView {
   readonly core?: boolean;
   /** Core loot shield was up, so nothing was taken. */
   readonly lootShielded?: boolean;
+  /** Why the loot was less than it could be (`lootNotes`). */
+  readonly lootHalf?: LootHalf;
+  readonly lootMax?: boolean;
   /** Defenders that found room in a connected region after an occupation. */
   readonly retreated?: number;
   /** Defenders that found no room and were lost. */
@@ -71,6 +75,8 @@ export function publicEffect(raw: unknown): ReplayEffectView {
       if (typeof v === 'number' && Number.isFinite(v) && v > 0) loot[k] = Math.floor(v);
     out.loot = loot;
   }
+  if (e.lootHalf === 'away' || e.lootHalf === 'empty') out.lootHalf = e.lootHalf;
+  if (e.lootMax === true) out.lootMax = true;
   if (typeof e.burned === 'string') out.burned = e.burned;
   if (e.core === true) out.core = true;
   if (e.lootShielded === true) out.lootShielded = true;

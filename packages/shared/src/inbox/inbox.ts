@@ -4,6 +4,7 @@
  * the client draws on each card.
  */
 import { z } from 'zod';
+import { ACTIVE_ECONOMY } from '../config/activeEconomy.ts';
 import { CASTLE_POWER_AR, LANDMARKS, type CastlePower, type LandmarkKind } from '../config/landmarks.ts';
 import { landmarkLabel } from '../season/landmarks.ts';
 import type { PactKind } from '../season/politics.ts';
@@ -27,6 +28,10 @@ export interface InboxBattleData {
   /** Combat V6 effect flags (see `battle/effectV6.ts`). */
   readonly core?: boolean;
   readonly lootShielded?: boolean;
+  /** Half the loot: its owner was away for a day, or nobody stood there (`activeEconomy`). */
+  readonly lootHalf?: LootHalf;
+  /** The kingdom has now lost all that raiders may take in a day. */
+  readonly lootMax?: boolean;
   readonly retreated?: number;
   readonly lostInRetreat?: number;
   /** Defender only: the fallen who came back (seasons with `config.warRules`). */
@@ -151,6 +156,35 @@ const BUILDING_AR: Readonly<Record<string, string>> = {
 
 const digits = (n: number | string) =>
   String(n).replace(/[0-9]/g, (d) => String.fromCharCode(0x0660 + Number(d)));
+
+export type LootHalf = 'away' | 'empty';
+/** Why a raid took less than it could carry, in seasons where resources come from playing. */
+export function lootNotes(
+  role: 'attacker' | 'defender' | null,
+  e: {
+    readonly loot?: Readonly<Record<string, number>>;
+    readonly lootHalf?: LootHalf;
+    readonly lootMax?: boolean;
+  },
+): string[] {
+  // A replay anyone may open says nothing about who is away.
+  if (!role) return [];
+  const { victimMax, victimHours } = ACTIVE_ECONOMY.loot;
+  const mine = role === 'defender';
+  const out: string[] = [];
+  const some = !!inboxLootText(e.loot);
+  if (some && e.lootHalf === 'away')
+    out.push(mine ? 'خدوا النص بس عشان كنت غايب' : 'نص الغنيمة بس: صاحبها غايب من يوم');
+  if (some && e.lootHalf === 'empty')
+    out.push(mine ? 'خدوا النص بس عشان الأرض كانت فاضية' : 'نص الغنيمة بس: الأرض كانت فاضية');
+  if (e.lootMax)
+    out.push(
+      mine
+        ? `وصلت لأقصى نهب: ${digits(victimMax)} كل ${digits(victimHours)} ساعة`
+        : `المملكة دي اتنهب منها الحد الأقصى: ${digits(victimMax)} كل ${digits(victimHours)} ساعة`,
+    );
+  return out;
+}
 
 /** "120 أكل، 30 دهب" in Arabic-Indic digits, or empty when there is nothing. */
 export function inboxLootText(loot: Readonly<Record<string, number>> | undefined): string {
@@ -306,6 +340,7 @@ export function inboxText(item: InboxItemView): { title: string; detail: string 
   if (d.wounded) bits.push(`رجع ${digits(d.wounded)} من جرحاك`);
   const loot = inboxLootText(d.loot);
   if (loot) bits.push(d.role === 'attacker' ? `غنيمة: ${loot}` : `اتسرق منك: ${loot}`);
+  bits.push(...lootNotes(d.role, d));
   if (d.burned) bits.push(`ولّعوا ${BUILDING_AR[d.burned] ?? d.burned}`);
   return { title, detail: bits.join(' · ') || `ضد ${against}` };
 }
