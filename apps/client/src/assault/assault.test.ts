@@ -59,7 +59,15 @@ describe('an army at the border', () => {
         onClose: () => undefined,
       });
     const words = JSON.stringify(sheet(view()));
-    for (const part of ['سامي', 'هيهجم لوحده', 'من غير مهارات', '٣٠ وتر', '٢٠ سند', 'مرة واحدة', 'اتدرّب'])
+    for (const part of [
+      'سامي',
+      'هيهجم لوحده',
+      'محدش هيدوس على كروته',
+      '٣٠ وتر',
+      '٢٠ سند',
+      'مرة واحدة',
+      'اتدرّب',
+    ])
       expect(words).toContain(part);
     // None of a kind that is not there.
     expect(words).not.toContain('برق، ');

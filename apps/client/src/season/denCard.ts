@@ -94,6 +94,9 @@ export function denSheet(o: {
         tone: 'muted',
         center: true,
       },
+    ],
+    // Always in sight: with a power to pick, the page is longer than a phone.
+    bottomBar: [
       {
         k: 'button',
         label: view.open ? 'كمّل المعركة' : 'اقتحم الوكر',
