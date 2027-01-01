@@ -99,6 +99,8 @@ export async function checkInvariants(
   now: number,
   bots: Bot[],
   maps: SeasonMapView[],
+  /** Soldiers the kingdoms began with, whom nobody trained. */
+  given: number,
 ): Promise<string[]> {
   const bad: string[] = [];
   const v = (m: string) => bad.push(`day ${day}: ${m}`);
@@ -122,7 +124,8 @@ export async function checkInvariants(
     (s, a) => s + a.n,
     0,
   );
-  if (alive > (trained?.n ?? 0)) v(`${alive} soldiers alive but only ${trained?.n} ever trained`);
+  const ever = given + (trained?.n ?? 0);
+  if (alive > ever) v(`${alive} soldiers alive but only ${ever} ever trained or given`);
   const badPositions = await db.query<{ id: string }>(
     `select a.id from armies a left join regions r on r.id = a.region_id
      where a.season_id = $1 and a.status = 'standing' and r.owner_kingdom_id is distinct from a.kingdom_id`,

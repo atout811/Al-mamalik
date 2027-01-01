@@ -159,10 +159,10 @@ it('is walked from the first stage to the power, which is his until the season e
   expect(powersFor([await view()])).toEqual([{ id: 'storm', once: true }]);
   await win(3);
   expect(await tries()).toBe(12 - spent(0) - spent(1) - spent(2) - spent(3));
-  // She is not there on the first day.
+  // She is not there before the third day.
   await setTries(12);
   expect((await enter(4)).json().error).toBe('corridor_beast_later');
-  clock = T0 + 25 * HOUR;
+  clock = T0 + 49 * HOUR;
   await setTries(12);
   const last = await win(4);
   expect(last.end.now).toMatchObject({ stage: 5, beastLeft: null });
@@ -180,7 +180,7 @@ it('takes one try for a lost fight, and what the beast lost stays lost', async (
   expect((await view()).stage).toBe(0);
 
   await db.query("insert into kingdom_corridors (kingdom_id, power, stage) values ($1, 'storm', 4)", [kA]);
-  clock = T0 + 25 * HOUR;
+  clock = T0 + 49 * HOUR;
   await setTries(6);
   const her = await open(4);
   expect(her.tries).toBe(2);

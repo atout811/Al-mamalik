@@ -200,7 +200,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   expedition_attacked: 'فيه هجوم جاي على الإقليم ده. جنوده يفضلوا فيه.',
   corridor_changed: 'الدهليز اتغير. افتحه تاني.',
   corridor_closed: 'الدهليز ده لسه مقفول.',
-  corridor_beast_later: 'الوحش بيظهر من تاني يوم في الموسم.',
+  corridor_beast_later: 'الوحش بيظهر من تالت يوم في الموسم.',
   formation_empty: 'حط فرقة واحدة على الأقل في الساحة.',
   template_limit: `عندك ${arDigits(FORMATION.templatesMax)} قوالب. امسح واحد الأول.`,
   template_name_taken: 'فيه قالب بالاسم ده. اختار اسم تاني.',

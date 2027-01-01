@@ -18,6 +18,7 @@ import { setBattleSeedSource } from '../../../server/src/services/battles.ts';
 import {
   ASSAULT_VERSION,
   DEN_VERSION,
+  ECONOMY_START,
   MAX_SEASON_PLAYERS,
   ROOM,
   toLocal,
@@ -167,6 +168,7 @@ const seasonId = seasonRows[0]?.id ?? '';
 
 const dayRows: DayRow[] = [];
 const violations: string[] = [];
+const given = startSoldiers ? ECONOMY_START.soldiers * bots.length : 0;
 /** A 7, 14 or 21 day season ends at 22:00 on its last day, so its last day is a short one. */
 const hours = Math.ceil(((seasonRows[0]?.ends_at.getTime() ?? T0 + days * 24 * HOUR) - T0) / HOUR);
 const v6Days: V6Day[] = [];
@@ -204,7 +206,7 @@ for (let h = 1; h <= hours; h++) {
     const row = await collectStats(db, seasonId, day, clock, bots, maps);
     dayRows.push(row);
     if (combatV6) v6Days.push(await v6DayRow(db, seasonId, day, clock));
-    violations.push(...(await checkInvariants(db, seasonId, day, clock, bots, maps)));
+    violations.push(...(await checkInvariants(db, seasonId, day, clock, bots, maps, given)));
   }
 }
 if (dailyClash) {
