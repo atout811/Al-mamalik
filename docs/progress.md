@@ -6,9 +6,9 @@ Everything up to 2026-12-30 is in [archive/2026-12-30/progress.md](archive/2026-
 
 ## Live
 
-- `codex/deploy-playtest` at `f0a09e0` (2027-01-01, Hesham's word): everything on `main`. Players see only that the ruins are gone; the
-  assault, the den and the districts map are there but closed in `LIVE_SEASON`, to be opened together for the season that tries all
-  of it. The assault's migration went first. Site and API checked live; none of it on a real phone.
+- `codex/deploy-playtest` at `caa8cb0` (2027-01-01, Hesham's word): new seasons start on the districts map with the assault and the
+  den. The assault's migration is on the live database. Site and API answer; none of it was seen on a real phone. What came to `main`
+  after it is not live, and needs the migrations `20270101120000` and `20270101130000` first.
 - The trial season in the room «تيست» ended on 2026-12-30. No season is running; the next one starts with the war rules.
 
 ## Active
