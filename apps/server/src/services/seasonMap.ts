@@ -649,7 +649,7 @@ export async function readSeasonMap(
     ...(kingdomId && seasonHasPowers(calendar?.config)
       ? {
           corridors: await readCorridors(db, kingdomId),
-          corridorNow: await readCorridorNow(db, kingdomId),
+          corridorNow: await readCorridorNow(db, kingdomId, now),
         }
       : {}),
     rank: ranking && kingdomId ? rankOf(ranking, kingdomId) : null,

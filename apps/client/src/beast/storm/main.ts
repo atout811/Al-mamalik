@@ -4,6 +4,7 @@ import { PAINTED_ART_CONFIG } from '../../ui/gameArt.ts';
 import { listenForAudioGestures } from '../../ui/sound.ts';
 import { StormBeast } from './StormBeast.ts';
 import { StormStage } from './StormStage.ts';
+import { trialHost } from './trialHost.ts';
 
 listenForAudioGestures(document.body);
 // Drawing the bow is a long press: no browser menu over the fight.
@@ -23,13 +24,18 @@ const start = () => {
   el.style.width = `${w}px`;
   el.style.height = `${h}px`;
   const ratio = Math.min(3, window.devicePixelRatio || 1);
-  // `?beast` opens the last fight at once.
-  const scenes = [new StormStage(), new StormBeast()];
-  if (new URLSearchParams(location.search).has('beast')) scenes.reverse();
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: el,
-    scene: scenes,
+    callbacks: {
+      postBoot: (g) => {
+        g.scene.add('storm-stage', StormStage, false);
+        g.scene.add('storm-beast', StormBeast, false);
+        // `?beast` opens the last fight at once.
+        const beast = new URLSearchParams(location.search).has('beast');
+        g.scene.start(beast ? 'storm-beast' : 'storm-stage', { host: trialHost(), left: false });
+      },
+    },
     banner: false,
     ...PAINTED_ART_CONFIG,
     audio: { noAudio: true },

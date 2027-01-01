@@ -1,4 +1,4 @@
-/** Hosts a battle's canvas over the map: an assault, a bandits' den, the scorpion, or the owner's preparation of his land. */
+/** Hosts a battle's canvas over the map: an assault, a bandits' den, the scorpion, a corridor, or the owner's preparation of his land. */
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
@@ -10,6 +10,9 @@ import { DenScene } from '../beast/den/DenScene.ts';
 import type { DenFight } from '../beast/den/fight.ts';
 import type { HuntFight } from '../beast/hunt.ts';
 import { ScorpionScene } from '../beast/turns/ScorpionScene.ts';
+import type { WalkHost } from '../beast/storm/host.ts';
+import { StormBeast } from '../beast/storm/StormBeast.ts';
+import { StormStage } from '../beast/storm/StormStage.ts';
 import type { Fight } from './fight.ts';
 import { PlanScene, type Defence } from './PlanScene.ts';
 
@@ -17,7 +20,8 @@ export type AssaultShown =
   | { readonly fight: Fight }
   | { readonly den: DenFight }
   | { readonly defence: Defence }
-  | { readonly hunt: HuntFight };
+  | { readonly hunt: HuntFight }
+  | { readonly walk: WalkHost };
 
 /** `shown` is read once: a battle that goes on is never begun again by a new render. */
 export function AssaultGame({ shown }: { shown: AssaultShown }) {
@@ -62,9 +66,12 @@ export function AssaultGame({ shown }: { shown: AssaultShown }) {
             g.scene.add('plan', PlanScene, false);
             g.scene.add('den', DenScene, false);
             g.scene.add('scorpion', ScorpionScene, false);
+            g.scene.add('storm-stage', StormStage, false);
+            g.scene.add('storm-beast', StormBeast, false);
             if ('fight' in what) g.scene.start('assault', what.fight);
             else if ('den' in what) g.scene.start('den', what.den);
             else if ('hunt' in what) g.scene.start('scorpion', what.hunt);
+            else if ('walk' in what) g.scene.start('storm-stage', { host: what.walk });
             else g.scene.start('plan', what.defence);
           },
         },

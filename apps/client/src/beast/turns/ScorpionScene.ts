@@ -124,19 +124,9 @@ export class ScorpionScene extends TurnScene {
   }
 
   protected override async enter(): Promise<void> {
-    const { duel, men, rig, shown } = this;
-    // A fight that goes on: who fell lies there, what came off her is off, and nothing is counted down again.
-    men.lead = duel.lead;
-    this.army.forEach((t, i) =>
-      men.lay(i, t.men - duel.men[t.squad], (m) => ({
-        x: 30 + m.nudge * (WIDTH - 60),
-        y: this.front + 90 + m.nudge * 30,
-      })),
-    );
-    for (const l of LIMBS) if (duel.parts[l].life <= 0) rig.lost.add(l);
-    shown.now = shown.trail = duel.health / DUEL.health;
+    this.resume(this.army);
     await super.enter();
-    if (raging(duel)) await this.enrage();
+    if (raging(this.duel)) await this.enrage();
     if (this.orders.length) await this.stance();
   }
 

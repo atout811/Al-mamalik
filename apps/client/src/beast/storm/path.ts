@@ -1,33 +1,37 @@
-/** The way to the beast: five steps on one page, from the bottom up. How far the player came is remembered here. */
+/** The way to the beast: five steps on one page, from the bottom up, and the doors of the one he stands before. */
 import type Phaser from 'phaser';
+import type { Door, DoorKind, DoorView, StockCost } from '@mamalik/shared';
 import { arDigits } from '../../digits.ts';
 import { COLORS, kitButton, kitPanel, kitText, setKitText } from '../../ui/kit/index.ts';
 import { play } from '../../ui/sound.ts';
 import { foeArt, kindArt } from '../den/camp.ts';
+import { NAMES } from '../turns/words.ts';
+import type { WalkHost } from './host.ts';
 import { STAGES, SAYS } from './words.ts';
 import { STORM } from './storm.ts';
 
 const WIDTH = 390;
-const KEY = 'storm-path';
 export const LAST = STAGES.length - 1;
 
-/** Steps that are behind him; with `?all` in the address every step is open. */
-export function wayDone(): number {
-  try {
-    return Math.max(0, Math.min(STAGES.length, Number(localStorage.getItem(KEY)) || 0));
-  } catch {
-    return 0;
-  }
+const GOODS = { food: 'أكل', wood: 'خشب', stone: 'حجر', iron: 'حديد', gold: 'دهب' } as const;
+/** A prize in a few words: the same of every kind, or all of it in one. */
+export function prizeText(prize: StockCost): string {
+  const all = Object.entries(prize).filter(([, n]) => n > 0) as [keyof typeof GOODS, number][];
+  const [first] = all;
+  if (!first) return '';
+  return all.length === 1 ? `${arDigits(first[1])} ${GOODS[first[0]]}` : `${arDigits(first[1])} من كل مورد`;
 }
-export function keepWay(done: number): void {
-  try {
-    localStorage.setItem(KEY, String(Math.max(wayDone(), done)));
-  } catch {
-    // He starts from the door next time.
-  }
-}
-export const wayOpen = (done: number): number =>
-  new URLSearchParams(location.search).has('all') ? LAST : Math.min(LAST, done);
+export const triesText = (n: number): string =>
+  n === 1 ? 'محاولة' : n === 2 ? 'محاولتين' : `${arDigits(n)} محاولات`;
+const DOOR: Record<DoorKind, string> = { risk: 'باب الخطر', need: 'باب الخزنة', hero: 'باب البطل' };
+const doorText = (d: Door): string =>
+  d.kind === 'risk'
+    ? 'ضربتهم أقوى، بس أوفر لك.'
+    : d.kind === 'need'
+      ? 'الجايزة كلها من أكتر مورد ناقصك.'
+      : d.hero
+        ? `${NAMES[d.hero]} هنا أقوى من العادي.`
+        : '';
 
 /** Where each step lies, in shares of the room between the title and the paper. */
 const AT = [
@@ -40,26 +44,38 @@ const AT = [
 /** What stands on each step. */
 const PICTURES = [kindArt('barricade'), foeArt('raider'), kindArt('pen'), foeArt('chief'), 'beast-body'];
 
+export interface Way {
+  readonly stage: number;
+  readonly door: DoorKind | null;
+}
 export function choosePath(
   scene: Phaser.Scene,
   h: number,
-  before: number,
+  host: WalkHost,
   /** The place behind the page follows the choice. */
   onChange: (n: number) => void,
-): Promise<number> {
+): Promise<Way> {
   return new Promise((go) => {
-    const done = wayDone();
-    const open = wayOpen(done);
-    let at = Math.min(before, open);
+    const done = host.stage();
+    const left = host.open();
+    const reach = host.trial?.all ? LAST : Math.min(LAST, done);
+    // In a season nobody goes back to a stage that is behind him; on the trial page he may.
+    const mayGo = (i: number) => (host.trial ? i <= reach : i === reach);
+    let at = left ?? reach;
+    const doors: readonly DoorView[] = host.doors();
+    let door = 0;
     let used = false;
     const box = scene.add.container(0, 0);
-    const paper = h - 238;
+    const tall = host.trial ? 226 : 300;
+    const paper = h - tall - 12;
     const top = 92;
-    const spots = AT.map(([x, y]) => ({ x: x * WIDTH, y: top + 30 + y * (paper - top - 82) }));
+    const small = h < 720 ? 0.84 : 1;
+    const spots = AT.map(([x, y]) => ({ x: x * WIDTH, y: top + 26 + y * (paper - top - 76) }));
     const way = scene.add.graphics();
+    const tries = host.tries();
     box.add([
       scene.add.rectangle(0, 0, WIDTH, h, 0x0e1230, 0.72).setOrigin(0).setInteractive(),
-      kitText(scene, WIDTH / 2, 40, SAYS.path, {
+      kitText(scene, WIDTH / 2, 36, SAYS.path, {
         size: 34,
         font: 'display',
         color: COLORS.cream,
@@ -68,6 +84,16 @@ export function choosePath(
       }),
       way,
     ]);
+    if (tries !== null)
+      box.add(
+        kitText(scene, WIDTH / 2, 70, tries ? `معاك ${triesText(tries)}` : 'محاولاتك خلصت', {
+          size: 17,
+          bold: true,
+          color: tries ? '#ffe27a' : '#ffb9a0',
+          align: 'center',
+          stroke: '#2a1206',
+        }),
+      );
     // Stones on the ground from one step to the next.
     spots.slice(1).forEach((b, i) => {
       const a = spots[i] as { x: number; y: number };
@@ -81,8 +107,8 @@ export function choosePath(
       }
     });
     const nodes = spots.map(({ x, y }, i) => {
-      const r = i === LAST ? 48 : 33;
-      const shut = i > open;
+      const r = (i === LAST ? 48 : 33) * small;
+      const shut = i > reach;
       const back = scene.add.graphics();
       const im = scene.add.image(0, 0, PICTURES[i] as string);
       im.setScale(((i === LAST ? 1.72 : 1.42) * r) / Math.max(im.width, im.height));
@@ -108,7 +134,7 @@ export function choosePath(
       const hit = scene.add.zone(0, 6, r * 2 + 24, r * 2 + 30).setInteractive({ useHandCursor: true });
       hit.on('pointerdown', () => {
         if (used || i === at) return;
-        if (shut) {
+        if (!mayGo(i)) {
           play('error');
           scene.tweens.add({ targets: node, x: x + 5, duration: 45, yoyo: true, repeat: 2 });
           return;
@@ -122,7 +148,7 @@ export function choosePath(
       box.add(node);
       return { back, r, shut };
     });
-    box.add(kitPanel(scene, 12, paper, WIDTH - 24, 226, 'paper'));
+    box.add(kitPanel(scene, 12, paper, WIDTH - 24, tall, 'paper'));
     const line = (y: number, size: number, color: string, display = false) => {
       const t = kitText(scene, WIDTH / 2, paper + y, ' ', {
         size,
@@ -136,15 +162,91 @@ export function choosePath(
       box.add(t);
       return t;
     };
-    const title = line(32, 27, COLORS.ink, true);
-    const goal = line(68, 17, COLORS.ink);
-    const rule = line(110, 17, '#23429a');
+    const title = line(30, 27, COLORS.ink, true);
+    const goal = line(62, 17, COLORS.ink);
+    const rule = line(host.trial ? 110 : 88, 17, '#23429a');
+    const ways = scene.add.container(0, 0);
+    box.add(ways);
+    const what = line(host.trial ? 140 : 186, 15, COLORS.ink);
+    const pays = line(host.trial ? 140 : 210, 16, '#14716a');
+    /** Two doors side by side; a stage with one way in shows none. */
+    const drawDoors = () => {
+      ways.removeAll(true);
+      if (doors.length < 2 || left !== null) return;
+      doors.forEach((d, i) => {
+        const x = WIDTH / 2 + (0.5 - i) * 164;
+        const y = paper + 138;
+        const on = i === door;
+        const g = scene.add.graphics();
+        g.fillStyle(0x2a1206, 1).fillRoundedRect(x - 78, y - 26, 156, 52, 12);
+        g.fillStyle(on ? 0x23429a : 0xe2cda4, 1).fillRoundedRect(x - 75, y - 23, 150, 46, 10);
+        if (on) g.lineStyle(3, 0xffd257, 1).strokeRoundedRect(x - 77, y - 25, 154, 50, 11);
+        const hit = scene.add.zone(x, y, 160, 56).setInteractive({ useHandCursor: true });
+        hit.on('pointerdown', () => {
+          if (used || door === i) return;
+          door = i;
+          play('tap');
+          draw();
+        });
+        ways.add([
+          g,
+          kitText(scene, x, y, d.kind ? DOOR[d.kind] : '', {
+            size: 20,
+            font: 'display',
+            color: on ? COLORS.cream : COLORS.ink,
+            align: 'center',
+          }),
+          hit,
+        ]);
+      });
+    };
+    let button: ReturnType<typeof kitButton> | null = null;
+    const drawButtons = (can: boolean) => {
+      button?.destroy();
+      const y = paper + tall - 42;
+      button = kitButton(scene, {
+        x: WIDTH / 2 + (host.back ? 66 : 0),
+        y,
+        w: host.back ? 180 : 190,
+        label: left !== null ? 'كمّل' : 'رتّب الجيش',
+        color: can ? 'red' : 'grey',
+        onTap: () => {
+          if (used) return;
+          if (!can) {
+            play('error');
+            return;
+          }
+          used = true;
+          scene.tweens.add({ targets: box, alpha: 0, duration: 180, onComplete: () => box.destroy() });
+          go({ stage: at, door: doors[door]?.kind ?? null });
+        },
+      });
+      box.add(button);
+    };
     const draw = () => {
       const words = STAGES[at];
       if (!words) return;
+      const d = doors[door];
+      const wait = at === LAST ? host.beastIn() : null;
+      const own = host.trial ? false : done > LAST;
       setKitText(title, words.name);
       setKitText(goal, words.goal.replace('#', arDigits(STORM.stages[at]?.cull ?? 0)));
-      setKitText(rule, words.rule);
+      setKitText(rule, left !== null ? 'المعركة دي لسه مفتوحة. هتكمّل من مكانك.' : words.rule);
+      drawDoors();
+      const cost = tries !== null && d && left === null ? d.tries : 0;
+      setKitText(
+        what,
+        own
+          ? 'القدرة معاك لآخر الموسم.'
+          : wait
+            ? `الوحش بيظهر ${wait}.`
+            : d && left === null
+              ? doorText(d) || ' '
+              : ' ',
+      );
+      const prize = d && left === null && cost ? prizeText(d.prize) : '';
+      setKitText(pays, cost && !own ? `بـ${triesText(cost)}${prize ? `، والجايزة ${prize}` : ''}` : ' ');
+      drawButtons(!own && !wait && (tries === null || cost <= tries));
       nodes.forEach(({ back, r, shut }, i) => {
         const on = i === at;
         back.clear();
@@ -154,21 +256,23 @@ export function choosePath(
         back.lineStyle(3, on ? 0xffd257 : shut ? 0x4a5278 : 0xb9822e, 1).strokeCircle(0, 0, r);
       });
     };
-    box.add(
-      kitButton(scene, {
-        x: WIDTH / 2,
-        y: paper + 176,
-        w: 190,
-        label: 'رتّب الجيش',
-        color: 'red',
-        onTap: () => {
-          if (used) return;
-          used = true;
-          scene.tweens.add({ targets: box, alpha: 0, duration: 180, onComplete: () => box.destroy() });
-          go(at);
-        },
-      }),
-    );
+    if (host.back) {
+      const { back } = host;
+      box.add(
+        kitButton(scene, {
+          x: WIDTH / 2 - 98,
+          y: paper + tall - 42,
+          w: 128,
+          label: 'الخريطة',
+          color: 'blue',
+          onTap: () => {
+            if (used) return;
+            used = true;
+            back();
+          },
+        }),
+      );
+    }
     onChange(at);
     draw();
     box.setAlpha(0);

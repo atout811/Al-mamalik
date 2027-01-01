@@ -36,6 +36,11 @@ export interface Door {
   readonly scarce: boolean;
   readonly hero: CampSquad | null;
 }
+/** With what it pays now. */
+export interface DoorView extends Door {
+  readonly power: PowerId;
+  readonly prize: StockCost;
+}
 /** What a camp pays for so many tries. */
 const campPays = (tries: number): number =>
   Object.values(CAMPS.kinds).find((k) => k.tries === tries)?.pays ?? tries;
@@ -105,11 +110,13 @@ export function corridorSetup(
   };
 }
 
-/** The fight he is in, for the map: he goes back into it from there. */
+/** What stands before him now, for the map. The fight that is open: he goes back into it from there. */
 export interface CorridorNow {
   readonly open: { readonly power: PowerId; readonly stage: number } | null;
   /** When the beasts are at their places. */
   readonly beastAt: number;
+  /** The ways into the next stage of every corridor that can be walked. */
+  readonly doors: readonly DoorView[];
 }
 /** What the phone needs to play a stage, and to go on with one. */
 export interface CorridorOpening {

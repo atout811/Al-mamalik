@@ -266,6 +266,7 @@ export function chooseArmy(
           onTap: () => {
             if (used) return;
             end();
+            scene.tweens.add({ targets: box, alpha: 0, duration: 180, onComplete: () => box.destroy() });
             leave();
           },
         }),

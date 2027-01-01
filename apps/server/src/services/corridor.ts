@@ -22,6 +22,7 @@ import {
   type CorridorNow,
   type CorridorOpening,
   type CorridorOrdersCommand,
+  type Door,
   type DoorKind,
   type OpenCorridorCommand,
   type PowerId,
@@ -84,13 +85,43 @@ const openFight = async (q: Queryable, kingdomId: string, lock = false): Promise
     )
   )[0];
 
-export async function readCorridorNow(q: Queryable, kingdomId: string): Promise<CorridorNow | undefined> {
+/** What a stage pays now: nothing where there are no camps. */
+async function prizes(
+  q: Queryable,
+  kingdomId: string,
+  season: { active: boolean; startsAt: number; endsAt: number },
+  now: UtcMillis,
+): Promise<(door: Door) => StockCost> {
+  if (!season.active) return () => ({});
+  const stock = await stockOf(q, kingdomId);
+  const have = stockAt(stock, now);
+  const scarcest = scarcestOf(
+    Object.fromEntries(STOCK_RESOURCES.map((r) => [r, { amount: have[r], cap: stock[r].cap }])) as Parameters<
+      typeof scarcestOf
+    >[0],
+  );
+  const prize = prizeAt(season.startsAt, season.endsAt, now);
+  return (door) => doorPrize(door, prize, scarcest);
+}
+
+export async function readCorridorNow(
+  q: Queryable,
+  kingdomId: string,
+  now: UtcMillis,
+): Promise<CorridorNow | undefined> {
   const season = await seasonOf(q, kingdomId);
   if (!season) return undefined;
   const open = await openFight(q, kingdomId);
+  const levels = await readUnitLevels(q, kingdomId);
+  const pays = await prizes(q, kingdomId, season, now);
   return {
     open: open ? { power: open.power, stage: open.stage - 1 } : null,
     beastAt: await beastAt(q, kingdomId, season.startsAt),
+    doors: (await readCorridors(q, kingdomId))
+      .filter((c) => CORRIDOR.built.includes(c.power) && !ownsPower(c))
+      .flatMap((c) =>
+        doorsFor(kingdomId, c.power, c.stage, levels).map((d) => ({ ...d, power: c.power, prize: pays(d) })),
+      ),
   };
 }
 
@@ -138,14 +169,7 @@ export async function startCorridor(
     let pays: StockCost = {};
     if (season.active) {
       await spendTries(tx, kingdomId, door.tries, now);
-      const stock = await stockOf(tx, kingdomId);
-      const have = stockAt(stock, now);
-      const scarcest = scarcestOf(
-        Object.fromEntries(
-          STOCK_RESOURCES.map((r) => [r, { amount: have[r], cap: stock[r].cap }]),
-        ) as Parameters<typeof scarcestOf>[0],
-      );
-      pays = doorPrize(door, prizeAt(season.startsAt, season.endsAt, now), scarcest);
+      pays = (await prizes(tx, kingdomId, season, now))(door);
     }
     const setup = corridorSetup(
       cmd.power,
