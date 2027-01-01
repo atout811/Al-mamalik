@@ -139,7 +139,9 @@ export function obeyStage(way: Way, w: Walk, o: StageOrder): boolean {
       if (outcome(d)) return;
       const grades = a.blows.map((_, k): Grade => o.grades[i]?.[k] ?? 'miss');
       for (const g of grades) takeBlow(d, a, g);
-      stage.met?.(w, a, endAttack(d, a, grades));
+      // Not inside the call: where a corridor has no `met`, what stands between its brackets is never done.
+      const held = endAttack(d, a, grades);
+      stage.met?.(w, a, held);
     });
     if (!outcome(d)) close(way, w);
     return true;
@@ -243,7 +245,8 @@ export function obeyBeast(way: Way, h: Bout, o: BeastOrder): boolean {
         Object.values(lost).reduce((n, k) => n + k, 0),
       );
     });
-    beast.met?.(h, her.endAttack(d, attack, grades, rng));
+    const open = her.endAttack(d, attack, grades, rng);
+    beast.met?.(h, open);
     h.attack = null;
     beast.dawn?.(h);
     return true;
@@ -278,6 +281,8 @@ export interface Habits<X extends object> {
   /** What the corridor makes of how things stand, for those who watch it; added to what the den is worth. */
   readonly eye?: (w: Walk<X>) => number;
   readonly eyeHer?: (h: Bout<X>) => number;
+  /** Where the rule has to be read from signs: what somebody believes who has read them wrongly this time. */
+  readonly misread?: (w: Walk<X>, rng: Rng) => X;
 }
 export interface Way {
   readonly numbers: WayNumbers;
