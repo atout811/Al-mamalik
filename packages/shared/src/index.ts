@@ -58,6 +58,7 @@ export * from './config/loadoutV12.ts';
 export * from './season/beastEvent.ts';
 export * from './config/assault.ts';
 export * from './config/powers.ts';
+export * from './config/skills.ts';
 export * from './season/powers.ts';
 export * from './season/assault.ts';
 export * as assault from './battle/assault/index.ts';

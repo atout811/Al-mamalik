@@ -6,7 +6,7 @@ import type { RanksCounter } from './countersRanks.ts';
 import type { V6xTerrain, V6xType } from './battleSimHex.ts';
 
 /** Raise it with every change here or in `battle/assault/`: a stored battle is played again only by the rules it had. */
-export const ASSAULT_VERSION = 104;
+export const ASSAULT_VERSION = 105;
 
 export const ASSAULT_SEASON = {
   /** The army stands at the border this long for its owner, then attacks by itself. Real time at every season speed. */

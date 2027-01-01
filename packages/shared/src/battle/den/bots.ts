@@ -8,6 +8,7 @@ import type { PowerId } from '../../config/powers.ts';
 import { beatsOf, obey, start, type Order, type Setup } from './orders.ts';
 import {
   AFAR,
+  burden,
   calls,
   canAct,
   CLOSE,
@@ -18,6 +19,7 @@ import {
   judge,
   loaded,
   lockAfter,
+  mayShove,
   nextAttacks,
   oily,
   outcome,
@@ -30,7 +32,6 @@ import {
   steadied,
   total,
   troop,
-  weight,
   worth,
   type Attack,
   type End,
@@ -169,19 +170,22 @@ export const reads: Head = (d, hand) =>
       if (s === 'sanad') v += Math.min((7 * d.army) / DEN.army, d.wounded, missing) * man;
       if (d.last === s) v *= 0.85;
     }
-    const front = CLOSE.has(s) ? s : frontOf(d).squad;
+    const front = CLOSE.has(s) ? troop(d, id) : frontOf(d);
+    // Sanad's push needs three sure blows.
+    const push = mayShove(d, troop(d, id), spot) ? hand.take : 1;
     const cost = d.raised
       .filter((at) => !(stop && at === spot))
       .map((at) => post(d, at))
       .reduce(
         (n, a) =>
           n +
-          (a.spot === d.struck ? 1 : DEN.second) *
+          (a.spot === spot ? push : 1) *
+            (a.spot === d.struck ? 1 : DEN.second) *
             DEN.blow[a.onset] *
             (a.onset === 'arrows' ? 2 : 1) *
             force(d, a) *
             d.harm *
-            weight(front, a.onset) *
+            burden(d, a.onset, front) *
             hand.take,
         0,
       );

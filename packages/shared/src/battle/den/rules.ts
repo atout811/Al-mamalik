@@ -21,6 +21,7 @@ import {
   type Squad,
 } from '../../config/den.ts';
 import { DEN_POWER, type PowerId } from '../../config/powers.ts';
+import { DEN_SKILL, type SkillId } from '../../config/skills.ts';
 
 export const PLACES: readonly Place[] = ['road', 'entry', 'yard'];
 export const SPOTS: readonly Spot[] = ['left', 'mid', 'right'];
@@ -78,12 +79,15 @@ export interface Troop {
   /** How hard it strikes and how much it stands, by its level; 1 for the first. */
   readonly might: number;
   readonly ally?: true;
+  /** What its character has learned. */
+  readonly skills?: readonly SkillId[];
   men: number;
 }
 export interface Recruit {
   readonly squad: Squad;
   readonly men: number;
   readonly level?: number;
+  readonly skills?: readonly SkillId[] | undefined;
   /** Another kingdom's soldiers: its dead, not his. */
   readonly ally?: true;
 }
@@ -153,6 +157,8 @@ export interface Raid {
   domed: boolean;
   /** The dead who stand in front of his men; nobody counts them. */
   ghosts: number;
+  /** Sanad has pushed a post back in this place. */
+  shoved?: true;
   /** The post his net lies on: its men run nowhere this round. */
   netted: Spot | null;
 }
@@ -292,12 +298,13 @@ export function newRaid(
   const row = sizeOf(size);
   const crew =
     size / row.places.reduce((n, p) => n + planOf(shape, p).reduce((m, [, , men]) => m + men, 0), 0);
-  const troops = muster.map(({ squad, men, level = 1, ally }, id): Troop => ({
+  const troops = muster.map(({ squad, men, level = 1, ally, skills }, id): Troop => ({
     id,
     squad,
     full: men,
     might: 1 + DEN.level * (level - 1),
     ...(ally ? { ally } : {}),
+    ...(skills?.length ? { skills } : {}),
     men,
   }));
   const [first] = [...troops].sort((a, b) => SQUADS.indexOf(a.squad) - SQUADS.indexOf(b.squad));
@@ -483,6 +490,8 @@ export interface Struck {
   readonly spilt: boolean;
   /** The pot went off in their hands: so many fell. */
   readonly burst: number;
+  /** Sanad's push: this post does not strike. */
+  readonly shoved?: true;
   /** Who got up, squad by squad. */
   readonly raised: readonly number[];
 }
@@ -678,7 +687,10 @@ export function strike(d: Raid, id: number, spot: Spot, grades: readonly Grade[]
           ),
         )
       : nothing.raised;
-  if (spilt || !stands(p) || (w.kills > 0 && p.men <= crewed / 2 && p.kind !== 'chief')) stop(d, spot);
+  const shoved = mayShove(d, mine, spot) && !grades.includes('miss') && stands(p);
+  if (shoved) d.shoved = true;
+  if (shoved || spilt || !stands(p) || (w.kills > 0 && p.men <= crewed / 2 && p.kind !== 'chief'))
+    stop(d, spot);
   d.open = null;
   d.ready = d.last === squad ? squad : null;
   d.last = squad;
@@ -696,6 +708,7 @@ export function strike(d: Raid, id: number, spot: Spot, grades: readonly Grade[]
     scared,
     spilt,
     burst: 0,
+    ...(shoved ? { shoved: true as const } : {}),
     raised,
   };
 }
@@ -778,6 +791,7 @@ export function burnTick(d: Raid): { spot: Spot; hit: number }[] {
 export function advance(d: Raid): number[] {
   const away = d.posts.reduce((n, p) => n + crew(p), 0);
   d.stage += 1;
+  delete d.shoved;
   const place = placeOf(d);
   d.posts = build(d.shape, place, d.crew, d.tough);
   post(d, 'mid').men += Math.round(away * DEN.joins);
@@ -830,6 +844,19 @@ export function weight(s: Squad, onset: Onset): number {
   const { fit, sanad, close, far } = HAND.front;
   return fits(s, onset) ? fit : s === 'sanad' ? sanad : CLOSE.has(s) ? close : far;
 }
+/** What his character learned counts only while he stands. */
+export const knows = (t: Troop, id: SkillId): boolean => t.men > 0 && !!t.skills?.includes(id);
+/** Once in each place, on a post that is about to strike. */
+export const mayShove = (d: Raid, t: Troop, spot: Spot): boolean =>
+  knows(t, 'shove') && !d.shoved && d.raised.includes(spot);
+/** Whether the squad in front is the one for this blow. */
+export const suited = (d: Raid, onset: Onset, t: Troop = frontOf(d)): boolean => fits(t.squad, onset);
+/** How much of a blow falls on the squad in front. */
+export function burden(d: Raid, onset: Onset, t: Troop = frontOf(d)): number {
+  const at = suited(d, onset, t) ? HAND.front.fit : weight(t.squad, onset);
+  const arrows = onset === 'arrows' && d.troops.some((o) => knows(o, 'cover')) ? DEN_SKILL.cover.share : 1;
+  return at * arrows * (placeOf(d) === 'yard' && knows(t, 'banner') ? DEN_SKILL.banner.share : 1);
+}
 /** The more of them on the post, the harder it falls. */
 export function force(d: Raid, p: Post): number {
   const { men, chief, least, most } = DEN.crew;
@@ -839,22 +866,20 @@ export function force(d: Raid, p: Post): number {
 
 /** Men lost to a blow: the front line first. Changes `d`. */
 export function takeBlow(d: Raid, attack: Attack, grade: Grade): number[] {
-  const { squad: front, might: skill } = frontOf(d);
-  const share =
-    grade === 'miss'
-      ? 1
-      : grade === 'ok'
-        ? DEN.through.ok
-        : fits(front, attack.onset)
-          ? 0
-          : DEN.through.perfect;
+  const { might: skill } = frontOf(d);
+  const met = suited(d, attack.onset)
+    ? 0
+    : attack.onset === 'charge' && knows(frontOf(d), 'stop')
+      ? DEN_SKILL.stop.perfect
+      : DEN.through.perfect;
+  const share = grade === 'miss' ? 1 : grade === 'ok' ? DEN.through.ok : met;
   const lost = d.troops.map(() => 0);
   if (d.domed) return lost;
   const hard =
     attack.part *
     DEN.blow[attack.onset] *
     force(d, post(d, attack.spot)) *
-    (weight(front, attack.onset) / skill) *
+    (burden(d, attack.onset) / skill) *
     d.harm;
   const all = Math.round(hard * share);
   const spared = Math.min(d.ghosts, all);
@@ -868,7 +893,7 @@ export function takeBlow(d: Raid, attack: Attack, grade: Grade): number[] {
 
 /** After the blows of one post. The right squad with a sure hand leaves them open for the next one. */
 export function endAttack(d: Raid, attack: Attack, grades: readonly Grade[]): boolean {
-  const held = !grades.includes('miss') && fits(frontOf(d).squad, attack.onset) && total(d) > 0;
+  const held = !grades.includes('miss') && suited(d, attack.onset) && total(d) > 0;
   if (held) d.open = attack.spot;
   return held;
 }

@@ -30,6 +30,7 @@ import {
   ASSAULT_TUNE as TUNE,
 } from '../../config/assault.ts';
 import { ASSAULT_POWER as POWER, type PowerId } from '../../config/powers.ts';
+import { ASSAULT_SKILL as SKILL, type SkillId, type Skills } from '../../config/skills.ts';
 import type { V6xTerrain, V6xType } from '../../config/battleSimHex.ts';
 
 export type Kind = V6xType;
@@ -54,6 +55,8 @@ export interface Card {
   readonly level: number;
   /** Soldiers an ally sent: a squad of their own, on top of the hundred. */
   readonly ally: boolean;
+  /** What its character has learned. */
+  readonly skills?: readonly SkillId[] | undefined;
 }
 export interface Ally {
   readonly kind: Kind;
@@ -64,6 +67,8 @@ export type Levels = Readonly<Partial<Record<Kind, number>>>;
 export interface Side {
   readonly army: Army;
   readonly levels?: Levels | undefined;
+  /** An ally's men know none of them. */
+  readonly skills?: Skills | undefined;
   readonly ally?: Ally | null | undefined;
   /** The attacker's power; the owner's stands in his plan. */
   readonly power?: PowerId | null | undefined;
@@ -111,6 +116,9 @@ export interface Squad {
   breaks: number | null;
   /** When a pot last burned it. */
   burned: number;
+  /** What its character has learned, and whether it pushed the first one back. */
+  readonly skills?: readonly SkillId[];
+  shoved?: true;
   /** Who struck it last, and when. */
   stung: { by: number; t: number } | null;
   /** Raised from the other side's dead: it fights, but is nobody's soldier when men are counted. */
@@ -143,6 +151,8 @@ export interface Event {
     | 'charge'
     | 'spears'
     | 'skill'
+    /** Something its character has learned did its work. */
+    | 'knack'
     /** A power is called; `struck` is the bolt or the net itself, `rise` a squad of the dead. */
     | 'power'
     | 'struck'
@@ -156,6 +166,7 @@ export interface Event {
   readonly mine?: boolean;
   readonly cell?: number;
   readonly power?: PowerId;
+  readonly knack?: SkillId;
 }
 
 export const HAND: readonly Kind[] = [
@@ -252,7 +263,7 @@ function squad(
   id: number,
   terrain: V6xTerrain,
   card: Card | null,
-  { kind, men, level, ally }: Omit<Card, 'id'>,
+  { kind, men, level, ally, skills }: Omit<Card, 'id'>,
   at: Point,
   tower = false,
 ): Squad {
@@ -287,12 +298,14 @@ function squad(
     breaks: null,
     burned: -1e9,
     stung: null,
+    ...(skills?.length ? { skills } : {}),
   };
 }
+const knows = (s: Squad, id: SkillId): boolean => !!s.skills?.includes(id);
 
 /** The squads of one side, and the ally's behind them. */
-const cardsOf = ({ army, levels, ally }: Side): Omit<Card, 'id'>[] => [
-  ...muster(army).map((c) => ({ ...c, level: levels?.[c.kind] ?? 1, ally: false })),
+const cardsOf = ({ army, levels, ally, skills }: Side): Omit<Card, 'id'>[] => [
+  ...muster(army).map((c) => ({ ...c, level: levels?.[c.kind] ?? 1, ally: false, skills: skills?.[c.kind] })),
   ...(ally && ally.men > 0 ? [{ ...ally, ally: true }] : []),
 ];
 const menOn = (side: Side): number => menIn(side.army) + (side.ally?.men ?? 0);
@@ -632,10 +645,9 @@ const active = (b: Battle, s: Squad): boolean => s.until > b.t;
 /** Raised shields keep off most of what flies. */
 function flying(b: Battle, q: Squad, n: number): number {
   const { near, share } = TUNE.skill.shieldbearer;
-  const kept = b.squads.some(
-    (s) => s.mine === q.mine && s.kind === 'shieldbearer' && alive(s) && active(b, s) && dist(s, q) < near,
-  );
-  return kept ? n * share : n;
+  const beside = b.squads.filter((s) => s.mine === q.mine && s.kind === 'shieldbearer' && alive(s));
+  if (beside.some((s) => active(b, s) && dist(s, q) < near)) return n * share;
+  return beside.some((s) => knows(s, 'cover') && dist(s, q) < SKILL.cover.near) ? n * SKILL.cover.share : n;
 }
 
 /** A wall or the gate is gone. */
@@ -774,8 +786,12 @@ function tell(b: Battle, what: Event['what'], at: Point, more: Partial<Event> = 
   b.events.push({ t: b.t, what, x: at.x, y: at.y, ...more });
 }
 
-function hurt(b: Battle, s: Squad, n: number, by?: Squad): void {
+const knack = (b: Battle, s: Squad, id: SkillId): void =>
+  tell(b, 'knack', s, { squad: s.id, mine: s.mine, knack: id });
+
+function hurt(b: Battle, s: Squad, all: number, by?: Squad): void {
   if (!alive(s) || domed(b, s)) return;
+  const n = knows(s, 'banner') && dist(s, FIELD.flag) < SKILL.banner.near ? all * SKILL.banner.share : all;
   if (by) s.stung = { by: by.id, t: b.t };
   s.hp = Math.max(0, s.hp - n);
   if (s.hp > 0) return;
@@ -844,7 +860,29 @@ function act(b: Battle, s: Squad, dt: number, blows: (() => void)[]): void {
       return;
     }
     s.state = k.range ? 'shoot' : 'fight';
-    if (s.kind === 'cavalry' && s.run > TUNE.charge.run) {
+    if (knows(s, 'shove') && !s.shoved) {
+      s.shoved = true;
+      const close = b.squads.filter((q) => q.mine !== s.mine && alive(q) && dist(q, s) < SKILL.shove.wide);
+      blows.push(() => {
+        for (const q of close) {
+          q.dazed = Math.max(q.dazed, b.t + SKILL.shove.daze);
+          q.run = 0;
+        }
+        knack(b, s, 'shove');
+      });
+    }
+    const wall =
+      s.kind === 'cavalry' &&
+      s.run > TUNE.charge.run &&
+      b.squads.find(
+        (q) => q.mine === foe.mine && alive(q) && knows(q, 'stop') && dist(q, foe) < SKILL.stop.near,
+      );
+    if (wall)
+      blows.push(() => {
+        s.dazed = Math.max(s.dazed, b.t + SKILL.stop.daze);
+        knack(b, wall, 'stop');
+      });
+    else if (s.kind === 'cavalry' && s.run > TUNE.charge.run) {
       const braced = foe.kind === 'halberdier';
       const rush = active(b, s) ? TUNE.skill.cavalry.charge : 1;
       const n =
