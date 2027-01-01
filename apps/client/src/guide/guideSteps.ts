@@ -217,7 +217,7 @@ export function computeGuideStep(map: SeasonMapView, g: GuideState, now: number)
   function withArmy(base: MapViewRegion): GuideStep | null {
     const standing: Army = { ...(base.garrison ?? {}) };
     const coming: Army = { ...standing };
-    const queue = economy.training.filter((t) => t.regionId === base.id);
+    const queue = (economy?.training ?? []).filter((t) => t.regionId === base.id);
     for (const t of queue) {
       const u = t.unit as V6Unit;
       coming[u] = (coming[u] ?? 0) + t.count;
