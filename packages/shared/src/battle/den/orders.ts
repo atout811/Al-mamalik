@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import { ASSAULT_RETREAT } from '../../config/assault.ts';
 import type { V6Unit } from '../../config/v6Units.ts';
-import { POWER_IDS, type PowerId } from '../../config/powers.ts';
+import type { PowerId } from '../../config/powers.ts';
 import { DEN_UNIT, DEN_VERSION, type Grade, type Shape, type Squad } from '../../config/den.ts';
 import {
   advance,
@@ -20,6 +20,7 @@ import {
   loaded,
   mayCall,
   newRaid,
+  newStage,
   nextAttacks,
   nurse,
   outcome,
@@ -37,6 +38,7 @@ import {
   type End,
   type Raid,
   type Recruit,
+  type Stage,
   type Struck,
   type Troop,
 } from './rules.ts';
@@ -48,6 +50,8 @@ export interface Setup {
   readonly troops: readonly Recruit[];
   /** The kingdom's power he took along. */
   readonly power?: PowerId | null | undefined;
+  /** Instead of the den: `shape` and `size` say nothing then. */
+  readonly stage?: Stage;
 }
 
 const id = z.number().int().min(0).max(15);
@@ -155,7 +159,9 @@ export function obey(d: Raid, o: Order): boolean {
 }
 
 export const start = (setup: Setup, seed: number): Raid =>
-  newRaid(setup.troops, setup.shape, seed, setup.size, setup.power ?? null);
+  setup.stage
+    ? newStage(setup.troops, setup.stage, seed)
+    : newRaid(setup.troops, setup.shape, seed, setup.size, setup.power ?? null);
 export function replay(setup: Setup, seed: number, orders: readonly Order[]): Raid {
   const d = start(setup, seed);
   for (const o of orders) obey(d, o);

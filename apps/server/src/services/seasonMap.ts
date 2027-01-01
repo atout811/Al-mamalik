@@ -62,6 +62,7 @@ import {
 import { readEconomy } from './build.ts';
 import { readArmies } from './march.ts';
 import { gatherRanking } from './journal.ts';
+import { readCamps } from './camps.ts';
 import { readChests } from './chests.ts';
 import { scoreViewV6 } from './scoreV6.ts';
 import { insertLandmarks, landmarksView } from './landmarks.ts';
@@ -587,6 +588,7 @@ export async function readSeasonMap(
   const eraPlan = eraPlanFrom(calendar?.config);
   const landmarks = await landmarksView(db, season.id, kingdomId, now);
   const beast = await readBeast(db, season.id, kingdomId, now);
+  const camps = kingdomId && active ? await readCamps(db, kingdomId, now) : undefined;
   const seenIds = new Set(view.filter((r) => r.fog !== 'unseen').map((r) => r.id));
   return {
     ...(beast ? { beast } : {}),
@@ -635,7 +637,9 @@ export async function readSeasonMap(
       .map((x) => [x.region_a, x.region_b]),
     economy,
     ...armiesView,
-    ...(kingdomId && active ? { chests: await readChests(db, kingdomId, now) } : {}),
+    ...(kingdomId && active
+      ? { chests: await readChests(db, kingdomId, now), ...(camps ? { camps } : {}) }
+      : {}),
     ...(kingdomId && seasonHasAssault(calendar?.config)
       ? { assaults: await readAssaults(db, kingdomId) }
       : {}),

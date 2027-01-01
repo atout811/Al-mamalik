@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-non-null-assertion -- squads are looked up by their own number. */
 import { describe, expect, it } from 'vitest';
 import { ASSAULT_POWER, POWER_IDS, type PowerId } from '../../config/powers.ts';
 import { DefencePlanSchema } from '../../season/assault.ts';
