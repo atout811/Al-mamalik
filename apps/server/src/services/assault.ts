@@ -13,11 +13,13 @@ import {
   isNightTruce,
   type AssaultEnd,
   type AssaultOpening,
+  type AssaultStartCommand,
   type AssaultView,
   type DefencePlanCommand,
   type DefencePlansView,
   type DenOpening,
   type DenView,
+  type PowerId,
   type UtcMillis,
   type WaitingOrdersCommand,
 } from '@mamalik/shared';
@@ -28,6 +30,7 @@ import { newSeed } from './battles.ts';
 import { seasonClock } from './clock.ts';
 import { foughtDen, readDenSetup } from './den.ts';
 import { completeArrival } from './march.ts';
+import { assertOwnsPower, takePower } from './powers.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
@@ -66,7 +69,8 @@ async function mine(tx: Queryable, kingdomId: string, id: string): Promise<Assau
 /** How one kind of battle is set up, played by its orders and played by the army alone. */
 interface Rules {
   readonly openMs: number;
-  setup(tx: Queryable, at: UtcMillis): Promise<Setup>;
+  /** Both sides as they stand, with the power its owner takes along. */
+  setup(tx: Queryable, at: UtcMillis, power?: PowerId | null): Promise<Setup>;
   /** What a phone sent, or a bad request. */
   read(orders: readonly unknown[]): Orders;
   goesOn(before: Orders, now: Orders): boolean;
@@ -78,7 +82,10 @@ function rulesOf(row: AssaultRow): Rules {
   if (view)
     return {
       openMs: DEN_SEASON.openMs,
-      setup: (tx, at) => readDenSetup(tx, row.army_id, view, at),
+      setup: async (tx, at, power = null) => ({
+        ...(await readDenSetup(tx, row.army_id, view, at)),
+        ...(power ? { power } : {}),
+      }),
       read: (orders) => den.OrdersSchema.parse(orders),
       goesOn: (before, now) => den.goesOn(before as den.Order[], now as den.Order[]),
       fight: (setup, seed, orders) =>
@@ -87,7 +94,10 @@ function rulesOf(row: AssaultRow): Rules {
     };
   return {
     openMs: ASSAULT_SEASON.openMs,
-    setup: (tx, at) => readSetup(tx, row.army_id, row.region_id, at),
+    setup: async (tx, at, power = null) => {
+      const setup = await readSetup(tx, row.army_id, row.region_id, at);
+      return power ? { ...setup, attack: { ...setup.attack, power } } : setup;
+    },
     read: (orders) => assault.OrdersSchema.parse(orders),
     goesOn: (before, now) => assault.goesOn(before as assault.Order[], now as assault.Order[]),
     fight: (setup, seed, orders) =>
@@ -166,7 +176,7 @@ export async function completeAssault(
 export async function startAssault(
   db: Db,
   kingdomId: string,
-  assaultId: string,
+  { assaultId, power }: AssaultStartCommand,
   at: UtcMillis,
 ): Promise<AssaultOpening | DenOpening> {
   return db.transaction(async (tx) => {
@@ -185,7 +195,7 @@ export async function startAssault(
         throw new ApiError(409, 'assault_truce');
       row.seed = newSeed();
       const rules = rulesOf(row);
-      row.setup = await rules.setup(tx, at);
+      row.setup = await rules.setup(tx, at, await takePower(tx, kingdomId, power, at));
       const due = (closesAt = at + rules.openMs);
       await tx.query(
         `update assaults set status = 'open', opened_at = $2, due_at = $3, seed = $4, setup = $5::jsonb where id = $1`,
@@ -317,6 +327,7 @@ export async function saveDefencePlan(
   return db.transaction(async (tx) => {
     await lockCommandSeason(tx, kingdomId, at);
     if (!(await kingdomHasAssault(tx, kingdomId))) throw new ApiError(409, 'unit_unavailable');
+    if (cmd.plan?.power) await assertOwnsPower(tx, kingdomId, cmd.plan.power.id);
     const plan = cmd.plan ? JSON.stringify(cmd.plan) : null;
     if (cmd.regionId === null)
       await tx.query('update kingdoms set assault_plan = $2::jsonb where id = $1', [kingdomId, plan]);

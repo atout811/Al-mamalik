@@ -113,6 +113,7 @@ const hints: Record<RefusalDetails['code'], string> = {
   assault_over: 'This battle is over.',
   assault_truce: 'The night truce holds. The army waits until it ends.',
   assault_changed: 'Go on from the orders that were already sent.',
+  power_locked: 'This kingdom does not have that power.',
   beast_wait: `You attacked her less than ${BEAST.event.everyHours === 1 ? 'an hour' : `${BEAST.event.everyHours} hours`} ago`,
   landmark_power_unavailable: 'No castle power to choose now',
   market_price_changed: 'The price rose since it was shown. Check the new price and try again.',

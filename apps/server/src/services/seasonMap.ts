@@ -6,6 +6,7 @@
 import { REGION_TROOPS_SQL } from './armyRoster.ts';
 import { readAssaults } from './assault.ts';
 import { densInSight } from './den.ts';
+import { readCorridors } from './powers.ts';
 import { randomUUID } from 'node:crypto';
 import {
   clockOf,
@@ -36,6 +37,7 @@ import {
   type UtcMillis,
   seasonHasAssault,
   seasonHasDens,
+  seasonHasPowers,
   type DenView,
   seasonHasBattleKit,
   seasonHasBattlePlan,
@@ -83,6 +85,8 @@ export const LIVE_SEASON = {
   assault: true,
   /** Only with `assault`. */
   den: true,
+  /** Only with `assault`. Closed until Hesham opens it. */
+  powers: false,
 } as const;
 
 /** Writes the plan's regions, roads, sites, slots and bandits; returns the new region ids by plan index. */
@@ -589,6 +593,7 @@ export async function readSeasonMap(
       ...(seasonHasWarRules(calendar?.config) ? { warRules: true as const } : {}),
       ...(seasonHasAssault(calendar?.config) ? { assault: true as const } : {}),
       ...(seasonHasDens(calendar?.config) ? { den: true as const } : {}),
+      ...(seasonHasPowers(calendar?.config) ? { powers: true as const } : {}),
       ...(dailyClash ? { dailyClash: true } : {}),
     },
     ...(landmarks ? { landmarks } : {}),
@@ -618,6 +623,9 @@ export async function readSeasonMap(
     ...armiesView,
     ...(kingdomId && seasonHasAssault(calendar?.config)
       ? { assaults: await readAssaults(db, kingdomId) }
+      : {}),
+    ...(kingdomId && seasonHasPowers(calendar?.config)
+      ? { corridors: await readCorridors(db, kingdomId) }
       : {}),
     rank: ranking && kingdomId ? rankOf(ranking, kingdomId) : null,
     ...(ranking && kingdomId && (await seasonIsCombatV6(db, season.id))

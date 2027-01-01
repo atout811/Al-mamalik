@@ -159,6 +159,8 @@ export interface AppDeps {
   readonly assault?: boolean;
   /** With `assault`: free land is held by dens stormed in turns (2026-12-31). Real rooms: `LIVE_SEASON`. */
   readonly den?: boolean;
+  /** With `assault`: corridors that end in a power for the kingdom (2027-01-01). Real rooms: `LIVE_SEASON`. */
+  readonly powers?: boolean;
   readonly mapSeed?: () => string;
   /** Secret battle seeds (tests inject a fixed one). */
   readonly newSeed?: () => string;
@@ -343,6 +345,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         deps.warRules,
         deps.assault,
         deps.den,
+        deps.powers,
       ),
     };
   });
@@ -410,7 +413,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     politicsRoute(req, (k, at) => finishBeastFight(deps.db, k, BeastFinishCommand.parse(req.body), at)),
   );
   app.post('/rooms/:roomId/assaults/start', (req) =>
-    armyRoute(req, (k, at) => startAssault(deps.db, k, AssaultStartCommand.parse(req.body).assaultId, at)),
+    armyRoute(req, (k, at) => startAssault(deps.db, k, AssaultStartCommand.parse(req.body), at)),
   );
   app.post('/rooms/:roomId/assaults/orders', (req) =>
     armyRoute(req, (k, at) => saveAssault(deps.db, k, WaitingOrdersCommand.parse(req.body), at)),

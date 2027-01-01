@@ -109,6 +109,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   assault_over: 'المعركة دي خلصت.',
   assault_truce: 'هدنة الليل شغّالة. جيشك مستني على الباب لحد ما تخلص.',
   assault_changed: 'المعركة دي اتلعبت من مكان تاني.',
+  power_locked: 'القدرة دي لسه مش معاك.',
   beast_wait: `لسه بدري. بتقدر تهاجمها مرة كل ${hoursWord(BEAST.event.everyHours)}.`,
   era_peace: 'الهجوم بين الممالك لسه مقفول. استنى الحرب تفتح.',
   landmark_power_unavailable: 'مفيش قوة تختارها دلوقتي',

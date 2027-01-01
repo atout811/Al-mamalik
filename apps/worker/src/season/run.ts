@@ -47,6 +47,8 @@ const warRules = process.argv.includes('--war');
 const byHand = process.argv.includes('--assault');
 /** With --assault: free land is held by dens stormed in turns (2026-12-31). */
 const dens = process.argv.includes('--den');
+/** With --assault: corridors that end in a power for the kingdom (2027-01-01). */
+const powers = process.argv.includes('--powers');
 /** Bots that look in every hour from 09:00 to 23:00 Cairo, the way the real friends play, instead of 2 or 3 visits. */
 const keen = process.argv.includes('--keen');
 /** All seasons run Tactical Ranks (up to 100v100, sim_version 15). */
@@ -75,6 +77,7 @@ const app = buildApp({
   warRules,
   assault: byHand,
   den: dens,
+  powers,
   makeMap:
     {
       kingdoms: kingdomsMapMaker,

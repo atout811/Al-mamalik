@@ -139,6 +139,7 @@ export const API_ERRORS = [
   'assault_over',
   'assault_truce',
   'assault_changed',
+  'power_locked',
   'era_peace',
   'landmark_power_unavailable',
   'market_not_enough_gold',
