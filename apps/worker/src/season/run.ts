@@ -54,6 +54,8 @@ const dens = process.argv.includes('--den');
 const beasts = process.argv.includes('--beasts');
 /** With --assault: corridors that end in a power for the kingdom (2027-01-01). */
 const powers = process.argv.includes('--powers');
+/** Every kingdom starts with the first soldiers in its capital (2027-01-01). */
+const startSoldiers = process.argv.includes('--soldiers');
 /** Bots that look in every hour from 09:00 to 23:00 Cairo, the way the real friends play, instead of 2 or 3 visits. */
 const keen = process.argv.includes('--keen');
 /** All seasons run Tactical Ranks (up to 100v100, sim_version 15). */
@@ -85,6 +87,7 @@ const app = buildApp({
   den: dens,
   beasts,
   powers,
+  startSoldiers,
   makeMap:
     {
       kingdoms: kingdomsMapMaker,

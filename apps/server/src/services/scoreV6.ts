@@ -103,7 +103,8 @@ export async function rankingV6(q: Queryable, seasonId: string, at: UtcMillis) {
   const rows = await q.query<{ id: string; name: string; regions: number; rich: number }>(
     `select k.id, k.name,
        (select count(*)::int from regions r where r.owner_kingdom_id = k.id) as regions,
-       (select count(*)::int from regions r where r.owner_kingdom_id = k.id and r.richness = 'rich') as rich
+       (select count(*)::int from regions r where r.owner_kingdom_id = k.id and r.richness = 'rich'
+          and r.start_slot is null) as rich
      from kingdoms k where k.season_id = $1`,
     [seasonId],
   );

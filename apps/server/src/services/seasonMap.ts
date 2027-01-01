@@ -97,6 +97,8 @@ export const LIVE_SEASON = {
   beasts: false,
   /** Only with `assault`. Closed until Hesham opens it. */
   powers: false,
+  /** 60 soldiers in every capital on the first day (Hesham, 2027-01-01). */
+  startSoldiers: true,
 } as const;
 
 /** Writes the plan's regions, roads, sites, slots and bandits; returns the new region ids by plan index. */

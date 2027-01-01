@@ -3,7 +3,7 @@
  * Rules decided in docs/decisions.md (2026-12-01, step 2).
  */
 import { planBeasts, planEras, ROYAL_ARMY_NAME } from '@mamalik/shared';
-import { foundRoyalArmy } from './armyRoster.ts';
+import { foundRoyalArmy, giveFirstSoldiers } from './armyRoster.ts';
 import { randomInt, randomBytes } from 'node:crypto';
 import {
   inviteCodeFrom,
@@ -352,6 +352,7 @@ export async function startSeason(
   activeEconomy = false,
   beasts = false,
   powers = false,
+  startSoldiers = false,
 ): Promise<RoomLobbyView> {
   await db.transaction(async (tx) => {
     const [room] = await tx.query('select 1 from rooms where id = $1 for update', [roomId]);
@@ -455,6 +456,7 @@ export async function startSeason(
       const capital = regionIds[plan.starts[i]?.capital ?? -1];
       if (capital) {
         await foundRoyalArmy(tx, k, capital, ROYAL_ARMY_NAME);
+        if (startSoldiers && seasonCombatV6(season.config)) await giveFirstSoldiers(tx, capital, now);
         await startKingdomEconomy(tx, k, capital, now);
       }
       await refreshSightings(tx, seasonId, k, now);

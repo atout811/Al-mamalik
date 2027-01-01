@@ -1,4 +1,5 @@
 import {
+  ECONOMY_START,
   ERA1_STARTER_UNITS,
   autoFormationRanks,
   banditsToV6,
@@ -126,6 +127,27 @@ describe('guide steps', () => {
   const t = { regionId: 'r1', unit: 'shieldbearer', count: 25, completesAt: T0 + 9 };
   const army = { shieldbearer: 25, halberdier: 25 };
   const marching = { mine: true, status: 'marching', targetRegionId: 'b1', arrivesAt: T0 + 99 };
+
+  it("sends the first day's soldiers out while the barracks is being built", () => {
+    const each = ECONOMY_START.soldiers / ERA1_STARTER_UNITS.length;
+    const garrison = Object.fromEntries(ERA1_STARTER_UNITS.map((u) => [u, each]));
+    expect(step({ garrison })).toMatchObject({ id: 'barracks', text: expect.stringContaining('معاك') });
+    expect(step({ garrison, queue: [barracksQueued] })).toMatchObject({
+      id: 'attack',
+      regionId: 'b1',
+      send: 50,
+    });
+    // A land that needs more than he has waits for the barracks: nobody can be trained before it.
+    expect(step({ garrison, queue: [barracksQueued], richness: 'rich' })).toMatchObject({
+      id: 'barracks_wait',
+    });
+    expect(
+      step(
+        { garrison: { shieldbearer: 10 }, queue: [barracksQueued], armies: [marching] },
+        { attacked: true },
+      ),
+    ).toMatchObject({ id: 'defence' });
+  });
 
   it('walks barracks → soldiers → attack → defence → "you can close now" from the real kingdom', () => {
     expect(step({})).toMatchObject({ id: 'barracks', regionId: 'r1', slot: 0 });

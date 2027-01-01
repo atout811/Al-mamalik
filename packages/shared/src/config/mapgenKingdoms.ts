@@ -45,13 +45,14 @@ export const KINGDOMS_MAP = {
     Record<Exclude<KingdomRole, 'capital'>, Richness>
   >,
   capitalSlots: 4,
-  /** 14★ on 5 sites. The round map starts with 18★ on 11 sites over 3 regions; the schema allows 5 sites of 3★. */
+  /** Rich, with every resource at 3★ (owner decision 2027-01-01): what the schema allows at most on one land. */
+  capitalTier: 'rich' as Richness,
   capitalSites: [
     { kind: 'farmland', stars: 3 },
     { kind: 'forest', stars: 3 },
     { kind: 'quarry', stars: 3 },
     { kind: 'iron_mine', stars: 3 },
-    { kind: 'gold_vein', stars: 2 },
+    { kind: 'gold_vein', stars: 3 },
   ] as readonly { kind: MapSiteKind; stars: 1 | 2 | 3 }[],
 } as const;
 

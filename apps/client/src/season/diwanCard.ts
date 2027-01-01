@@ -59,7 +59,7 @@ export function rankDiwanKingdoms(
     regionIds.add(r.id);
     if (!r.ownerId) continue;
     const cur = regionsByOwner.get(r.ownerId) ?? { rich: 0, firstId: r.id };
-    if (r.richness === 'rich') cur.rich += 1;
+    if (r.richness === 'rich' && !r.isCapital) cur.rich += 1;
     regionsByOwner.set(r.ownerId, cur);
   }
   const pointsByName = new Map<string, number>();

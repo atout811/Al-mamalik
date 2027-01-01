@@ -50,7 +50,7 @@ export function fillRegions(
 ): MapRegionPlan[] {
   const adj = adjacencyList(count, roads);
   const tier = (role: KingdomRole | null): Richness =>
-    role === null ? 'rich' : role === 'capital' ? MAPGEN.startTier.capital : KINGDOMS_MAP.tiers[role];
+    role === null ? 'rich' : role === 'capital' ? KINGDOMS_MAP.capitalTier : KINGDOMS_MAP.tiers[role];
 
   // One draw per role, dealt to every seat: the same kinds, stars and slots for all.
   const sites = new Map<KingdomRole | null, MapSitePlan[]>();

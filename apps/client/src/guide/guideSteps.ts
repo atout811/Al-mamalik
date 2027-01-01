@@ -174,19 +174,28 @@ export function computeGuideStep(map: SeasonMapView, g: GuideState, now: number)
     };
   const siteName = SITE_BUILDINGS[upgrade?.region.sites?.[upgrade.position]?.kind ?? 'farmland'].nameAr;
 
-  const base = own.find((r) => (r.slots ?? []).some((s) => s.building === 'barracks' && s.level >= 1));
-  if (!base) {
-    const queued = economy.queue.find((q) => q.target === 'slot' && q.building === 'barracks');
-    if (queued)
-      return (
-        siteStep(`الثكنة بتتبني، وعندك بنّا تاني فاضي. رقّي «${siteName}» عشان مواردك تزيد كل ساعة.`) ?? {
+  const withBarracks = own.find((r) =>
+    (r.slots ?? []).some((s) => s.building === 'barracks' && s.level >= 1),
+  );
+  const queued = economy.queue.find((q) => q.target === 'slot' && q.building === 'barracks');
+  // A kingdom that starts with soldiers goes out with them while its barracks is being built.
+  const ready = size(capital.garrison ?? {}) > 0;
+  const base = withBarracks ?? (queued && ready ? capital : undefined);
+  if (queued && !withBarracks) {
+    const site = siteStep(`الثكنة بتتبني، وعندك بنّا تاني فاضي. رقّي «${siteName}» عشان مواردك تزيد كل ساعة.`);
+    if (site) return site;
+    const next = base ? withArmy(base) : null;
+    return next && next.id !== 'train' && next.id !== 'guard'
+      ? next
+      : {
           id: 'barracks_wait',
           n: 2,
           text: `الثكنة بتتبني حتى وانت قافل اللعبة. مواردك كمان بتزيد لوحدها، والمخزن بيشيل إنتاج ${arDigits(STORAGE_HOURS)} ساعة.`,
           regionId: queued.regionId,
           ...(queued.completesAt ? { until: queued.completesAt } : {}),
-        }
-      );
+        };
+  }
+  if (!base) {
     const free = (r: MapViewRegion) =>
       (r.slots ?? []).findIndex((s, i) => !s.building && !slotEntry(economy, r.id, i));
     const site = [capital, ...own].find((r) => free(r) >= 0);
@@ -194,106 +203,113 @@ export function computeGuideStep(map: SeasonMapView, g: GuideState, now: number)
     return {
       id: 'barracks',
       n: 1,
-      text: `ابني ثكنة في ${site.name ?? 'عاصمتك'}. من غيرها مفيش جيش.`,
+      text: ready
+        ? `معاك ${arDigits(size(capital.garrison ?? {}))} جندي. ابني ثكنة في ${site.name ?? 'عاصمتك'} عشان تزوّدهم.`
+        : `ابني ثكنة في ${site.name ?? 'عاصمتك'}. من غيرها مفيش جيش.`,
       regionId: site.id,
       slot: free(site),
     };
   }
 
-  const standing: Army = { ...(base.garrison ?? {}) };
-  const coming: Army = { ...standing };
-  const queue = economy.training.filter((t) => t.regionId === base.id);
-  for (const t of queue) {
-    const u = t.unit as V6Unit;
-    coming[u] = (coming[u] ?? 0) + t.count;
-  }
-  const until = queue.find((t) => t.completesAt)?.completesAt ?? undefined;
-  const out = map.armies.find((a) => a.mine && (a.status === 'marching' || a.status === 'fighting'));
-  const grown = own.length > startLands(map);
+  return withArmy(base);
 
-  /** Soldiers, then the march: once for the first land, and once more after the first win. */
-  const conquest = (again: boolean): GuideStep | null => {
-    const target = firstTarget(map, base.id, now);
-    if (!target) return null;
-    const goal = FIRST_ARMY[target.richness ?? 'normal'];
-    const order = nextOrder(coming, goal);
-    const n = again ? 6 : 3;
-    if (order)
+  /** From the first soldiers on. They stand in `base`. */
+  function withArmy(base: MapViewRegion): GuideStep | null {
+    const standing: Army = { ...(base.garrison ?? {}) };
+    const coming: Army = { ...standing };
+    const queue = economy.training.filter((t) => t.regionId === base.id);
+    for (const t of queue) {
+      const u = t.unit as V6Unit;
+      coming[u] = (coming[u] ?? 0) + t.count;
+    }
+    const until = queue.find((t) => t.completesAt)?.completesAt ?? undefined;
+    const out = map.armies.find((a) => a.mine && (a.status === 'marching' || a.status === 'fighting'));
+    const grown = own.length > startLands(map);
+
+    /** Soldiers, then the march: once for the first land, and once more after the first win. */
+    const conquest = (again: boolean): GuideStep | null => {
+      const target = firstTarget(map, base.id, now);
+      if (!target) return null;
+      const goal = FIRST_ARMY[target.richness ?? 'normal'];
+      const order = nextOrder(coming, goal);
+      const n = again ? 6 : 3;
+      if (order)
+        return {
+          id: 'train',
+          n,
+          text: `${again ? `الأرض الجاية: ${target.name ?? 'أرض جنبك'}. ` : ''}درّب ${arDigits(order.count)} ${V6_UNIT_NAMES[order.unit].nameAr}. ${unitWhy(
+            order.unit,
+          )}`,
+          regionId: base.id,
+          order,
+        };
+      if (nextOrder(standing, goal))
+        return {
+          id: 'train_wait',
+          n,
+          text: `جيشك بيتدرّب. لما يكمل هنهاجم ${target.name ?? 'أرض جنبك'}.`,
+          regionId: base.id,
+          ...(until ? { until } : {}),
+        };
       return {
-        id: 'train',
-        n,
-        text: `${again ? `الأرض الجاية: ${target.name ?? 'أرض جنبك'}. ` : ''}درّب ${arDigits(order.count)} ${V6_UNIT_NAMES[order.unit].nameAr}. ${unitWhy(
-          order.unit,
-        )}`,
-        regionId: base.id,
-        order,
+        id: 'attack',
+        n: again ? 6 : 4,
+        text: again
+          ? `جيشك جاهز لـ ${target.name ?? 'الأرض الجاية'}، أو اختار أي أرض محايدة تانية. ${landReward(map, now)}`
+          : `جيشك جاهز. هاجم ${target.name ?? 'الأرض دي'} وخدها من قطاع الطرق.`,
+        regionId: target.id,
+        send: size(goal),
       };
-    if (nextOrder(standing, goal))
-      return {
-        id: 'train_wait',
-        n,
-        text: `جيشك بيتدرّب. لما يكمل هنهاجم ${target.name ?? 'أرض جنبك'}.`,
-        regionId: base.id,
-        ...(until ? { until } : {}),
-      };
-    return {
-      id: 'attack',
-      n: again ? 6 : 4,
-      text: again
-        ? `جيشك جاهز لـ ${target.name ?? 'الأرض الجاية'}، أو اختار أي أرض محايدة تانية. ${landReward(map, now)}`
-        : `جيشك جاهز. هاجم ${target.name ?? 'الأرض دي'} وخدها من قطاع الطرق.`,
-      regionId: target.id,
-      send: size(goal),
     };
-  };
 
-  if (!g.attacked && !out && !grown) {
-    const site =
-      size(coming) === 0 ? siteStep(`رقّي «${siteName}» الأول: مواردك بتزيد كل ساعة لوحدها.`) : null;
-    const next = site ?? conquest(false);
-    if (next) return next;
-  }
+    if (!g.attacked && !out && !grown) {
+      const site =
+        size(coming) === 0 ? siteStep(`رقّي «${siteName}» الأول: مواردك بتزيد كل ساعة لوحدها.`) : null;
+      const next = site ?? conquest(false);
+      if (next) return next;
+    }
 
-  if (!g.defended) {
-    const order = size(coming) >= 10 ? null : nextOrder(coming, GUIDE_GUARD);
-    if (order)
+    if (!g.defended) {
+      const order = size(coming) >= 10 ? null : nextOrder(coming, GUIDE_GUARD);
+      if (order)
+        return {
+          id: 'guard',
+          n: 5,
+          text: `أرضك من غير حراسة. درّب ${arDigits(order.count)} ${V6_UNIT_NAMES[order.unit].nameAr} يفضلوا في البيت.`,
+          regionId: base.id,
+          order,
+        };
+      if (size(standing) < 10)
+        return {
+          id: 'guard_wait',
+          n: 5,
+          text: 'الحراس بيتدرّبوا. بعدها هنرتّبهم للدفاع.',
+          regionId: base.id,
+          ...(until ? { until } : {}),
+        };
       return {
-        id: 'guard',
+        id: 'defence',
         n: 5,
-        text: `أرضك من غير حراسة. درّب ${arDigits(order.count)} ${V6_UNIT_NAMES[order.unit].nameAr} يفضلوا في البيت.`,
+        text: map.season.assault
+          ? 'جهّز دفاعك: السور والفخاخ وأماكن الجنود. بيحارب لوحده لو حد هجم وانت مش موجود.'
+          : 'رتّب تشكيلة الدفاع. بتحارب لوحدها لو حد هجم وانت مش موجود.',
         regionId: base.id,
-        order,
       };
-    if (size(standing) < 10)
-      return {
-        id: 'guard_wait',
-        n: 5,
-        text: 'الحراس بيتدرّبوا. بعدها هنرتّبهم للدفاع.',
-        regionId: base.id,
-        ...(until ? { until } : {}),
-      };
-    return {
-      id: 'defence',
-      n: 5,
-      text: map.season.assault
-        ? 'جهّز دفاعك: السور والفخاخ وأماكن الجنود. بيحارب لوحده لو حد هجم وانت مش موجود.'
-        : 'رتّب تشكيلة الدفاع. بتحارب لوحدها لو حد هجم وانت مش موجود.',
-      regionId: base.id,
-    };
-  }
+    }
 
-  if (!g.won && !grown) {
-    if (!out) return conquest(false);
-    const goal = map.regions.find((r) => r.id === out.targetRegionId);
-    return {
-      id: 'march_wait',
-      n: 6,
-      text: `جيشك في الطريق لـ ${goal?.name ?? 'الأرض'}. تقدر تقفل اللعبة وترجع وقتها، وأنا هستناك.`,
-      regionId: goal?.id ?? base.id,
-      ...(out.arrivesAt ? { until: out.arrivesAt } : {}),
-    };
+    if (!g.won && !grown) {
+      if (!out) return conquest(false);
+      const goal = map.regions.find((r) => r.id === out.targetRegionId);
+      return {
+        id: 'march_wait',
+        n: 6,
+        text: `جيشك في الطريق لـ ${goal?.name ?? 'الأرض'}. تقدر تقفل اللعبة وترجع وقتها، وأنا هستناك.`,
+        regionId: goal?.id ?? base.id,
+        ...(out.arrivesAt ? { until: out.arrivesAt } : {}),
+      };
+    }
+    // The second land closes the guide: its order is on the way, or it is already taken.
+    if (out || own.length > startLands(map) + 1) return null;
+    return conquest(true);
   }
-  // The second land closes the guide: its order is on the way, or it is already taken.
-  if (out || own.length > startLands(map) + 1) return null;
-  return conquest(true);
 }
