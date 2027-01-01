@@ -182,7 +182,7 @@ export function choosePath(
     };
     const title = line(30, 27, COLORS.ink, true);
     const goal = line(host.trial ? 62 : 60, 17, COLORS.ink);
-    const rule = line(host.trial ? 110 : many ? 90 : 102, 17, '#23429a');
+    const rule = line(host.trial ? 100 : many ? 90 : 102, 17, '#23429a');
     const ways = scene.add.container(0, 0);
     box.add(ways);
     const what = line(host.trial ? 140 : many ? 175 : 140, 16, COLORS.ink);

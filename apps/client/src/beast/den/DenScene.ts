@@ -108,7 +108,7 @@ export class DenScene extends Theatre implements Field {
   fx!: Effects;
   camp!: Camp;
   /** What his power left on the place. */
-  private called!: Called;
+  protected called!: Called;
   /** The power's button, while he chooses; and that he touched it. */
   private button: Phaser.GameObjects.Container | null = null;
   private calling = false;
@@ -455,6 +455,14 @@ export class DenScene extends Theatre implements Field {
     return { hit, grade };
   }
 
+  /** Something else happens to them on their way: true once it was shown and the order is given. */
+  protected waylaid(_squad: Squad): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+  /** Why a squad is off, when it is not for want of men or wounded. */
+  protected why(_t: Troop): string | null {
+    return null;
+  }
   /** What the blow does, and who has nothing to do now; a corridor has a word in both. */
   protected blow(order: Extract<Order, { id: number }>): Struck {
     return blow(this.raid, order);
@@ -758,7 +766,8 @@ export class DenScene extends Theatre implements Field {
     const spot = this.target ?? 'mid';
     this.rig.x = this.home.x;
     this.rig.y = this.camp.view(spot).y - 40;
-    if (squad === 'watar') await volley(this);
+    if (await this.waylaid(squad)) this.landed = null;
+    else if (squad === 'watar') await volley(this);
     else if (squad === 'haddam' || squad === 'sanad') await melee(this, squad);
     else if (squad === 'sakhr') await spears(this);
     else if (squad === 'barq') await charge(this);
@@ -1027,7 +1036,8 @@ export class DenScene extends Theatre implements Field {
       raid.troops.map((t) => {
         const { squad: s, men } = t;
         const alarm = raid.ready === s;
-        const note = s === 'balsam' && raid.wounded < 1 ? 'مفيش جرحى' : alarm ? 'مستنيينه' : ACTS[s];
+        const note =
+          this.why(t) ?? (s === 'balsam' && raid.wounded < 1 ? 'مفيش جرحى' : alarm ? 'مستنيينه' : ACTS[s]);
         return { squad: s, men, note, alarm, off: this.idle(t) };
       }),
     );

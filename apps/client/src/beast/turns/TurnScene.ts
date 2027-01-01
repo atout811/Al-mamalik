@@ -355,10 +355,11 @@ export class TurnScene extends Theatre implements Stage {
         }
       else g.lineStyle(3, color, 0.8).strokeCircle(x, at.y, r);
       const text = isOpen ? open : raised;
-      // Clear of her health at the top.
-      const y = at.y - r - 17 < 82 ? at.y + r + 17 : at.y - r - 17;
       const half = isOpen ? 34 : 45;
       const mid = near(x, half + 6);
+      // Clear of her health at the top, and of the way home in the corner.
+      const top = this.retreat?.visible && mid - half < 96 ? 126 : 82;
+      const y = at.y - r - 17 < top ? at.y + r + 17 : at.y - r - 17;
       g.fillStyle(0x2a1206, 0.9).fillRoundedRect(mid - half - 2, y - 15, half * 2 + 4, 30, 11);
       g.fillStyle(isOpen ? 0xffd257 : 0xb8301f, 1).fillRoundedRect(mid - half, y - 13, half * 2, 26, 9);
       text.setPosition(mid, y).setVisible(true);
@@ -663,7 +664,8 @@ export class TurnScene extends Theatre implements Stage {
       this.gone = true;
       return;
     }
-    if (squad === 'watar') await this.volley();
+    if (await this.waylaid(squad)) this.landed = null;
+    else if (squad === 'watar') await this.volley();
     else if (squad === 'haddam' || squad === 'sanad') await this.melee(squad);
     else if (squad === 'sakhr') await spears(this);
     else if (squad === 'barq') await charge(this);
@@ -730,6 +732,14 @@ export class TurnScene extends Theatre implements Stage {
     });
   }
 
+  /** Something else happens to them on their way: true once it was shown and the order is given. */
+  protected waylaid(_squad: Squad): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+  /** Why a squad is off, when it is not for want of men or wounded. */
+  protected why(_squad: Squad): string | null {
+    return null;
+  }
   /** What the blow does, and who has nothing to do now; a corridor has a word in both. */
   protected blow(squad: Squad, limb: Limb | null, grades: readonly Grade[]): Struck {
     return strike(this.duel, squad, limb, grades);
@@ -892,7 +902,7 @@ export class TurnScene extends Theatre implements Stage {
           return {
             squad: s,
             men,
-            note: s === 'balsam' && wounded < 1 ? 'مفيش جرحى' : ACTS[s],
+            note: this.why(s) ?? (s === 'balsam' && wounded < 1 ? 'مفيش جرحى' : ACTS[s]),
             off: men <= 0 || !(idle || !this.idle(s)),
           };
         }),

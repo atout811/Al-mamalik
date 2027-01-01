@@ -281,6 +281,8 @@ export interface Habits<X extends object> {
   /** What the corridor makes of how things stand, for those who watch it; added to what the den is worth. */
   readonly eye?: (w: Walk<X>) => number;
   readonly eyeHer?: (h: Bout<X>) => number;
+  /** Where the rule has to be read from signs: what somebody believes who has read them wrongly this time. */
+  readonly misread?: (w: Walk<X>, rng: Rng) => X;
 }
 export interface Way {
   readonly numbers: WayNumbers;

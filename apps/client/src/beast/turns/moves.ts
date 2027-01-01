@@ -31,7 +31,9 @@ export type Lore =
   | 'sky'
   | 'dome'
   | 'risen'
-  | 'court';
+  | 'court'
+  | 'net'
+  | 'cast';
 
 /** A ring that closes on a place and is shut at `when`; gold from `gold` before that. */
 export interface Ring {
