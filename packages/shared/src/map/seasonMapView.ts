@@ -16,6 +16,7 @@ import type { MapSiteKind, MapTerrain, Richness } from '../config/mapgen.ts';
 import type { SimUnit as V2Unit } from '../config/battleSim.ts';
 import type { SlotBuilding, StockAmounts, StockCost } from '../config/economy.ts';
 import type { ChestView } from '../season/activeEconomy.ts';
+import type { CampsView } from '../season/camps.ts';
 
 import type { AgreementView } from '../agreements.ts';
 import type { AidView } from '../aid.ts';
@@ -146,6 +147,8 @@ export interface SeasonMapView {
   economy: KingdomEconomyView | null;
   /** Prizes that wait for room in the storehouse (seasons with `activeEconomy`). */
   chests?: readonly ChestView[];
+  /** Fights for resources and the tries they cost (seasons with `activeEconomy`). */
+  camps?: CampsView;
   /** Armies you may see: yours, warned ones heading to your land, and any on a road next to your land. */
   armies: MapArmyView[];
   /** Armies heading for your regions that you have been warned about (GDD §3). */
