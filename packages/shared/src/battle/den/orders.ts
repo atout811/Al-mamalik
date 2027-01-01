@@ -5,23 +5,27 @@
 import { z } from 'zod';
 import { ASSAULT_RETREAT } from '../../config/assault.ts';
 import type { V6Unit } from '../../config/v6Units.ts';
+import { POWER_IDS, type PowerId } from '../../config/powers.ts';
 import { DEN_UNIT, DEN_VERSION, type Grade, type Shape, type Squad } from '../../config/den.ts';
 import {
   advance,
   AFAR,
   answer,
   burnTick,
+  callPower,
   calls,
   canAct,
   endAttack,
   endRound,
   loaded,
+  mayCall,
   newRaid,
   nextAttacks,
   nurse,
   outcome,
   pelt,
   post,
+  reap,
   stands,
   strike,
   takeBlow,
@@ -42,6 +46,8 @@ export interface Setup {
   readonly shape: Shape;
   readonly size: number;
   readonly troops: readonly Recruit[];
+  /** The kingdom's power he took along. */
+  readonly power?: PowerId | null | undefined;
 }
 
 const id = z.number().int().min(0).max(15);
@@ -63,11 +69,13 @@ const OrderSchema = z.discriminatedUnion('do', [
   z.strictObject({ do: z.literal('heal'), id, men: z.array(id).max(60) }),
   /** The shields, for every blow of every post that struck. */
   z.strictObject({ do: z.literal('guard'), grades: z.array(z.array(grade).max(3)).max(3) }),
+  /** His power, on a post or over his own men. */
+  z.strictObject({ do: z.literal('power'), at: at.nullable() }),
   z.strictObject({ do: z.literal('leave') }),
 ]);
 export type Order = z.infer<typeof OrderSchema>;
 /** Eighteen turns and as many of theirs, and going home; a little more for nothing lost. */
-export const OrdersSchema = z.array(OrderSchema).max(48);
+export const OrdersSchema = z.array(OrderSchema).max(49);
 
 /** Three blows of the ones who hammer at it, one of the others. */
 export const beatsOf = (s: Squad): number => (s === 'haddam' || s === 'sanad' ? 3 : 1);
@@ -112,6 +120,12 @@ export function obey(d: Raid, o: Order): boolean {
     d.left = true;
     return true;
   }
+  if (o.do === 'power') {
+    if (!mayCall(d, o.at)) return false;
+    callPower(d, o.at);
+    if (!outcome(d) && through(d)) advance(d);
+    return true;
+  }
   if (o.do === 'guard') {
     if (!d.theirs) return false;
     nextAttacks(d).forEach((a, i) => {
@@ -135,12 +149,13 @@ export function obey(d: Raid, o: Order): boolean {
     if (!outcome(d) && !through(d)) answer(d, o.at, hit);
   }
   if (!outcome(d) && !through(d)) burnTick(d);
+  if (!outcome(d)) reap(d);
   pass(d);
   return true;
 }
 
 export const start = (setup: Setup, seed: number): Raid =>
-  newRaid(setup.troops, setup.shape, seed, setup.size);
+  newRaid(setup.troops, setup.shape, seed, setup.size, setup.power ?? null);
 export function replay(setup: Setup, seed: number, orders: readonly Order[]): Raid {
   const d = start(setup, seed);
   for (const o of orders) obey(d, o);
@@ -157,7 +172,9 @@ const told = (o: Order): string =>
         ? JSON.stringify([o.do, o.id, o.men])
         : o.do === 'guard'
           ? JSON.stringify([o.do, o.grades])
-          : o.do;
+          : o.do === 'power'
+            ? JSON.stringify([o.do, o.at])
+            : o.do;
 /** `now` goes on from `before`: nobody takes back what he already did. */
 export const goesOn = (before: readonly Order[], now: readonly Order[]): boolean =>
   before.length <= now.length && before.every((o, i) => told(o) === told(now[i] as Order));

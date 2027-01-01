@@ -20,6 +20,7 @@ import {
   type Spot,
   type Squad,
 } from '../../config/den.ts';
+import { DEN_POWER, type PowerId } from '../../config/powers.ts';
 
 export const PLACES: readonly Place[] = ['road', 'entry', 'yard'];
 export const SPOTS: readonly Spot[] = ['left', 'mid', 'right'];
@@ -141,6 +142,15 @@ export interface Raid {
   /** Rounds until the chief rides away; null: he has no horses. */
   flee: number | null;
   felled: number;
+  /** The kingdom's power he took along, and whether it was called. */
+  readonly power: PowerId | null;
+  powerUsed: boolean;
+  /** Under the dome their next blows hurt nobody. */
+  domed: boolean;
+  /** The dead who stand in front of his men; nobody counts them. */
+  ghosts: number;
+  /** The post his net lies on: its men run nowhere this round. */
+  netted: Spot | null;
 }
 
 const MOMENTS = ['raise', 'answer', 'attack', 'burst', 'pelt'] as const;
@@ -268,7 +278,13 @@ export function dismiss(muster: Muster, at: number): Muster {
   return first ? resize(rest, 0, first.men + Math.round((gone * first.men) / (army - gone)), army) : [];
 }
 
-export function newRaid(muster: Muster, shape: Shape, seed: number, size: number = DEN.army): Raid {
+export function newRaid(
+  muster: Muster,
+  shape: Shape,
+  seed: number,
+  size: number = DEN.army,
+  power: PowerId | null = null,
+): Raid {
   const row = sizeOf(size);
   const crew =
     size / row.places.reduce((n, p) => n + planOf(shape, p).reduce((m, [, , men]) => m + men, 0), 0);
@@ -311,6 +327,11 @@ export function newRaid(muster: Muster, shape: Shape, seed: number, size: number
     tricked: 0,
     flee: null,
     felled: 0,
+    power,
+    powerUsed: false,
+    domed: false,
+    ghosts: 0,
+    netted: null,
   };
   saddle(d);
   raise(d);
@@ -373,8 +394,8 @@ export function worth(d: Raid, id: number, spot: Spot, q: number, part: Part | n
   const at = part ? DEN.parts[part] : { life: 1, men: 1 };
   const more = part === 'load' && loaded(p) ? few(d, DEN.parts.load.more) : 0;
   const high = (p.kind === 'tower' || p.kind === 'ledge') && !AFAR.has(squad) ? DEN.above : 1;
-  // Shot at from afar, those who hide close together fall twice as fast.
-  const packed = p.hidden && AFAR.has(squad) ? 2 : 1;
+  // Shot at from afar, those who hide close together fall twice as fast; so do those who are caught in a net.
+  const packed = (p.hidden && AFAR.has(squad)) || d.netted === spot ? 2 : 1;
   return {
     damage: Math.round(
       DEN.power[squad] * DEN.suits[p.kind][squad] * share * at.life * cover(d, p, d.open === spot),
@@ -475,6 +496,46 @@ export function pelt(d: Raid, id: number, rng: Rng = luck(d, 'pelt', d.pelts)): 
   d.pelts += 1;
   const men = d.posts.reduce((n, p) => n + (stands(p) ? p.men : 0), 0) / d.crew / DEN.steady.per;
   return lose(d, troop(d, id), Math.floor(men * d.harm + rng()));
+}
+
+/** Whether the power can be called now, and there. The reaper comes by himself. */
+export const mayCall = (d: Raid, at: Spot | null): boolean =>
+  !!d.power &&
+  !d.powerUsed &&
+  !d.theirs &&
+  !outcome(d) &&
+  d.power !== 'reaper' &&
+  (d.power === 'dome' ? at === null : at !== null && stands(post(d, at)));
+/** Calls it, before his blow. Changes `d`; what it did to the post, for the scene. */
+export function callPower(d: Raid, at: Spot | null): { damage: number; kills: number } {
+  const none = { damage: 0, kills: 0 };
+  d.powerUsed = true;
+  if (d.power === 'dome' || at === null) {
+    d.domed = true;
+    return none;
+  }
+  const p = post(d, at);
+  if (d.power === 'net') {
+    stop(d, at);
+    d.open = d.netted = at;
+    return none;
+  }
+  const damage = Math.min(p.life, Math.round(p.full * DEN_POWER.storm.life));
+  const kills = Math.ceil(crew(p) * DEN_POWER.storm.men);
+  p.life -= damage;
+  fell(d, p, kills);
+  if (!stands(p)) {
+    leave(d, p);
+    stop(d, at);
+  }
+  return { damage, kills };
+}
+/** The reaper: once a post is down, its dead get up and stand in front. How many did. */
+export function reap(d: Raid): number {
+  if (d.power !== 'reaper' || d.powerUsed || d.posts.every(stands)) return 0;
+  d.powerUsed = true;
+  d.ghosts = few(d, DEN_POWER.reaper.men);
+  return d.ghosts;
 }
 
 /** The player's blow with one squad on one post. Changes `d`. */
@@ -615,7 +676,7 @@ export function answer(d: Raid, spot: Spot, hit: Struck, rng: Rng = luck(d, 'ans
   if (!hit.scared) return null;
   const { each, first, most } = DEN.bluff;
   const wise = d.tricked > 0 && rng() < Math.min(most, first + each * d.tricked);
-  const others = standing(d).filter((p) => p !== to && p.men >= few(d, DEN.spare));
+  const others = standing(d).filter((p) => p !== to && p.spot !== d.netted && p.men >= few(d, DEN.spare));
   // Rather not from where they are about to strike.
   const free = (p: Post) => p.men - (d.raised.includes(p.spot) ? few(d, DEN.spare) : 0);
   const [from] = others.sort((a, b) => free(b) - free(a));
@@ -662,7 +723,7 @@ export function advance(d: Raid): number[] {
   const place = placeOf(d);
   d.posts = build(d.shape, place, d.crew, d.tough);
   post(d, 'mid').men += Math.round(away * DEN.joins);
-  d.struck = d.open = d.thin = null;
+  d.struck = d.open = d.thin = d.netted = null;
   d.stopped = false;
   saddle(d);
   raise(d);
@@ -730,13 +791,17 @@ export function takeBlow(d: Raid, attack: Attack, grade: Grade): number[] {
           ? 0
           : DEN.through.perfect;
   const lost = d.troops.map(() => 0);
+  if (d.domed) return lost;
   const hard =
     attack.part *
     DEN.blow[attack.onset] *
     force(d, post(d, attack.spot)) *
     (weight(front, attack.onset) / skill) *
     d.harm;
-  for (let left = Math.round(hard * share); left > 0 && total(d) > 0; left--) {
+  const all = Math.round(hard * share);
+  const spared = Math.min(d.ghosts, all);
+  d.ghosts -= spared;
+  for (let left = all - spared; left > 0 && total(d) > 0; left--) {
     const t = frontOf(d);
     lost[t.id] = (lost[t.id] ?? 0) + lose(d, t, 1);
   }
@@ -751,7 +816,8 @@ export function endAttack(d: Raid, attack: Attack, grades: readonly Grade[]): bo
 }
 /** Their turn is over, or was taken from them. */
 export function endRound(d: Raid): void {
-  d.stopped = d.theirs = false;
+  d.stopped = d.theirs = d.domed = false;
+  d.netted = null;
   if (d.flee !== null) {
     const pen = d.posts.find((p) => p.kind === 'pen');
     d.flee = pen && stands(pen) ? d.flee - 1 : null;

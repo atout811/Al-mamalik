@@ -98,6 +98,6 @@ export type AssaultOrdersCommand = z.infer<typeof AssaultOrdersCommand>;
 /** Of an assault or of a den: which of the two is known only by the battle itself. */
 export const WaitingOrdersCommand = z.strictObject({
   assaultId: z.string().uuid(),
-  orders: z.array(z.unknown()).max(48),
+  orders: z.array(z.unknown()).max(49),
 });
 export type WaitingOrdersCommand = z.infer<typeof WaitingOrdersCommand>;

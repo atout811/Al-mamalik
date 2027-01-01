@@ -22,3 +22,15 @@ export const ASSAULT_POWER = {
     defence: { near: 7.5, warn: 0, hurt: 35, daze: 5000 },
   },
 } as const;
+
+/** In a den, where only the player has one: once, in his own turn and before his blow, which he keeps. */
+export const DEN_POWER = {
+  /** On a post: what it takes off the post, and the share of its men who fall. */
+  storm: { life: 0.1, men: 0.2 },
+  /** Their next blows hurt nobody. */
+  dome: {},
+  /** The first post that falls gives him this many, against a full den. They stand in front of everybody. */
+  reaper: { men: 14 },
+  /** The men of a post are caught: they do not strike, nobody guards it against his next blow, and twice as many fall to it. */
+  net: {},
+} as const;
