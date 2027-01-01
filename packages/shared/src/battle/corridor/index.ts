@@ -3,5 +3,6 @@ export * from '../../config/corridors.ts';
 export * from './bots.ts';
 export * from './engine.ts';
 export * from './orders.ts';
+export * as reaper from './reaper.ts';
 export * from './storm.ts';
 export * from './ways.ts';

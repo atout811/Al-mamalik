@@ -287,15 +287,24 @@ export function worth(d: Duel, squad: Squad, limb: Limb | null, q: number) {
   };
 }
 
-/** The player's blow with one squad. Changes `d`; the limb that lay open closes, unless Balsam only heals. */
-export function strike(d: Duel, squad: Squad, limb: Limb | null, grades: readonly Grade[]): Struck {
+/**
+ * The player's blow with one squad. Changes `d`; the limb that lay open closes, unless Balsam only heals. `share`: only in
+ * the reaper's corridor, what gets past those who stand before her.
+ */
+export function strike(
+  d: Duel,
+  squad: Squad,
+  limb: Limb | null,
+  grades: readonly Grade[],
+  share = 1,
+): Struck {
   const { quality, rally, burn, swatted: caught } = DUEL.strike;
   d.turn += 1;
   d.braced = squad === 'sanad';
   if (CLOSE.has(squad)) d.lead = squad;
   if (squad === 'balsam')
     return { damage: 0, raised: none(), layers: 0, bared: false, broken: false, coated: false, swatted: 0 };
-  const q = grades.reduce((n, g) => n + quality[g], 0) / Math.max(1, grades.length);
+  const q = (share * grades.reduce((n, g) => n + quality[g], 0)) / Math.max(1, grades.length);
   const w = worth(d, squad, limb, q);
   const damage = Math.min(d.health, w.damage);
   d.health -= damage;
