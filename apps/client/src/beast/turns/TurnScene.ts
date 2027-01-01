@@ -650,7 +650,8 @@ export class TurnScene extends Theatre implements Stage {
       this.gone = true;
       return;
     }
-    if (squad === 'watar') await this.volley();
+    if (await this.waylaid(squad)) this.landed = null;
+    else if (squad === 'watar') await this.volley();
     else if (squad === 'haddam' || squad === 'sanad') await this.melee(squad);
     else if (squad === 'sakhr') await spears(this);
     else if (squad === 'barq') await charge(this);
@@ -717,6 +718,14 @@ export class TurnScene extends Theatre implements Stage {
     });
   }
 
+  /** Something else happens to them on their way: true once it was shown and the order is given. */
+  protected waylaid(_squad: Squad): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+  /** Why a squad is off, when it is not for want of men or wounded. */
+  protected why(_squad: Squad): string | null {
+    return null;
+  }
   /** What the blow does, and who has nothing to do now; a corridor has a word in both. */
   protected blow(squad: Squad, limb: Limb | null, grades: readonly Grade[]): Struck {
     return strike(this.duel, squad, limb, grades);
@@ -878,7 +887,7 @@ export class TurnScene extends Theatre implements Stage {
           return {
             squad: s,
             men,
-            note: s === 'balsam' && wounded < 1 ? 'مفيش جرحى' : ACTS[s],
+            note: this.why(s) ?? (s === 'balsam' && wounded < 1 ? 'مفيش جرحى' : ACTS[s]),
             off: men <= 0 || !(idle || !this.idle(s)),
           };
         }),
