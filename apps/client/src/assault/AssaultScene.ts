@@ -17,7 +17,6 @@ import {
   dropAt,
   FIELD,
   inner,
-  hasPlace,
   menHome,
   menIn,
   menLeft,
