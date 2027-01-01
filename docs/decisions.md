@@ -76,6 +76,8 @@ Next season's decisions live in [al-mamalik-version-2.md](al-mamalik-version-2.m
 - 2027-01-01 · Resources come mostly from playing (`ECO-03`). Its numbers are accepted as a start and change with what is measured.
 - 2027-01-01 · The scorpion is fought in turns in the game too. The old real-time fight is gone: friends liked the trial in turns.
 - 2027-01-01 · Every kingdom starts with 60 soldiers, and its capital is rich with every resource at three stars.
+- 2027-01-01 · The characters' skills wait, closed, until the rest is finished. Then all seven are looked at together: they touch every
+  battle, and would open the balance again now.
 - 2027-01-01 · The second monster is the rukh, a bird that flies out of reach and carries men off. First a trial page, then the game.
 - 2027-01-01 · Monsters come on days 3 and 5, the scorpion and then the rukh, with 1,200 and 1,100 health for each active player. After a
   win the next one is at most 15% stronger; after a loss it is weaker than what the group managed.
