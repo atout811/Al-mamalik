@@ -270,7 +270,7 @@ async function settle(tx: Queryable, seasonId: string, beastId: string, at: UtcM
     for (const k of kingdoms) {
       const damage = fighters.find((f) => f.kingdomId === k.id)?.damage ?? 0;
       const reward = beastReward(damage, total, fighters.length);
-      if (reward) await payPrize(tx, k.id, reward, `beast:${beastId}`, at);
+      if (reward) await payPrize(tx, k.id, reward, `beast:${beastId}`, at, { chest: true });
       outcome[k.id] = { reward, lost: [] };
     }
   } else {
