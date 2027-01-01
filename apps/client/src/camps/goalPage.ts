@@ -46,7 +46,7 @@ export function askGoal(scene: Phaser.Scene, h: number, host: CampsHost): Promis
           align: 'start',
         }),
         say(
-          62,
+          72,
           y + tall * 0.3,
           r.state === 'running'
             ? 'شغالة'

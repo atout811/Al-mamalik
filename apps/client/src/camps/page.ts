@@ -53,7 +53,11 @@ export function chooseCamp(
     };
     const text = sayOn(scene);
     box.add(scene.add.rectangle(0, 0, WIDTH, h, 0x1c0c04, 0.72).setOrigin(0).setInteractive());
-    box.add(text(WIDTH / 2, 34, 'المعسكرات', 34, COLORS.cream, { display: true }));
+    box.add(
+      text(host.corridors ? 158 : WIDTH / 2, 34, 'المعسكرات', host.corridors ? 31 : 34, COLORS.cream, {
+        display: true,
+      }),
+    );
     box.add([
       ...cross(scene, () => {
         if (used) return;
@@ -81,7 +85,11 @@ export function chooseCamp(
           ? `${name}: الترقية شغالة`
           : ready
             ? `رقّي ${name} دلوقتي`
-            : `هدفك ${name}: ${arDigits(`${percentOf(share)}%`)}`;
+            : share < 1
+              ? `هدفك ${name}: ${arDigits(`${percentOf(share)}%`)}`
+              : goal.opensAt
+                ? `${name}: يفتح بعد ${countdown(goal.opensAt - gameNow())}`
+                : `${name}: بعد الترقية اللي شغالة`;
       const hit = scene.add.zone(WIDTH / 2, y, WIDTH - 24, 46).setInteractive({ useHandCursor: true });
       hit.on('pointerdown', () => void (ready && goal ? raise(goal.unit) : aim()));
       parts.rows.add([g, text(goal ? WIDTH / 2 + 26 : WIDTH / 2, y, words, 17, COLORS.cream), hit]);
@@ -129,7 +137,7 @@ export function chooseCamp(
       const { corridors } = host;
       // Beside the camps: they take the same tries.
       box.add(
-        pill(WIDTH - 66, 34, 116, 'دهاليز القدرات', 15, () => {
+        pill(WIDTH - 72, 34, 120, 'دهاليز القدرات', 15, () => {
           if (used) return;
           used = true;
           play('tap');
@@ -207,8 +215,8 @@ export function chooseCamp(
         row.add([
           tag,
           text(78, y + ROW * 0.65 - 0.5, triesText(c.tries), 16, COLORS.cream),
-          text(near ? 98 : 78, y + ROW * 0.33, KINDS[c.kind], near ? 15 : 16, '#7a4a2c'),
-          ...(near ? [text(50, y + ROW * 0.33, arDigits(`+${near}%`), 15, '#14716a')] : []),
+          text(near ? 103 : 78, y + ROW * 0.33, KINDS[c.kind], near ? 14 : 16, '#7a4a2c'),
+          ...(near ? [text(50, y + ROW * 0.33, arDigits(`+${near}%`), 14, '#14716a')] : []),
         ]);
         const hit = scene.add
           .zone(WIDTH / 2, y + ROW / 2, WIDTH - 20, ROW)
@@ -286,9 +294,24 @@ export function chooseCamp(
       const note = text(WIDTH / 2, Math.min(h - 16, foot + (chest ? 14 : 40)), ' ', 16, '#ffd9a8', {
         width: 360,
       });
+      // On a short phone it covers the last row for a moment.
+      const plate = scene.add.graphics();
+      put(plate);
       put(note);
       tell = () => {
-        if (word) setKitText(note, word);
+        if (!word) return;
+        setKitText(note, word);
+        plate.clear();
+        if (foot + 14 > h - 30) {
+          note.y = h - 30;
+          const [w, tall] = [note.width + 28, note.height + 14];
+          plate.fillStyle(0x2a1206, 0.96).fillRoundedRect(note.x - w / 2, note.y - tall / 2, w, tall, 10);
+          plate.lineStyle(2, 0xf2c14e, 1).strokeRoundedRect(note.x - w / 2, note.y - tall / 2, w, tall, 10);
+          scene.tweens.killTweensOf([plate, note]);
+          for (const o of [plate, note]) o.setAlpha(1);
+          scene.tweens.add({ targets: [plate, note], alpha: 0, delay: 3200, duration: 300 });
+          word = '';
+        }
       };
       tell();
       for (const t of parts.ticks) t();

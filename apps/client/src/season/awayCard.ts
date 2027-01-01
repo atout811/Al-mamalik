@@ -1,3 +1,4 @@
+import { arDigits } from '../digits.ts';
 import { formatDuration } from '../format.ts';
 import type { PanelModel } from '../ui/panel/blocks.ts';
 import type { AwayRow, AwaySummary } from './awayView.ts';
@@ -12,7 +13,7 @@ export function awaySheet(
     maxHeight: 0.8,
     onClose: ui.onClose,
     blocks: [
-      { k: 'text', size: 14, tone: 'muted', text: `غبت ${formatDuration(s.awayMs)}` },
+      { k: 'text', size: 14, tone: 'muted', text: `غبت ${arDigits(formatDuration(s.awayMs))}` },
       ...s.rows.map((r) => ({
         k: 'row' as const,
         title: r.title,
