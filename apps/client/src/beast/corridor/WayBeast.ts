@@ -53,7 +53,7 @@ export abstract class WayBeast<X extends object = object> extends TurnScene {
   /** What he did; whom Balsam's hand has reached in this turn, and how each of her blows was met. */
   private list: Order[] = [];
   private tended: Squad[] = [];
-  private met_: Grade[] = [];
+  protected met_: Grade[] = [];
   private sent: Promise<CorridorEnd | string> | null = null;
   /** A new round has to begin before his turn. */
   private stale = false;
