@@ -79,10 +79,8 @@ export class StormStage extends DenScene {
   /** Where the bolts of this round fall, once nothing moves them any more. */
   private aimed: Lit[] | null = null;
   private fighting = false;
-  /** The player's own storm: still to come, called for just now, and its button. */
+  /** The player's own storm is still to come. */
   private power = false;
-  private calling = false;
-  private button: Phaser.GameObjects.Container | null = null;
   private struckBy = { theirs: 0, mine: 0 };
 
   constructor() {
@@ -94,7 +92,7 @@ export class StormStage extends DenScene {
     if (!host) return;
     this.host = host;
     this.army = host.army();
-    this.fighting = this.power = this.calling = false;
+    this.fighting = this.power = false;
     this.begun = null;
   }
 
@@ -413,36 +411,15 @@ export class StormStage extends DenScene {
 
   /* --------------------------------------------------- the own storm */
 
-  protected override async choose(): Promise<number | null> {
-    for (;;) {
-      const chosen = super.choose();
-      if (this.power) this.offer();
-      const id = await chosen;
-      this.button?.destroy();
-      this.button = null;
-      if (!this.calling) return id;
-      this.calling = false;
-      await this.unleash();
-      if (outcome(this.raid)) return null;
-    }
+  protected override powerArt(): string | null {
+    return this.power ? BOLT : null;
   }
-  private offer(): void {
-    const c = this.add.container(44, this.h - 232);
-    const pic = this.add.image(0, 0, BOLT).setDisplaySize(64, 64);
-    const zone = this.add.zone(0, 0, 76, 76).setInteractive({ useHandCursor: true });
-    zone.on('pointerdown', () => {
-      if (this.button !== c || !this.cards || !this.away) return;
-      play('confirm');
-      this.power = false;
-      this.calling = true;
-      this.away();
-    });
-    c.add([pic, zone]).setScale(0.4);
-    this.tweens.add({ targets: c, scale: 1, duration: 280, ease: 'Back.easeOut' });
-    this.button = c;
+  protected override patient(): boolean {
+    return false;
   }
   /** Three bolts on the post he has marked, each called down by hand. His turn is still to come. */
-  private async unleash(): Promise<void> {
+  protected override async callIt(): Promise<void> {
+    this.power = false;
     const { raid, camp, fx, pad } = this;
     const spot = standing(raid).find((p) => p.spot === this.target)?.spot ?? 'mid';
     const v = camp.view(spot);
