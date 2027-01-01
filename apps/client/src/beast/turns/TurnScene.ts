@@ -1,13 +1,14 @@
 /**
- * Trial: the scorpion fought in turns, seen from behind the army. `duel.ts` holds the rules; this file is the film of them:
- * the player's three blows, her three attacks and what a good or a bad hand does to them.
+ * The scorpion fought in turns, seen from behind the army. The rules are the shared package's (`duel.ts`); this file is
+ * the film of them: the player's blows, her three attacks and what a good or a bad hand does to them. By itself it is the
+ * trial page; `ScorpionScene.ts` plays it in a season.
  */
 import Phaser from 'phaser';
 import { arDigits } from '../../digits.ts';
 import { loadGameArt } from '../../ui/gameArt.ts';
 import { COLORS, kitText, prepareKit } from '../../ui/kit/index.ts';
 import { play, prepare, setBattleMusic, setMusicPace } from '../../ui/sound.ts';
-import { beastArt } from '../beastLayer.ts';
+import { beastArt } from '../art.ts';
 import { inCubic, inOut, linear, outBack, outCubic } from './clock.ts';
 import {
   calls,
@@ -35,6 +36,7 @@ import {
   targets,
   tend,
   total,
+  type Attack,
   type AttackKind,
   type Blow,
   type Coat,
@@ -92,7 +94,14 @@ type Guard = (blow: Blow, at: Point, spread: number) => Promise<Grade>;
 export class TurnScene extends Theatre implements Stage {
   home: Point = { x: WIDTH / 2, y: 220 };
   duel: Duel = newDuel();
+  /** Only what the rules roll comes out of it: the server rolls the same. */
   rng: Rng = seeded(1);
+  /** She was about to strike when the fight was left: it goes on from there. */
+  protected coming: Attack | null = null;
+  /** He went home. */
+  protected gone = false;
+  /** Beaten, but not for good: she gets away. */
+  protected flees = false;
   rig!: Rig;
   men!: Men;
   fx!: Effects;
@@ -526,6 +535,7 @@ export class TurnScene extends Theatre implements Stage {
     this.evening = 0;
     this.stats = { blows: 0, caught: 0, early: 0, late: 0, turns: 0 };
     this.dusk = 0;
+    this.gone = this.flees = false;
     setMusicPace(1);
     this.ring = null;
     this.shown = { now: 1, trail: 1 };
@@ -551,13 +561,18 @@ export class TurnScene extends Theatre implements Stage {
     await this.enter();
     this.tweens.add({ targets: this.hud, alpha: 1, duration: 300 });
     while (!outcome(this.duel)) {
-      await this.myTurn();
-      if (this.duel.health > 0) await this.smoke();
-      if (outcome(this.duel)) break;
-      if (this.duel.stopped) {
-        lieDown(this.duel, this.rng);
-        await topple(this, this.rig.side);
-      } else await this.herTurn();
+      if (!this.coming) {
+        await this.myTurn();
+        if (this.gone) break;
+        if (this.duel.health > 0) await this.smoke();
+        if (outcome(this.duel)) break;
+        if (this.duel.stopped) {
+          lieDown(this.duel, this.rng);
+          await topple(this, this.rig.side);
+          continue;
+        }
+      }
+      await this.herTurn();
     }
     await this.finish();
   }
@@ -617,6 +632,10 @@ export class TurnScene extends Theatre implements Stage {
     this.rig.side = this.duel.open === 'tail' && this.rig.tip.x < 0 ? 1 : -1;
     await this.stance(320);
     const squad = await this.choose();
+    if (!squad) {
+      this.gone = true;
+      return;
+    }
     if (squad === 'watar') await this.volley();
     else if (squad === 'haddam' || squad === 'sanad') await this.melee(squad);
     else if (squad === 'sakhr') await spears(this);
@@ -811,7 +830,8 @@ export class TurnScene extends Theatre implements Stage {
     this.men.form(150);
   }
 
-  protected async choose(): Promise<Squad> {
+  /** Which squad; null: he goes home. */
+  protected async choose(): Promise<Squad | null> {
     const { picked, wounded } = this.duel;
     // With nothing at all to do, whoever is left may still pass the turn.
     const idle = !picked.some((s) => canAct(this.duel, s));
@@ -829,20 +849,26 @@ export class TurnScene extends Theatre implements Stage {
       this.target = limb;
       play('tap');
     };
-    const i = await this.deal(
-      at.length > 1 ? 'دوس على المكان، واختار فرقة' : 'اختار فرقة',
-      picked.map((s) => {
-        const men = this.duel.men[s];
-        return {
-          squad: s,
-          men,
-          note: s === 'balsam' && wounded < 1 ? 'مفيش جرحى' : ACTS[s],
-          off: men <= 0 || !(idle || canAct(this.duel, s)),
-        };
-      }),
+    const i = await this.picking(
+      this.deal(
+        at.length > 1 ? 'دوس على المكان، واختار فرقة' : 'اختار فرقة',
+        picked.map((s) => {
+          const men = this.duel.men[s];
+          return {
+            squad: s,
+            men,
+            note: s === 'balsam' && wounded < 1 ? 'مفيش جرحى' : ACTS[s],
+            off: men <= 0 || !(idle || canAct(this.duel, s)),
+          };
+        }),
+      ),
     );
     this.marking = false;
-    return picked[i] as Squad;
+    return i === null ? null : (picked[i] as Squad);
+  }
+  /** While the cards lie there something else may be chosen instead. */
+  protected picking(cards: Promise<number>): Promise<number | null> {
+    return cards;
   }
 
   /** Watar: press to draw, and let go as the ring shuts on the limb. */
@@ -913,13 +939,13 @@ export class TurnScene extends Theatre implements Stage {
       if (!open) await this.claws(REST, SHUT, 260);
       await clock.when(() => stop || full());
       while (!stop) {
-        await clock.wait(open ? 100 + this.rng() * 600 : 200 + this.rng() * 900);
+        await clock.wait(open ? 100 + Math.random() * 600 : 200 + Math.random() * 900);
         if (stop) return;
-        if (!open && this.rng() < 0.35) {
+        if (!open && Math.random() < 0.35) {
           const half = mixClaw(SHUT, WIDE, 0.32);
           await this.claws(SHUT, half, 130);
           await this.claws(half, SHUT, 170);
-          await clock.wait(200 + this.rng() * 400);
+          await clock.wait(200 + Math.random() * 400);
           if (stop) return;
         }
         const from = clock.now;
@@ -1204,7 +1230,8 @@ export class TurnScene extends Theatre implements Stage {
 
   protected async herTurn(): Promise<void> {
     const { clock, duel, men } = this;
-    const attack = nextAttack(duel, this.rng);
+    const attack = this.coming ?? nextAttack(duel, this.rng);
+    this.coming = null;
     const { pad } = this;
     this.banner(false, 'دورها', 98);
     const start = clock.now;
@@ -1653,7 +1680,7 @@ export class TurnScene extends Theatre implements Stage {
     this.onPress = this.onLift = null;
     this.shades = [];
     this.pad.hide();
-    if (won) {
+    if (won && !this.flees) {
       setMusicPace(0);
       clock.scale = 0.4;
       void this.look(rig.x, rig.y + 30, 1.35, 300);
@@ -1703,16 +1730,20 @@ export class TurnScene extends Theatre implements Stage {
       play('win');
       men.cheer(men.standing(), 60_000);
       await this.wide(500);
-    } else if (night) {
-      // The light goes, and she goes with it.
+    } else if (night || won) {
+      // The light goes, and she goes with it. Beaten, she only gets away.
       setMusicPace(0);
-      this.night = true;
+      this.night = night;
       void this.look(rig.x, rig.y + 40, 1.12, 900);
       await clock.wait(700);
       await this.roar();
       play('sandPit');
       this.fx.dust(rig.x, rig.y + 90, 14, 130, 80);
       await clock.tween(900, (t) => (rig.up = 1 - t), inCubic);
+      if (won) {
+        play('win');
+        men.cheer(men.standing(), 60_000);
+      }
       await this.wide(500);
     } else {
       setMusicPace(0);

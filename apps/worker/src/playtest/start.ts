@@ -55,6 +55,8 @@ const { values } = parseArgs({
     den: { type: 'boolean' },
     /** Scorpion event, with --landmarks: the storm rises this many minutes after the season starts. */
     beast: { type: 'string' },
+    /** With --landmarks: the scorpion comes on her own days. */
+    beasts: { type: 'boolean' },
     'starts-at': { type: 'string' },
   },
 });
@@ -171,6 +173,7 @@ try {
       values.war ?? false,
       values.assault ?? false,
       values.den ?? false,
+      values.beasts ?? false,
     );
     seasonId = started.season?.id;
     if (!seasonId) throw new Error('season did not start');
@@ -178,7 +181,7 @@ try {
       const minutes = Number(values.beast);
       if (!Number.isFinite(minutes) || minutes < 0) throw new Error('--beast must be minutes');
       const omenAt = startsAt + minutes * 60_000;
-      await placeBeast(localDb, seasonId, { omenAt, opensAt: omenAt + BEAST.event.omenHours * 3_600_000 });
+      await placeBeast(localDb, seasonId, { omenAt, opensAt: omenAt + BEAST.omenHours * 3_600_000 });
     }
     console.log(`Room ${room.name} · code ${room.inviteCode}`);
   }

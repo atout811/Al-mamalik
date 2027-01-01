@@ -1788,11 +1788,8 @@ export function SeasonMapScreen({
         return true;
       }
       case 'beast':
-        // Back from the squads or the fight is her sheet; nothing goes back into Sanad's news.
-        if (beastPhase === 'pick' || beastCovers(beastPhase)) {
-          if (beastPhase === 'pick') setBeastPhase('sheet');
-          return false;
-        }
+        // A fight is left by its own button, never by a slip of the thumb.
+        if (beastCovers(beastPhase)) return false;
         if (beastPhase === 'telling') beastWasSeen();
         setBeastPhase(null);
         return true;

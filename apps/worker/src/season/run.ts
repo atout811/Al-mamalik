@@ -13,6 +13,7 @@ import {
   districtsMapMaker,
   seasonMapMaker,
 } from '../../../server/src/services/seasonMap.ts';
+import { setPresence } from '../../../server/src/services/push.ts';
 import { setBattleSeedSource } from '../../../server/src/services/battles.ts';
 import {
   ASSAULT_VERSION,
@@ -47,6 +48,8 @@ const warRules = process.argv.includes('--war');
 const byHand = process.argv.includes('--assault');
 /** With --assault: free land is held by dens stormed in turns (2026-12-31). */
 const dens = process.argv.includes('--den');
+/** The scorpion on her two evenings, fought in turns (2027-01-01). */
+const beasts = process.argv.includes('--beasts');
 /** Bots that look in every hour from 09:00 to 23:00 Cairo, the way the real friends play, instead of 2 or 3 visits. */
 const keen = process.argv.includes('--keen');
 /** All seasons run Tactical Ranks (up to 100v100, sim_version 15). */
@@ -75,6 +78,7 @@ const app = buildApp({
   warRules,
   assault: byHand,
   den: dens,
+  beasts,
   makeMap:
     {
       kingdoms: kingdomsMapMaker,
@@ -162,7 +166,11 @@ for (let h = 1; h <= hours; h++) {
   const hour = toLocal(clock).hour;
   for (const b of bots) {
     // A real person misses a visit now and then (20%).
-    if (h < hours && b.visitHours.includes(hour) && b.rng() > 0.2) await visit(ctx, b);
+    if (h < hours && b.visitHours.includes(hour) && b.rng() > 0.2) {
+      // Her health counts who had the game open.
+      if (beasts) await setPresence(db, b.playerId, true, new Date(clock));
+      await visit(ctx, b);
+    }
   }
   await processDueEvents(db, clock, {});
   // Fort level at battle time, for the fort win-rate (the slot may later be burned or captured).
@@ -223,6 +231,7 @@ if (
   violations.push(`a season fought a battle of another version: ${simVersions.map((r) => r.v).join(', ')}`);
 if (byHand) await printAssaults();
 if (dens) await printDens();
+if (beasts) await printBeasts();
 const stats = await renderReport({
   db,
   seasonId,
@@ -276,6 +285,21 @@ async function printDens() {
     [seasonId, DEN_VERSION],
   );
   console.log('dens:');
+  console.table(rows);
+}
+
+/** Her visits: what the room took off her, in how many fights, and what the end brought. */
+async function printBeasts() {
+  const rows = await db.query<Record<string, unknown>>(
+    `select b.status, b.players, b.strength, b.health, b.health_left as "left",
+       round(extract(epoch from (b.ended_at - b.opens_at)) / 3600)::int as hours,
+       count(f.id)::int as fights, count(distinct f.kingdom_id)::int as fighters, round(avg(f.damage))::int as "each",
+       (select sum(jsonb_array_length(o.value->'lost'))::int from jsonb_each(b.outcome) o) as lands
+     from season_beasts b left join beast_fights f on f.beast_id = b.id and f.finished_at is not null
+     where b.season_id = $1 group by b.id order by b.opens_at`,
+    [seasonId],
+  );
+  console.log('scorpion:');
   console.table(rows);
 }
 

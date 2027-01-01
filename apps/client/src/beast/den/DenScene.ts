@@ -10,7 +10,7 @@ import { gameNow } from '../../season/gameClock.ts';
 import { loadGameArt } from '../../ui/gameArt.ts';
 import { COLORS, kitText, prepareKit, setKitText } from '../../ui/kit/index.ts';
 import { play, prepare, setBattleMusic, setMusicPace } from '../../ui/sound.ts';
-import { beastArt } from '../beastLayer.ts';
+import { beastArt } from '../art.ts';
 import { inCubic, linear } from '../turns/clock.ts';
 import { SQUADS, type Grade, type Squad } from '../turns/duel.ts';
 import { Effects, FX, FX_KEY, makeTextures } from '../turns/fx.ts';
@@ -93,8 +93,6 @@ const LEARNED = 'den-learned';
 const HURRY = 120_000;
 
 export class DenScene extends Theatre implements Field {
-  /** For the picture alone; what counts is rolled by the rules. */
-  readonly rng = Math.random;
   fight!: DenFight;
   /** What was done so far, as the server gets it. */
   protected orders: Order[] = [];
@@ -148,9 +146,6 @@ export class DenScene extends Theatre implements Field {
   protected evening = 0;
   protected gleam = 0;
   protected tries = 0;
-  /** Calls the choice off: he goes home. */
-  protected away: (() => void) | null = null;
-  protected retreat!: Phaser.GameObjects.Container;
   protected stats = { blows: 0, caught: 0, early: 0, late: 0, turns: 0 };
 
   /** He may give up and go home. */
@@ -301,47 +296,6 @@ export class DenScene extends Theatre implements Field {
     this.target = null;
   }
 
-  /** Home with whoever is left: asked for twice, for it is the only try. */
-  private makeRetreat(): Phaser.GameObjects.Container {
-    const g = this.add.graphics();
-    g.fillStyle(0x2a1206, 0.9).fillRoundedRect(-40, -18, 80, 36, 10);
-    g.fillStyle(0x7a4a2c, 1).fillRoundedRect(-37, -15, 74, 30, 8);
-    const words = kitText(this, 0, 0, 'انسحب', {
-      size: 16,
-      bold: true,
-      color: COLORS.cream,
-      align: 'center',
-    });
-    const hit = this.add.zone(0, 0, 92, 48).setInteractive({ useHandCursor: true });
-    hit.on('pointerdown', () => {
-      const { away } = this;
-      if (!away || !this.cards) return;
-      this.away = null;
-      play('tap');
-      const press = this.onPress;
-      this.onPress = null;
-      const veil = this.add.rectangle(0, 0, WIDTH, this.h, 0x1c0c04, 0.6).setOrigin(0).setInteractive();
-      this.card(
-        'تنسحب؟',
-        [`هتخسر ${arDigits(soldiers(price(this.raid)))} في الطريق، والإقليم يفضل معاهم.`],
-        'انسحب',
-        {
-          label: 'كمّل',
-          go: () => {
-            veil.destroy();
-            this.away = away;
-            this.onPress = press;
-          },
-        },
-        () => {
-          veil.destroy();
-          away();
-        },
-      );
-    });
-    return this.add.container(50, 92, [g, words, hit]).setVisible(false);
-  }
-
   /** Which painting it is, and what the place is called. */
   protected painting(): string {
     const where = placeOf(this.raid);
@@ -372,7 +326,7 @@ export class DenScene extends Theatre implements Field {
       open: tag('مكشوفين', '#2a1206'),
       flee: tag(' ', COLORS.cream),
     };
-    this.retreat = this.makeRetreat();
+    this.makeRetreat(() => `هتخسر ${arDigits(soldiers(price(this.raid)))} في الطريق، والإقليم يفضل معاهم.`);
     this.makeGlass();
   }
 
@@ -934,16 +888,7 @@ export class DenScene extends Theatre implements Field {
         return { squad: s, men, note, alarm, off: !mayAct(raid, t) };
       }),
     );
-    this.retreat.setVisible(this.homeward);
-    const home = new Promise<null>((done) => {
-      this.away = () => {
-        this.fold();
-        done(null);
-      };
-    });
-    const id = await Promise.race([cards, home]);
-    this.away = this.onPress = null;
-    this.retreat.setVisible(false);
+    const id = await (this.homeward ? this.orHome(cards) : cards);
     this.marking = false;
     return id;
   }
@@ -1160,7 +1105,7 @@ export class DenScene extends Theatre implements Field {
     };
   }
   protected lane(): Point {
-    return { x: WIDTH / 2 + (Math.floor(this.rng() * 3) - 1) * 92, y: this.front - 2 };
+    return { x: WIDTH / 2 + (Math.floor(Math.random() * 3) - 1) * 92, y: this.front - 2 };
   }
 
   /** Two volleys. */

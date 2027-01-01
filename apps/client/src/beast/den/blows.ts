@@ -81,7 +81,7 @@ export async function volley(s: Stage): Promise<void> {
   const signs = async () => {
     await clock.when(() => stop || full());
     while (!stop) {
-      await clock.wait(100 + s.rng() * 700);
+      await clock.wait(100 + Math.random() * 700);
       if (stop) return;
       const from = clock.now;
       const when = from + bow.ring;

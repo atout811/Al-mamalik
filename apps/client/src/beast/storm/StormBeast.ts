@@ -253,7 +253,7 @@ export class StormBeast extends TurnScene {
 
   /* --------------------------------------------------- the own storm */
 
-  protected override async choose(): Promise<Squad> {
+  protected override async choose(): Promise<Squad | null> {
     const chosen = super.choose();
     if (this.storm.power) this.offer();
     const squad = await chosen;

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { fight, greedy, HANDS, rate, reads, rotates, TRIOS } from './bots.ts';
+import { DUEL } from '../../config/scorpion.ts';
+import { fight, greedy, HANDS, lead, rate, reads, rotates, TRIOS } from './bots.ts';
+import type { Limb } from '../../config/scorpion.ts';
+import { endOf, obey, resultOf, setupOf, start, type Army } from './orders.ts';
 import {
   coatsOf,
-  DUEL,
   endAttack,
   judge,
   lieDown,
@@ -18,7 +20,8 @@ import {
   targets,
   total,
   type Duel,
-} from './duel.ts';
+  type Squad,
+} from './rules.ts';
 
 const SEASONS = [0, 1, 2, 3, 4, 5];
 const mean = (all: readonly number[]) => all.reduce((n, x) => n + x, 0) / all.length;
@@ -177,5 +180,72 @@ describe('her blows', () => {
     expect(Math.min(...Object.values(d.men))).toBe(0);
     expect(total(d)).toBe(0);
     expect(outcome(d)).toBe('lost');
+  });
+});
+
+describe('a hundred men of any make', () => {
+  const COATS = coatsOf(2);
+  const even = (kinds: readonly Squad[]): Army =>
+    kinds.map((squad, i) => ({
+      squad,
+      men: Math.floor(100 / kinds.length) + (i < 100 % kinds.length ? 1 : 0),
+    }));
+  const wins = (kinds: readonly Squad[], head: typeof reads) => {
+    let won = 0;
+    for (const season of SEASONS)
+      for (let i = 0; i < 5; i++) {
+        const setup = { army: even(kinds), coats: coatsOf(season) };
+        const { hunt } = lead(setup, i * 97 + season, HANDS.average, head, seeded(i * 31 + season));
+        if (endOf(hunt) === 'won') won += 1;
+      }
+    return won / 30;
+  };
+  const all = Array.from({ length: 127 }, (_, m) => SQUADS.filter((_s, i) => ((m + 1) >> i) & 1));
+  const rates = all.map((kinds) => ({
+    n: kinds.length,
+    read: wins(kinds, reads),
+    blunt: wins(kinds, greedy),
+  }));
+  const of = (n: number, key: 'read' | 'blunt') => mean(rates.filter((r) => r.n === n).map((r) => r[key]));
+
+  it('may bring few kinds or many, and has to read her with all of them', () => {
+    for (const n of [3, 4, 5, 6]) {
+      expect(of(n, 'read'), `${n} kinds`).toBeGreaterThan(0.6);
+      expect(of(n, 'blunt'), `${n} kinds`).toBeLessThan(of(n, 'read') * 0.65);
+    }
+    // One kind alone is no way around her.
+    expect(of(1, 'read')).toBeLessThan(of(3, 'read') / 2);
+  });
+
+  it('refuses what cannot be done and stays as it was', () => {
+    const h = start({ army: even(['sanad', 'watar', 'balsam']), coats: COATS }, 5);
+    const was = structuredClone(h.d);
+    const other = LIMBS.find((l) => l !== h.d.raised) as Limb;
+    const hit = { do: 'hit', squad: 'watar', limb: h.d.raised, grades: ['perfect'] } as const;
+    expect(obey(h, { ...hit, limb: other })).toBe(false);
+    expect(obey(h, { ...hit, limb: null })).toBe(false);
+    expect(obey(h, { ...hit, squad: 'barq' })).toBe(false);
+    expect(obey(h, { ...hit, grades: ['perfect', 'perfect'] })).toBe(false);
+    // Nobody has fallen yet.
+    expect(obey(h, { do: 'heal', men: ['sanad'] })).toBe(false);
+    expect(obey(h, { do: 'guard', grades: ['perfect'] })).toBe(false);
+    expect(h.d).toEqual(was);
+    expect(obey(h, hit)).toBe(true);
+    expect(h.attack).not.toBeNull();
+    // Her blow is in the air: nobody runs from it, and no second blow comes before it.
+    expect(obey(h, hit)).toBe(false);
+    expect(obey(h, { do: 'leave' })).toBe(false);
+    expect(obey(h, { do: 'guard', grades: [] })).toBe(true);
+    expect(obey(h, { do: 'leave' })).toBe(true);
+    expect(endOf(h)).toBe('left');
+    expect(obey(h, hit)).toBe(false);
+  });
+
+  it('takes no more from her than one fight can, or than is left of her', () => {
+    for (const left of [150, 5_000]) {
+      const setup = setupOf(even(['sanad', 'haddam', 'watar']), COATS, left);
+      const { hunt } = lead(setup, 3, HANDS.good, reads, seeded(4));
+      expect(resultOf(hunt, setup)).toMatchObject({ end: 'won', damage: Math.min(left, DUEL.health) });
+    }
   });
 });

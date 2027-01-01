@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import type { BeastEventView } from '@mamalik/shared';
+import { scorpion, type BeastEventView } from '@mamalik/shared';
 import {
   beastNew,
   beastSeen,
   dropFight,
+  goesOn,
+  keepArmy,
   keepFight,
   keptFight,
-  lessonDone,
+  lastArmy,
   markBeastSeen,
-  markLessonDone,
   omenShown,
+  type KeptFight,
 } from './beastState.ts';
 
 const store = () => {
@@ -45,23 +47,51 @@ describe('scorpion event on this device', () => {
     expect(omenShown({ ...here, stage: 'slain' } as BeastEventView, beastSeen(s))).toBeNull();
   });
 
+  const fight: KeptFight = {
+    roomId: 'r',
+    fightId: 'f',
+    at: 1_000,
+    version: scorpion.SCORPION_VERSION,
+    over: false,
+    seed: 7,
+    army: [{ squad: 'watar', men: 100 }],
+    health: 9_000,
+    orders: [{ do: 'hit', squad: 'watar', limb: 'tail', grades: ['perfect'] }],
+  };
+
   it('keeps a fight for its own room until it is dropped, and survives a broken store', () => {
     const s = store();
     expect(keptFight(s, 'r')).toBeNull();
-    keepFight(s, 'r', 'f', [[3, 0, { kind: 'attack', side: 'front' }]]);
-    expect(keptFight(s, 'r')).toMatchObject({ fightId: 'f', orders: [[3, 0, { kind: 'attack' }]] });
+    keepFight(s, fight);
+    expect(keptFight(s, 'r')).toEqual(fight);
     expect(keptFight(s, 'other')).toBeNull();
     dropFight(s);
+    expect(keptFight(s, 'r')).toBeNull();
+    // What the fight of December left behind.
+    s.setItem('mamalik.beast-fight', JSON.stringify({ roomId: 'r', fightId: 'f', orders: [] }));
     expect(keptFight(s, 'r')).toBeNull();
     s.setItem('mamalik.beast-fight', '{');
     expect(keptFight(s, 'r')).toBeNull();
     expect(keptFight(null, 'r')).toBeNull();
   });
 
-  it('remembers the lesson', () => {
+  it('lets a fight go on for half an hour, while she is here and the rules are the same', () => {
+    const view = { stage: 'here', closesAt: 10_000_000 } as BeastEventView;
+    expect(goesOn(fight, view, 60_000)).toBe(true);
+    expect(goesOn(fight, view, 31 * 60_000)).toBe(false);
+    expect(goesOn({ ...fight, over: true }, view, 60_000)).toBe(false);
+    expect(goesOn({ ...fight, version: 0 }, view, 60_000)).toBe(false);
+    expect(goesOn(fight, { ...view, stage: 'survived' } as BeastEventView, 60_000)).toBe(false);
+    expect(goesOn({ ...fight, at: 10_000_000 }, view, 10_000_000 + 9 * 60_000)).toBe(false);
+    expect(goesOn(fight, undefined, 60_000)).toBe(false);
+  });
+
+  it('remembers the army that went last', () => {
     const s = store();
-    expect(lessonDone(s)).toBe(false);
-    markLessonDone(s);
-    expect(lessonDone(s)).toBe(true);
+    expect(scorpion.isArmy(lastArmy(s))).toBe(true);
+    keepArmy(s, fight.army);
+    expect(lastArmy(s)).toEqual(fight.army);
+    s.setItem('mamalik.beast-army', '[{"squad":"watar","men":4}]');
+    expect(lastArmy(s)).toHaveLength(4);
   });
 });

@@ -28,6 +28,8 @@ export function chooseArmy(
   hands: Partial<Record<Squad, string>>,
   /** One squad of each kind: touching a kind that is there already takes you to it. */
   once = false,
+  /** With a button to go back without a fight. */
+  leave?: () => void,
 ): Promise<Muster> {
   return new Promise((done) => {
     let army = before;
@@ -247,19 +249,37 @@ export function chooseArmy(
     });
     const beat = (_: number, delta: number) => hand.step(delta);
     scene.events.on('update', beat);
+    const end = () => {
+      used = true;
+      stop();
+      scene.input.off('pointerup', stop);
+      scene.events.off('update', beat);
+    };
+    if (leave)
+      box.add(
+        kitButton(scene, {
+          x: WIDTH / 2 - 98,
+          y: buttonY,
+          w: 128,
+          label: 'رجوع',
+          color: 'grey',
+          onTap: () => {
+            if (used) return;
+            end();
+            leave();
+          },
+        }),
+      );
     box.add(
       kitButton(scene, {
-        x: WIDTH / 2,
+        x: WIDTH / 2 + (leave ? 66 : 0),
         y: buttonY,
-        w: 190,
+        w: leave ? 180 : 190,
         label: 'يلا',
         color: 'red',
         onTap: () => {
           if (used) return;
-          used = true;
-          stop();
-          scene.input.off('pointerup', stop);
-          scene.events.off('update', beat);
+          end();
           scene.tweens.add({ targets: box, alpha: 0, duration: 180, onComplete: () => box.destroy() });
           done(army);
         },

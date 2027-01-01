@@ -6,7 +6,7 @@ import Phaser from 'phaser';
 import { arDigits } from '../../digits.ts';
 import { play } from '../../ui/sound.ts';
 import { inCubic, inOut, linear, type Clock } from './clock.ts';
-import { beat, DUEL, type Grade, type Rng, type Squad } from './duel.ts';
+import { beat, DUEL, type Grade, type Squad } from './duel.ts';
 import { FX, FX_KEY, type Effects } from './fx.ts';
 import type { Man, Men } from './men.ts';
 import type { Gesture, Pad } from './pad.ts';
@@ -70,7 +70,6 @@ export interface Stage {
   tend(squad: Squad, unit: number): boolean;
   /** How many of the fallen may call for her in one turn. */
   readonly calls: number;
-  readonly rng: Rng;
   readonly rig: Body;
   /** Said when a blow lands. */
   readonly says?: Partial<Says>;
@@ -122,7 +121,7 @@ function pacing(s: Stage, reach: number, period: number): () => void {
   const wide = s.held ? reach * 0.6 : reach;
   const tip = rig.strike > 0.8 ? rig.tipAt() : null;
   const beat = (s.wild ? period * 0.78 : period) / (Math.PI * 2);
-  const way = s.rng() < 0.5 ? -1 : 1;
+  const way = Math.random() < 0.5 ? -1 : 1;
   return () => {
     rig.x = s.home.x + Math.sin((s.clock.now - from) / beat) * wide * way;
     // Her sting stays where the shields hold it.
@@ -735,7 +734,7 @@ export async function beats(
   let t = clock.now + 650;
   for (let b = 0; b < 3; b++) {
     times.push(t);
-    t += 620 + s.rng() * 400;
+    t += 620 + Math.random() * 400;
   }
   const taps: (number | null)[] = [null, null, null];
   pad.beats(3);

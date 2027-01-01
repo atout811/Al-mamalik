@@ -6,7 +6,7 @@ import type Phaser from 'phaser';
 import { arDigits } from '../../digits.ts';
 import { COLORS, kitText, setKitText } from '../../ui/kit/index.ts';
 import { play, prepare } from '../../ui/sound.ts';
-import { beastArt } from '../beastLayer.ts';
+import { beastArt } from '../art.ts';
 import { DenScene } from '../den/DenScene.ts';
 import { foeArt, kindArt } from '../den/camp.ts';
 import {

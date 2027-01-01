@@ -62,3 +62,5 @@ export * as assault from './battle/assault/index.ts';
 export { DEN_SEASON, DEN_VERSION } from './config/den.ts';
 export * from './season/den.ts';
 export * as den from './battle/den/index.ts';
+export { SCORPION_VERSION } from './config/scorpion.ts';
+export * as scorpion from './battle/scorpion/index.ts';

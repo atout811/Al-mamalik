@@ -84,6 +84,8 @@ export const LIVE_SEASON = {
   assault: false,
   /** Built 2026-12-31, only with `assault`; closed until Hesham opens it. */
   den: false,
+  /** The scorpion in turns, twice in a season. Built 2027-01-01; closed until Hesham opens it. */
+  beasts: false,
 } as const;
 
 /** Writes the plan's regions, roads, sites, slots and bandits; returns the new region ids by plan index. */
