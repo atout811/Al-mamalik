@@ -161,8 +161,7 @@ export class RukhRig implements Puppet {
     return this.at(0, 8);
   }
   /** A place on a wing, in her own measure. */
-  private onWing(side: number, on: Point): Point {
-    const { turn, spread } = this.posed();
+  private onWing(side: number, on: Point, { turn, spread } = this.posed()): Point {
     const a = (-side * turn * Math.PI) / 180;
     const p = { x: side * on.x * WING.w * spread, y: on.y * WING.w * 0.69 };
     return {
@@ -183,12 +182,16 @@ export class RukhRig implements Puppet {
     const p = this.onTalon(side, 58);
     return this.at(p.x, p.y);
   }
+  /** Where to strike it. A wing beats, but the place to aim for stays still. */
   limbAt(limb: Limb): Point {
     if (limb === 'tail') {
       const p = this.headAt();
       return this.at(p.x, p.y - 20);
     }
-    const p = limb === 'claws' ? this.onTalon(this.side, 42) : this.onWing(this.side, { x: 0.45, y: -0.34 });
+    const p =
+      limb === 'claws'
+        ? this.onTalon(this.side, 42)
+        : this.onWing(this.side, { x: 0.45, y: -0.34 }, this.wings);
     return this.at(p.x, p.y);
   }
   holds(p: Point): boolean {
@@ -207,7 +210,7 @@ export class RukhRig implements Puppet {
   private posed(): WingPose {
     if (this.lost.has('belly')) return { turn: -96, spread: 0.42 };
     return {
-      turn: this.wings.turn + Math.sin(this.beat) * 21 * this.fly,
+      turn: this.wings.turn + Math.sin(this.beat) * 15 * this.fly,
       spread: this.wings.spread - Math.max(0, -Math.cos(this.beat)) * 0.08 * this.fly,
     };
   }
