@@ -7,6 +7,7 @@ import { REGION_TROOPS_SQL } from './armyRoster.ts';
 import { readAssaults } from './assault.ts';
 import { densInSight } from './den.ts';
 import { readCorridors } from './powers.ts';
+import { readSkillPicks } from './skills.ts';
 import { readCorridorNow } from './corridor.ts';
 import { randomUUID } from 'node:crypto';
 import {
@@ -99,6 +100,8 @@ export const LIVE_SEASON = {
   powers: false,
   /** 60 soldiers in every capital on the first day (Hesham, 2027-01-01). */
   startSoldiers: true,
+  /** Only with `assault`. Closed until Hesham opens it. */
+  skills: false,
 } as const;
 
 /** Writes the plan's regions, roads, sites, slots and bandits; returns the new region ids by plan index. */
@@ -594,6 +597,7 @@ export async function readSeasonMap(
   const eraPlan = eraPlanFrom(calendar?.config);
   const landmarks = await landmarksView(db, season.id, kingdomId, now);
   const beast = await readBeast(db, season.id, kingdomId, now);
+  const picks = kingdomId ? await readSkillPicks(db, kingdomId) : null;
   const camps = kingdomId && active ? await readCamps(db, kingdomId, now) : undefined;
   const expedition = kingdomId && active ? await readExpedition(db, kingdomId, now) : undefined;
   const seenIds = new Set(view.filter((r) => r.fog !== 'unseen').map((r) => r.id));
@@ -617,6 +621,7 @@ export async function readSeasonMap(
       ...(seasonHasDens(calendar?.config) ? { den: true as const } : {}),
       ...(active ? { activeEconomy: true as const } : {}),
       ...(seasonHasPowers(calendar?.config) ? { powers: true as const } : {}),
+      ...(picks ? { skills: true as const } : {}),
       ...(dailyClash ? { dailyClash: true } : {}),
     },
     ...(landmarks ? { landmarks } : {}),
@@ -660,6 +665,7 @@ export async function readSeasonMap(
           corridorNow: await readCorridorNow(db, kingdomId, now),
         }
       : {}),
+    ...(picks && kingdomId ? { skills: picks } : {}),
     rank: ranking && kingdomId ? rankOf(ranking, kingdomId) : null,
     ...(ranking && kingdomId && (await seasonIsCombatV6(db, season.id))
       ? { scoreV6: await scoreViewV6(db, season.id, kingdomId, ranking, now) }

@@ -353,6 +353,7 @@ export async function startSeason(
   beasts = false,
   powers = false,
   startSoldiers = false,
+  skills = false,
 ): Promise<RoomLobbyView> {
   await db.transaction(async (tx) => {
     const [room] = await tx.query('select 1 from rooms where id = $1 for update', [roomId]);
@@ -449,6 +450,7 @@ export async function startSeason(
           ...(activeEconomy ? { activeEconomy: true } : {}),
           ...(beasts && landmarks ? { beasts: true } : {}),
           ...(assault && powers ? { powers: true } : {}),
+          ...(assault && skills ? { skills: true } : {}),
         }),
       ],
     );

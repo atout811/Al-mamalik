@@ -1,5 +1,6 @@
-"""The four powers' medallions: cuts a 2x2 sheet on magenta (GPT image through Codex) into the kit's round icons.
-Order: storm, dome, reaper, net. Run: uv run --with pillow --with numpy python tools/art/build_powers.py <powers.png>
+"""Round medallions: cuts a 2x2 sheet on magenta (GPT image through Codex) into the kit's round icons.
+Run: uv run --with pillow --with numpy python tools/art/build_powers.py <sheet.png> [four names, in reading order]
+The powers are the default; Sanad's skills were: skill-cover skill-stop skill-shove skill-banner
 """
 import sys
 from pathlib import Path
@@ -9,10 +10,11 @@ from PIL import Image, ImageDraw
 
 OUT = Path(__file__).resolve().parents[2] / "apps/client/public/assets/ui/painted/icons"
 SIZE = 128
+NAMES = sys.argv[2:] or ["power-storm", "power-dome", "power-reaper", "power-net"]
 
 sheet = Image.open(sys.argv[1]).convert("RGB")
 half = sheet.width // 2
-for i, name in enumerate(["storm", "dome", "reaper", "net"]):
+for i, name in enumerate(NAMES):
     x, y = (i % 2) * half, (i // 2) * half
     part = sheet.crop((x, y, x + half, y + half))
     a = np.asarray(part).astype(int)
@@ -26,5 +28,5 @@ for i, name in enumerate(["storm", "dome", "reaper", "net"]):
     ImageDraw.Draw(mask).ellipse([(cx - r) * 2, (cy - r) * 2, (cx + r) * 2, (cy + r) * 2], fill=255)
     part.putalpha(mask.resize((half, half), Image.LANCZOS))
     im = part.crop([round(v) for v in (cx - r - 2, cy - r - 2, cx + r + 2, cy + r + 2)])
-    im.resize((SIZE, SIZE), Image.LANCZOS).save(OUT / f"power-{name}.png", optimize=True)
+    im.resize((SIZE, SIZE), Image.LANCZOS).save(OUT / f"{name}.png", optimize=True)
     print(name, im.size)

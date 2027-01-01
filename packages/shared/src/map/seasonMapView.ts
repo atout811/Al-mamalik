@@ -9,6 +9,7 @@
 import type { AssaultView } from '../season/assault.ts';
 import type { DenView } from '../season/den.ts';
 import type { CorridorNow } from '../season/corridors.ts';
+import type { SkillPicks } from '../season/skills.ts';
 import type { CorridorView } from '../season/powers.ts';
 import type { EraPlan } from '../season/eras.ts';
 import type { MarchKit } from '../season/battleKit.ts';
@@ -131,6 +132,8 @@ export interface SeasonMapView {
     activeEconomy?: true;
     /** Corridors that end in a power for the kingdom (`config.powers`). */
     powers?: true;
+    /** Each character keeps two skills of its own (`config.skills`). */
+    skills?: true;
     /** Prototype "kingdoms and passes" map: headlands and bays; `walls` = touching regions split by mountains. */
     kingdomsMap?: {
       walls: [string, string][];
@@ -164,6 +167,8 @@ export interface SeasonMapView {
   /** How far this kingdom has come to each of the four powers (seasons with `config.powers`). */
   corridors?: readonly CorridorView[];
   corridorNow?: CorridorNow | undefined;
+  /** The skills this kingdom picked for its characters (seasons with `config.skills`). */
+  skills?: readonly SkillPicks[];
   /** Your standing by the journal's score (same `JOURNAL_SCORE`); null without a kingdom. */
   rank?: { rank: number; points: number; total: number } | null;
   /** Combat V6 seasons: the score breakdown, today's objectives and the leaderboard. */

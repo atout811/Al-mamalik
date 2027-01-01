@@ -15,7 +15,7 @@ All art in the game today was made for it, in two ways. If we use or adapt a rea
 | `assets/painted/fx` (fire, dust, shadow, sea) | `build_map_fx.py`, cut from our battle effects |
 | `assets/ui/painted` frames, buttons, icons | `build_ui.py`, `build_icons.py`, `build_sheet_frame.py` |
 | `ui/painted/battle`, `beast/`, sandstorm | Codex, then `build_battle_ui.py`, `build_beast.py`, `build_storm.py` |
-| `ui/painted/icons/power-*.png` | Codex, then `build_powers.py` |
+| `ui/painted/icons/power-*.png`, `skill-*.png` | Codex, then `build_powers.py` |
 | `ui/painted/buffs`, `ui/painted/orders`, `icons/nav-diwan.png` | Codex, cut out with FFmpeg |
 | `assets/arena` | `build_arena.py` |
 | `assets/v6/soldiers`, soldier cards | `build_soldiers.py`, `build_soldier_cards.py` |

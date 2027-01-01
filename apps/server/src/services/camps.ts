@@ -37,6 +37,7 @@ import { payPrize } from './chests.ts';
 import { kingdomClock } from './clock.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 import { readTries, spendTries, winTries } from './tries.ts';
+import { readSkills } from './skills.ts';
 import { readUnitLevels } from './unitLevels.ts';
 
 export const CAMP_EVENT = 'camp_due';
@@ -165,6 +166,7 @@ export async function startCamp(
     if (!offer || offer.goal !== cmd.goal || offer.backAt !== null) throw new ApiError(409, 'camp_gone');
     await spendTries(tx, kingdomId, offer.tries, now);
     const levels = await readUnitLevels(tx, kingdomId);
+    const skills = await readSkills(tx, kingdomId);
     const due = Math.min(now + CAMPS.openMs, season.endsAt - 1000);
     const [row] = await tx.query<FightRow>(
       `insert into camp_fights (kingdom_id, slot, kind, goal, tries, pays, seed, setup, opened_at, due_at)
@@ -177,7 +179,10 @@ export async function startCamp(
         offer.tries,
         JSON.stringify(offer.pays),
         newSeed(),
-        JSON.stringify({ ...campSetup(offer.goal, offer.kind, cmd.army, levels), version: DEN_VERSION }),
+        JSON.stringify({
+          ...campSetup(offer.goal, offer.kind, cmd.army, levels, skills),
+          version: DEN_VERSION,
+        }),
         iso(now),
         iso(due),
       ],

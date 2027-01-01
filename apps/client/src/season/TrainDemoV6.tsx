@@ -1,5 +1,5 @@
 /**
- * Development only (`?trainv6=1`, optional `&sheet=upgrades`, `&load=empty|mid|full`, `&poor=1`, `&era=1`): the Combat V6 training
+ * Development only (`?trainv6=1`, optional `&sheet=upgrades`, `&skills=1`, `&load=empty|mid|full`, `&poor=1`, `&era=1`): the Combat V6 training
  * tab and the upgrade sheet against an in-memory stand-in for the server (a stubbed `fetch` for `/api/rooms/demo/…`),
  * so both can be driven in a browser with no database. Never shipped: main.tsx only reads the parameter in DEV.
  */
@@ -8,12 +8,16 @@ import {
   V6_TRAIN,
   V6_UNITS,
   V6_UNIT_NAMES,
+  pickSkill,
+  picksOf,
   planUpgrade,
   realMs,
   trainCost,
   trainMs,
   type KingdomEconomyView,
   type MapViewRegion,
+  type SkillId,
+  type SkillPicks,
   type V6Unit,
 } from '@mamalik/shared';
 import { levelsState, refreshLevels, setLevelsState, subscribeLevels } from '../formation/levelsV6.ts';
@@ -25,6 +29,7 @@ import { trainBlocksV6, type TrainV6Ui } from './trainCardV6.ts';
 import type { TrainUi } from './trainCard.ts';
 import { BARRACKS_MAX } from './trainV6.ts';
 import { upgradeSheetV6 } from './upgradeCardV6.ts';
+import { skillSheet } from '../skills/pick.ts';
 
 const json = (o: unknown, status = 200) =>
   new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
@@ -68,6 +73,9 @@ export function TrainDemoV6({ params }: { params: URLSearchParams }) {
   const [count, setCount] = useState(5);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [upOpen, setUpOpen] = useState(params.get('sheet') === 'upgrades');
+  /** `&skills=1`: Sanad's two places, and the page of one. */
+  const [picks, setPicks] = useState<SkillPicks[]>([]);
+  const [skillAt, setSkillAt] = useState<{ unit: V6Unit; slot: number; sure: SkillId | null } | null>(null);
   const [toast, setToast] = useState<{ id: number; text: string; kind: 'info' | 'good' | 'bad' } | null>(
     null,
   );
@@ -205,7 +213,31 @@ export function TrainDemoV6({ params }: { params: URLSearchParams }) {
           ...(toast ? { toast } : {}),
         }}
       />
-      {upOpen && (
+      {upOpen && skillAt && (
+        <PanelCanvas
+          mode="modal"
+          label="مهارات الشخصية"
+          model={skillSheet({
+            ...skillAt,
+            all: picks,
+            level: s.levels[skillAt.unit] ?? 1,
+            busy: false,
+            onSure: (sure) => setSkillAt({ ...skillAt, sure }),
+            onPick: (skill) => {
+              const got = pickSkill(
+                picksOf(picks, skillAt.unit),
+                s.levels[skillAt.unit] ?? 1,
+                skillAt.slot,
+                skill,
+              );
+              if (got.ok) setPicks([got.picks]);
+              setSkillAt(null);
+            },
+            close: () => setSkillAt(null),
+          })}
+        />
+      )}
+      {upOpen && !skillAt && (
         <PanelCanvas
           mode="modal"
           label="تطوير الجنود"
@@ -216,6 +248,9 @@ export function TrainDemoV6({ params }: { params: URLSearchParams }) {
               levels: s.levels,
               upgrade: s.upgrade,
               busy: false,
+              ...(params.get('skills') === '1'
+                ? { skills: { all: picks, open: (unit, slot) => setSkillAt({ unit, slot, sure: null }) } }
+                : {}),
               onStart: (u) => {
                 const lv = s.levels[u] ?? 1;
                 const plan = planUpgrade({ combatV6: true, unit: u, level: lv, running: !!s.upgrade });

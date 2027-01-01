@@ -39,6 +39,7 @@ import { kingdomClock } from './clock.ts';
 import { readCorridors } from './powers.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 import { returnTries, spendTries, winTries } from './tries.ts';
+import { readSkills } from './skills.ts';
 import { readUnitLevels } from './unitLevels.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
@@ -177,6 +178,7 @@ export async function startCorridor(
       door,
       cmd.army,
       levels,
+      await readSkills(tx, kingdomId),
       last
         ? {
             // The same for the whole room, so that they can tell each other.

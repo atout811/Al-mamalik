@@ -80,6 +80,7 @@ describe('schema v2', () => {
       'garrisons',
       'inbox_items',
       'kingdom_corridors',
+      'kingdom_skills',
       'kingdom_tries',
       'kingdom_unit_levels',
       'kingdoms',

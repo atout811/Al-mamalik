@@ -57,6 +57,8 @@ const { values } = parseArgs({
     powers: { type: 'boolean' },
     /** Every kingdom starts with the first soldiers in its capital. */
     soldiers: { type: 'boolean' },
+    /** With --assault: each character keeps two skills of its own, two of four. */
+    skills: { type: 'boolean' },
     /** With --powers: every kingdom has all four from the start, to see them in battles. */
     'all-powers': { type: 'boolean' },
     /** Resources come from playing: the camps, the chest, half of the production. */
@@ -185,6 +187,7 @@ try {
       values.beasts ?? false,
       values.powers ?? false,
       values.soldiers ?? false,
+      values.skills ?? false,
     );
     seasonId = started.season?.id;
     if (!seasonId) throw new Error('season did not start');

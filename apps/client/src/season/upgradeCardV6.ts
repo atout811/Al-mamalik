@@ -6,16 +6,19 @@
  */
 import {
   V6_UNIT_NAMES,
+  picksOf,
   unitsAtSeasonTime,
   type EraSeason,
   realMs,
   type KingdomEconomyView,
+  type SkillPicks,
   type StockResource,
   type V6Unit,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { drawFighterToken } from '../formation/fighterToken.ts';
 import type { RunningUpgradeV6, UnitLevelsV6 } from '../formation/levelsV6.ts';
+import { SLOTS_H, drawSlots, hasSkills } from '../skills/pick.ts';
 import { kitText, setKitText } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { costLine, everySecond, rowButton } from './buildUi.ts';
@@ -40,6 +43,8 @@ export interface UpgradeSheetOpts {
   upgrade: RunningUpgradeV6 | null;
   busy: boolean;
   color?: number;
+  /** Only in a season whose characters learn: what is picked, and the way to a place. */
+  skills?: { readonly all: readonly SkillPicks[]; readonly open: (unit: V6Unit, slot: number) => void };
   onStart: (unit: V6Unit) => void;
   onExplain: (text: string) => void;
   close: () => void;
@@ -55,15 +60,31 @@ function rows(o: UpgradeSheetOpts): Block {
   >;
   const units = unitsAtSeasonTime(o.season, o.now);
   const list = upgradeRows(o.levels, o.upgrade, have, o.now).filter((row) => units.includes(row.unit));
+  const { skills } = o;
+  const learns = (r: UpgradeRow) => !!skills && hasSkills(r.unit);
+  const tall = list.map((r) => ROW_H + (learns(r) ? SLOTS_H : 0));
+  const top = tall.map((_, i) => tall.slice(0, i).reduce((n, h) => n + h + GAP, 0));
+  const picked = skills?.all.map((p) => `${p.unit}${p.picks.join('.')}${p.changes}`).join() ?? '-';
   const runName = o.upgrade ? V6_UNIT_NAMES[o.upgrade.unit].nameAr : null;
   return {
     k: 'custom',
-    h: list.length * (ROW_H + GAP) - GAP,
-    sig: `v6up:${list.map((r) => `${r.unit}${r.level}${r.state}`).join()}:${o.upgrade?.completesAt ?? 0}:${o.busy ? 1 : 0}`,
+    h: tall.reduce((n, h) => n + h + GAP, -GAP),
+    sig: `v6up:${list.map((r) => `${r.unit}${r.level}${r.state}`).join()}:${o.upgrade?.completesAt ?? 0}:${o.busy ? 1 : 0}:${picked}`,
     draw: ({ scene, parent, w, scrolled }) => {
       const ticks: (() => void)[] = [];
       list.forEach((r: UpgradeRow, i) => {
-        const card = frame(scene, i * (ROW_H + GAP), w, ROW_H, r.state === 'running');
+        const card = frame(scene, top[i] ?? 0, w, tall[i] ?? ROW_H, r.state === 'running');
+        if (skills && learns(r))
+          card.add(
+            drawSlots(scene, {
+              picks: picksOf(skills.all, r.unit).picks,
+              level: r.level,
+              w,
+              y: ROW_H - 8,
+              scrolled,
+              onTap: (slot) => skills.open(r.unit, slot),
+            }),
+          );
         const tok = drawFighterToken(scene, r.unit, r.level, { r: 17, badge: false });
         tok.setPosition(w - 30, 34);
         card.add(tok);
@@ -75,8 +96,8 @@ function rows(o: UpgradeSheetOpts): Block {
         const infoW = tx - 124;
         const info = kitText(scene, tx, 68, '', { size: 12, bold: true, color: '#7a5208' }).setOrigin(1, 0.5);
         card.add(info);
-        const top = r.state === 'max';
-        const total = kitText(scene, top ? tx : w - 14, top ? 70 : 109, upgradeTotalText(r), {
+        const most = r.state === 'max';
+        const total = kitText(scene, most ? tx : w - 14, most ? 70 : 109, upgradeTotalText(r), {
           size: 12,
           bold: true,
         }).setOrigin(1, 0.5);

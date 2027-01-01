@@ -17,6 +17,7 @@ import {
   MarketTradeCommand,
   CastlePowerCommand,
   TrainBatchCommand,
+  PickSkillCommand,
   UpgradeUnitCommand,
   BuildSlotCommand,
   DemolishSlotCommand,
@@ -87,6 +88,7 @@ import {
   startMarch,
 } from './services/march.ts';
 import { cancelTrain, orderTrain } from './services/train.ts';
+import { orderSkill } from './services/skills.ts';
 import { orderUpgrade, readRunningUpgrade, readUnitLevels } from './services/unitLevels.ts';
 import { openChest } from './services/chests.ts';
 import { sendExpedition } from './services/expedition.ts';
@@ -176,6 +178,8 @@ export interface AppDeps {
   readonly powers?: boolean;
   /** Every kingdom starts with `ECONOMY_START.soldiers` in its capital (2027-01-01). Real rooms: `LIVE_SEASON`. */
   readonly startSoldiers?: boolean;
+  /** With `assault`: each character keeps two skills of its own (2027-01-01). Real rooms: `LIVE_SEASON`. */
+  readonly skills?: boolean;
   readonly mapSeed?: () => string;
   /** Secret battle seeds (tests inject a fixed one). */
   readonly newSeed?: () => string;
@@ -364,6 +368,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         deps.beasts,
         deps.powers,
         deps.startSoldiers,
+        deps.skills,
       ),
     };
   });
@@ -587,6 +592,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   // Combat V6: raise a unit type's kingdom-wide level by one (cost and time from config).
   app.post('/rooms/:roomId/units/upgrade', (req) =>
     buildRoute(req, (k, at) => orderUpgrade(deps.db, k, UpgradeUnitCommand.parse(req.body).unit, at)),
+  );
+
+  // One of a character's skills, for the rest of the season (BAL-02).
+  app.post('/rooms/:roomId/units/skill', (req) =>
+    politicsRoute(req, (k, at) => orderSkill(deps.db, k, PickSkillCommand.parse(req.body), at)),
   );
 
   // A prize that did not fit: the storehouse takes what it can now.

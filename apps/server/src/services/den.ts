@@ -15,6 +15,7 @@ import type { Queryable } from '../db.ts';
 import type { FoughtDen } from './assaultHold.ts';
 import { aidInBattle } from './aid.ts';
 import { resolveArmyAttackV6 } from './formationsV6.ts';
+import { readSkills } from './skills.ts';
 import { readUnitLevels } from './unitLevels.ts';
 
 /** Lands it took beyond the ones it began with, without `but`: held now, or with an army on its way to them. */
@@ -89,10 +90,16 @@ export async function readDenSetup(
           },
         ]
       : [];
+  const skills = await readSkills(tx, army.kingdom_id);
   const troops = new Map<den.Squad, den.Recruit>();
   for (const s of squads) {
     const squad = den.DEN_SQUAD[s.unit];
-    troops.set(squad, { squad, men: (troops.get(squad)?.men ?? 0) + s.count, level: s.level });
+    troops.set(squad, {
+      squad,
+      men: (troops.get(squad)?.men ?? 0) + s.count,
+      level: s.level,
+      ...(skills[s.unit] ? { skills: skills[s.unit] } : {}),
+    });
   }
   const own = den.SQUADS.flatMap((s) => troops.get(s) ?? []);
   return {
