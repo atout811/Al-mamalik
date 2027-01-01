@@ -69,21 +69,20 @@ export const seasonMapMaker: MapMaker = generateSeasonMap;
 export const kingdomsMapMaker: MapMaker = generateKingdomsMap;
 /** Islands and bridges from 10 players up, the kingdoms map below that. */
 export const islandsMapMaker: MapMaker = generateIslandsMap;
-/** Districts between rivers, 3 to 20 players. Next season's map; not in `LIVE_SEASON` yet. */
+/** Districts between rivers, 3 to 20 players: the map of new seasons since 2027-01-01. */
 export const districtsMapMaker: MapMaker = generateDistrictsMap;
 
-/** What a new season in a real room gets (owner decisions, 2026-12-23): the islands map, castle, towers and eras. */
+/** What a new season in a real room gets. Hesham opened the districts map, the assault and the den on 2027-01-01. */
 export const LIVE_SEASON = {
-  makeMap: islandsMapMaker,
+  makeMap: districtsMapMaker,
   landmarks: true,
   eras: true,
   battleKit: true,
   battlePlan: true,
   warRules: true,
-  /** Built 2026-12-31, closed until Hesham opens it. */
-  assault: false,
-  /** Built 2026-12-31, only with `assault`; closed until Hesham opens it. */
-  den: false,
+  assault: true,
+  /** Only with `assault`. */
+  den: true,
 } as const;
 
 /** Writes the plan's regions, roads, sites, slots and bandits; returns the new region ids by plan index. */
@@ -452,7 +451,7 @@ export async function readSeasonMap(
       ? await densInSight(
           db,
           kingdomId,
-          regions.filter((r) => !r.owner_kingdom_id && visible.has(r.id)),
+          regions.filter((r) => !r.owner_kingdom_id && inView.has(r.id)),
           now,
         )
       : new Map<string, DenView>();

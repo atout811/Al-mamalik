@@ -64,13 +64,15 @@ Next season's decisions live in [al-mamalik-version-2.md](al-mamalik-version-2.m
   for the attacker. New seasons also drop the defender's free 8% damage of 2026-12-21. Neither is built into `main` yet.
 - 2026-12-31 · Battles over land are led by hand: the assault. The three-lane battle and the slingshot were dropped. The owner makes his
   own paths with a limited number of wall pieces on set places, and places his traps and tower himself; not a design for every region.
-  An army that arrives waits one hour for its player, then attacks by itself. For new seasons only, and not switched on yet.
+  An army that arrives waits one hour for its player, then attacks by itself. For new seasons only.
 - 2026-12-31 · Going home from an assault or a den without the land costs half of the soldiers who still stand.
 - 2026-12-31 · The ruins are gone, from the game and from the code, with the relics, charges and free traps that were won there. Old
   replays still show a relic by its name.
 - 2026-12-31 · Free land is held by a bandits' den, stormed in turns and led by hand. Bandits answer each blow, the den changes, and it grows
-  with the attacker's kingdom. Merged behind a flag; no season starts until everything is finished. Holding a gate shut with the thumb and
+  with the attacker's kingdom. Holding a gate shut with the thumb and
   a target that sways were turned down.
+- 2027-01-01 · The districts map, the assault and the den are open for new seasons. All of it is tried in one season with the rest of the
+  changes, and no season starts until everything is finished.
 - 2026-12-26 · The scorpion event ran in the trial season with one attack an hour. It is not a rule of every season.
 
 ## Politics and score
