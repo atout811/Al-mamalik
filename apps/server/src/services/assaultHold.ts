@@ -18,6 +18,7 @@ import { aidInBattle } from './aid.ts';
 import { armyUnits, regionTroops } from './armyRoster.ts';
 import { seasonClock } from './clock.ts';
 import { enqueuePush } from './push.ts';
+import { readSkills } from './skills.ts';
 import { readUnitLevels } from './unitLevels.ts';
 
 export const ASSAULT_EVENT = 'assault_due';
@@ -196,11 +197,13 @@ export async function readSetup(
     attack: {
       army: assault.pick(onlyV6(await armyUnits(tx, armyId))),
       levels: await readUnitLevels(tx, army.kingdom_id),
+      skills: await readSkills(tx, army.kingdom_id),
       ally: await allyOf(tx, 'attack', army.leg_id, at),
     },
     defence: {
       army: assault.pick(onlyV6(await regionTroops(tx, regionId))),
       levels: region.owner ? await readUnitLevels(tx, region.owner) : {},
+      skills: region.owner ? await readSkills(tx, region.owner) : {},
       ally: region.owner ? await allyOf(tx, 'defence', regionId, at) : null,
     },
   };

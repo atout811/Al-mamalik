@@ -5,6 +5,7 @@ import { DEN, DEN_UNIT, type Squad } from '../config/den.ts';
 import { STOCK_RESOURCES, type StockCost, type StockResource } from '../config/economy.ts';
 import { OrdersSchema, replay, type Order, type Setup } from '../battle/den/orders.ts';
 import { crew, newStage, outcome, type Muster, type Raid, type Stage } from '../battle/den/rules.ts';
+import type { Skills } from '../config/skills.ts';
 import type { UnitLevels } from '../training/unitLevels.ts';
 
 /** One pool of tries for every side quest: what was there at `at`, and the rest comes back with time. */
@@ -156,10 +157,15 @@ export const campSetup = (
   kind: CampKind,
   army: readonly { readonly squad: Squad; readonly men: number }[],
   levels: UnitLevels,
+  skills: Skills = {},
 ): Setup => ({
   shape: { road: 'towers', entry: 'gate', yard: 'ring' },
   size: 0,
-  troops: army.map((t) => ({ ...t, level: levels[DEN_UNIT[t.squad]] ?? 1 })),
+  troops: army.map((t) => ({
+    ...t,
+    level: levels[DEN_UNIT[t.squad]] ?? 1,
+    ...(skills[DEN_UNIT[t.squad]] ? { skills: skills[DEN_UNIT[t.squad]] } : {}),
+  })),
   stage: stageOfCamp(goal, kind),
 });
 

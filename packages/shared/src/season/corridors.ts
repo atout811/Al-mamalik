@@ -7,6 +7,7 @@ import { STOCK_RESOURCES, type StockCost, type StockResource } from '../config/e
 import { CORRIDOR, POWER_IDS, type DoorKind, type PowerId } from '../config/powers.ts';
 import type { Coat, Limb } from '../config/scorpion.ts';
 import { V6_START_LEVEL } from '../config/v6Units.ts';
+import type { Skills } from '../config/skills.ts';
 import type { UnitLevels } from '../training/unitLevels.ts';
 import { CampArmySchema } from './camps.ts';
 import type { CorridorView } from './powers.ts';
@@ -95,6 +96,7 @@ export function corridorSetup(
   d: Door,
   army: OpenCorridorCommand['army'],
   levels: UnitLevels,
+  skills: Skills,
   beast?: { readonly coats: Readonly<Record<Limb, Coat>>; readonly health: number },
 ): Setup {
   return {
@@ -104,6 +106,7 @@ export function corridorSetup(
     troops: army.map((t) => ({
       ...t,
       level: (levels[DEN_UNIT[t.squad]] ?? 1) + (t.squad === d.hero ? CORRIDOR.doors.hero.levels : 0),
+      ...(skills[DEN_UNIT[t.squad]] ? { skills: skills[DEN_UNIT[t.squad]] } : {}),
     })),
     ...(d.kind === 'risk' ? { risk: CORRIDOR.doors.risk.harm } : {}),
     ...(beast ?? {}),
