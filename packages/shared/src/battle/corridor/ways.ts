@@ -1,9 +1,10 @@
 /** The corridors that are built, by the power at their end. `CORRIDOR.built` says which of them can be walked. */
 import type { PowerId } from '../../config/powers.ts';
 import type { Way, Ways } from './engine.ts';
+import { netWay } from './net.ts';
 import { stormWay } from './storm.ts';
 
-export const WAYS: Ways = { storm: stormWay };
+export const WAYS: Ways = { storm: stormWay, net: netWay };
 export function wayOf(power: PowerId): Way {
   const way = WAYS[power];
   if (!way) throw new Error(`no such corridor yet: ${power}`);

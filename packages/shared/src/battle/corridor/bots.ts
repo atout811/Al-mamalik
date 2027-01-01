@@ -23,7 +23,9 @@ import { BEAST_STAGE, resultOf, VERSION, type Order, type Result, type Setup } f
 import { wayOf } from './ways.ts';
 import type { PowerId } from '../../config/powers.ts';
 
-export type Mind = 'watches' | 'blind' | 'random' | 'middle';
+export type Mind = 'watches' | 'blind' | 'random' | 'middle' | 'misreads';
+/** `misreads` watches too, and takes the signs for something else this often, where there are any. */
+const WRONG = 0.3;
 type Rng = her.Rng;
 
 /** Tries each move a few times with other dice, and takes the best. */
@@ -93,19 +95,21 @@ export function leadStage(setup: Setup, seed: number, hand: denBots.Hand, mind: 
       continue;
     }
     const mid = every.filter((a) => a[1] === 'mid');
+    const sees = mind === 'watches' || mind === 'misreads';
+    const wrong = mind === 'misreads' && !!habits.misread && rng() < WRONG;
+    const seen: Walk = wrong ? { ...w, x: habits.misread?.(w, rng) ?? w.x } : w;
     const act = choose(
       mind === 'middle' && mid.length ? mid : every,
       mind,
       (a, s) => {
-        const copy: Walk = structuredClone(w);
+        const copy: Walk = structuredClone(seen);
         // The raid carries its own dice: another roll for a look ahead.
         (copy.d as { seed: number }).seed = s;
         const r = her.seeded(s);
-        const does = (o: den.Order) =>
-          void (mind === 'watches' ? obeyStage(way, copy, o) : den.obey(copy.d, o));
+        const does = (o: den.Order) => void (sees ? obeyStage(way, copy, o) : den.obey(copy.d, o));
         does(orderOf(copy.d, a, hand, r));
         if (copy.d.theirs && !outcome(copy.d)) does(shields(copy.d, hand, r));
-        return stand(copy.d) + (mind === 'watches' ? (habits.eye?.(copy) ?? 0) : 0);
+        return stand(copy.d) + (sees ? (habits.eye?.(copy) ?? 0) : 0);
       },
       rng,
     );
@@ -164,17 +168,17 @@ export function leadBeast(setup: Setup, seed: number, hand: herBots.Hand, mind: 
       give({ do: 'leave' });
       continue;
     }
+    const sees = mind === 'watches' || mind === 'misreads';
     const act = choose(
       every,
       mind,
       (a, s) => {
         const copy = copyOf(h, s);
         const r = her.seeded(s + 1);
-        const does = (o: scorpion.Order) =>
-          void (mind === 'watches' ? obeyBeast(way, copy, o) : scorpion.obey(copy, o));
+        const does = (o: scorpion.Order) => void (sees ? obeyBeast(way, copy, o) : scorpion.obey(copy, o));
         does(herBots.blow(copy.d, hand, a, r));
         if (copy.attack) does(herBots.shields(copy.d, copy.attack, hand, r));
-        return facing(copy.d) + (mind === 'watches' ? (way.habits.eyeHer?.(copy) ?? 0) : 0);
+        return facing(copy.d) + (sees ? (way.habits.eyeHer?.(copy) ?? 0) : 0);
       },
       rng,
     );
