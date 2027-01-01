@@ -15,6 +15,7 @@ import {
   standingArmies,
   stateIcon,
 } from './armyView.ts';
+import { setSeasonClock } from './seasonClock.ts';
 
 const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 11, 4, 12);
@@ -101,6 +102,12 @@ describe('armyRingOptions', () => {
     const opts = armyRingOptions(map([a]), a);
     expect(opts.map((o) => o.id)).toEqual(['move', 'attack', 'split', 'formation']);
     expect(opts.every((o) => !o.blocked)).toBe(true);
+  });
+  it('has no formation where battles are led by hand', () => {
+    const a = army('1');
+    setSeasonClock({ season: { assault: true } as SeasonMapView['season'] });
+    expect(armyRingOptions(map([a]), a).map((o) => o.id)).toEqual(['move', 'attack', 'split']);
+    setSeasonClock({ season: {} as SeasonMapView['season'] });
   });
   it('adds merge only when another army of mine stands in the same region', () => {
     const a = army('1');

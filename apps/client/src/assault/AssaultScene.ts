@@ -6,6 +6,7 @@ import { drawArena } from '../replayV6/arenaArt.ts';
 import { RANKS_ATLAS_NAME } from '../replayV6/ranksCanvas.ts';
 import { FEET, soldierFrameId, soldierTexture } from '../replayV6/soldierArt.ts';
 import { gameNow } from '../season/gameClock.ts';
+import { guideHand } from '../ui/kit/guideSpot.ts';
 import { COLORS, kitPanel, kitText, setKitText } from '../ui/kit/index.ts';
 import { play, prepare, setBattleMusic } from '../ui/sound.ts';
 import { Clock, linear } from './clock.ts';
@@ -39,6 +40,7 @@ import {
 } from './engine.ts';
 import type { Fight } from './fight.ts';
 import { banner, Land } from './land.ts';
+import { lessonStep, type LessonStep } from './lesson.ts';
 import { loadAssault, readyAssault } from './load.ts';
 import { plate } from './plate.ts';
 import { POWER_ABOUT, POWER_NAME, POWER_SHORT, powerIcon } from '../powers/words.ts';
@@ -119,6 +121,9 @@ export class AssaultScene extends Phaser.Scene {
   private shotAt = new Map<number, number>();
   private stirred = new Set<number>();
   private said = { text: '', until: 0 };
+  /** What Sanad asks for now, in the training battle, and the hand that shows it. */
+  private asked: LessonStep | null = null;
+  private finger: Phaser.GameObjects.Container | null = null;
 
   constructor() {
     super('assault');
@@ -141,7 +146,7 @@ export class AssaultScene extends Phaser.Scene {
     this.h = this.scale.height / zoom;
     this.cameras.main.setOrigin(0, 0).setZoom(zoom).setBackgroundColor('#1c120b');
     this.clock = new Clock();
-    this.battle = this.army = this.aim = this.land = this.gift = this.sign = null;
+    this.battle = this.army = this.aim = this.land = this.gift = this.sign = this.asked = null;
     this.leaving = 0;
     this.picked = null;
     this.cards = [];
@@ -235,6 +240,7 @@ export class AssaultScene extends Phaser.Scene {
       },
     });
     this.deal();
+    this.finger = this.fight.lesson ? guideHand(this, 1.3) : null;
     const theirs = setup.plan.power?.id;
     if (!this.orders.length && !this.watched)
       this.say(theirs ? `دفاعهم معاه قدرة: ${POWER_NAME[theirs]}` : LAND_LINE[setup.terrain], 5000);
@@ -492,6 +498,8 @@ export class AssaultScene extends Phaser.Scene {
     const b = this.battle;
     if (!b || !this.army) return;
     this.real += delta;
+    this.asked = this.fight.lesson && b.won === null ? lessonStep(b, this.picked === 'power' ? null : this.picked) : null;
+    this.clock.paused = this.asked?.waits === true;
     const dt = this.clock.step(delta);
     // The land waits until the first squad is in: he looks at it for as long as he likes.
     const begun = this.watched || b.squads.some((s) => s.mine);
@@ -522,6 +530,7 @@ export class AssaultScene extends Phaser.Scene {
     this.drawHud();
     this.drawCards();
     this.drawGift();
+    this.drawFinger();
     this.shake = Math.max(0, this.shake - delta / 30);
     const jolt = () => (Math.random() - 0.5) * this.shake;
     this.world.setPosition(jolt(), jolt());
@@ -698,6 +707,20 @@ export class AssaultScene extends Phaser.Scene {
     }
   }
 
+  /** The hand of the training battle, where the next touch goes. */
+  private drawFinger(): void {
+    const { finger, asked } = this;
+    if (!finger) return;
+    const at = asked?.at ?? null;
+    finger.setVisible(at !== null && !this.aim);
+    if (at === null) return;
+    const card = this.cards.find((c) => c.id === at);
+    const p = card
+      ? { x: card.x, y: this.h - FOOT + 60 }
+      : this.px(FIELD.wide / 2, (FIELD.drop.from + FIELD.drop.to) / 2);
+    finger.setPosition(p.x, p.y + 5 * Math.sin(this.real / 160));
+  }
+
   private put(t: Phaser.GameObjects.Text, words: string): void {
     if (t.getData('words') === words) return;
     t.setData('words', words);
@@ -724,11 +747,13 @@ export class AssaultScene extends Phaser.Scene {
       this.hint,
       this.watched
         ? this.fight.title
-        : this.real < this.said.until
-          ? this.said.text
-          : b.squads.some((s) => s.mine)
-            ? ' '
-            : (this.hurry() ?? 'حط صباعك على الأرض شوف هتمشي فين، وارفعه تنزل'),
+        : this.asked
+          ? this.asked.text
+          : this.real < this.said.until
+            ? this.said.text
+            : b.squads.some((s) => s.mine)
+              ? ' '
+              : (this.hurry() ?? 'حط صباعك على الأرض شوف هتمشي فين، وارفعه تنزل'),
     );
   }
 
@@ -770,7 +795,7 @@ export class AssaultScene extends Phaser.Scene {
         fx.put(FX.splinters, p.x, p.y - 8, { size: 96, grow: 1.4, life: 700 });
         fx.dust(p.x, p.y, 9, 90, 40);
         word(this.fight.owner ? 'البوابة وقعت!' : 'البوابة معاك!', !this.fight.owner, 28);
-        if (!this.watched) this.say('تقدر تنزّل فرقك من جوه البوابة', 3500);
+        if (!this.watched && b.hand.length) this.say('تقدر تنزّل فرقك من جوه البوابة', 3500);
         break;
       case 'wall':
         play('breach');
@@ -1120,8 +1145,9 @@ export class AssaultScene extends Phaser.Scene {
     const { owner, back, mode } = this.fight;
     play(b.won !== owner ? 'win' : 'lose');
     this.add.rectangle(0, 0, W, this.h, 0x160804, 0.6).setOrigin(0).setInteractive();
-    const list = facts(b, owner);
-    const again = mode !== 'play';
+    const list = this.fight.lesson ? [{ text: 'في الموسم جيشك هيستناك ساعة', good: true }] : facts(b, owner);
+    // The training is over once it is won; lost, he is asked to try again.
+    const again = mode !== 'play' && !(this.fight.lesson && b.won);
     const tall = (again ? 330 : 296) + list.length * 28;
     const y = (this.h - tall) / 2;
     kitPanel(this, 14, y, W - 28, tall, 'paper');

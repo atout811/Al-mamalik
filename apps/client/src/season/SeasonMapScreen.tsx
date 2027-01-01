@@ -541,7 +541,6 @@ export function SeasonMapScreen({
     open: (assaultId: string) => void;
     watch: (battle: BattleReplayView, role: 'attacker' | 'defender' | null) => void;
     defend: (regionId: string) => void;
-    practise: (army: assault.Army) => void;
   } | null>(null);
   const openReplay = useCallback(
     (battleId: string, viewer?: SimSideId, why = false) => {
@@ -1657,7 +1656,6 @@ export function SeasonMapScreen({
     open: openAssault,
     watch: assaults.watch,
     defend: (id) => void assaults.defend(id),
-    practise: assaults.practise,
   };
   const assaultView = map.assaults?.find((a) => a.id === assaultId && a.role === 'attacker');
   const waitingSheet = (view: AssaultView) => {
@@ -3161,7 +3159,7 @@ export function SeasonMapScreen({
           {
             k: 'row' as const,
             title: 'معركة تدريب',
-            subtitle: 'اتعلم ترتّب جيشك مع سند، من غير خسارة',
+            subtitle: 'اقتحم أرض مع سند، من غير خسارة',
             value: '‹',
             h: 64,
             onTap: () => {
@@ -3530,14 +3528,9 @@ export function SeasonMapScreen({
   const guideStepRef = useRef(guideStep);
   guideStepRef.current = guideStep;
   const openTraining = useCallback(() => {
-    if (mapRef.current.season.assault) {
-      markGuide({ battle: true });
-      assaultRef.current?.practise(assault.ARMY);
-      return;
-    }
     setArenaOpen(true);
     nav.open('arena');
-  }, [nav, markGuide]);
+  }, [nav]);
   const onGuideTap = useCallback(() => {
     const step = guideStepRef.current;
     if (!step) return;

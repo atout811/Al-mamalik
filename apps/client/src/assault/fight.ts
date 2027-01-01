@@ -3,6 +3,8 @@ import type { Order, Setup } from './engine.ts';
 /** One battle on the screen: played against the server, watched again, or tried on the player's own land. */
 export interface Fight {
   readonly mode: 'play' | 'watch' | 'try';
+  /** Sanad leads him through it, one thing at a time. */
+  readonly lesson?: true;
   readonly setup: Setup;
   readonly seed: number;
   /** What was already done in it: all of it, when it is watched. */

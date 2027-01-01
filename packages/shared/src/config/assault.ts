@@ -2,6 +2,7 @@
  * Numbers of the assault (owner decisions 2026-12-30 and 31): the battle an attacker plays by hand on land its owner
  * prepared. Only seasons with `config.assault` use them. Measured with attackers led by the computer, not yet by people.
  */
+import type { RanksCounter } from './countersRanks.ts';
 import type { V6xTerrain, V6xType } from './battleSimHex.ts';
 
 /** Raise it with every change here or in `battle/assault/`: a stored battle is played again only by the rules it had. */
@@ -116,4 +117,18 @@ export const ASSAULT_KINDS: Record<
   archer: { hp: 68, dps: 7, speed: 7, range: 28, sees: 28, versus: { shieldbearer: 0.45, swordsman: 1.2 } },
   sapper: { hp: 70, dps: 2, speed: 6.5, range: 23, sees: 23, versus: {} },
   hakim: { hp: 75, dps: 1, speed: 7, range: 17, sees: 0, versus: {} },
+};
+
+/**
+ * Who beats whom in the assault, as shown to players: the same number of men, one kind against one kind on bare land.
+ * Measured, not wished for; `counters.test.ts` measures it again.
+ */
+export const ASSAULT_COUNTERS: Readonly<Record<V6xType, RanksCounter>> = {
+  shieldbearer: { beats: ['archer'], losesTo: ['swordsman', 'halberdier'] },
+  swordsman: { beats: ['shieldbearer', 'halberdier'], losesTo: ['cavalry'] },
+  halberdier: { beats: ['cavalry', 'shieldbearer'], losesTo: ['swordsman'] },
+  cavalry: { beats: ['archer', 'sapper', 'swordsman'], losesTo: ['halberdier'] },
+  archer: { beats: [], losesTo: ['cavalry', 'shieldbearer'] },
+  sapper: { beats: [], losesTo: ['cavalry', 'swordsman'] },
+  hakim: { beats: [], losesTo: ['cavalry'] },
 };
