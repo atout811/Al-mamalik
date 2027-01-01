@@ -16,7 +16,8 @@ import { drawFighterToken } from '../formation/fighterToken.ts';
 import { everySecond } from '../season/buildUi.ts';
 import { countdown } from '../season/economyView.ts';
 import { gameNow } from '../season/gameClock.ts';
-import { regionTabsGeometry, type RegionTab } from '../season/regionBuildCard.ts';
+import { defenceLabel, regionTabsGeometry, type RegionTab } from '../season/regionBuildCard.ts';
+import { seasonByHand } from '../season/seasonClock.ts';
 import { gridRects } from '../season/trainCardV6.ts';
 import { COLORS, WORLD, kitText, setKitText } from '../ui/kit/index.ts';
 import type { Block, PanelModel, PanelSpot } from '../ui/panel/blocks.ts';
@@ -232,8 +233,10 @@ export function regionHint(
     );
   }
 
-  if (step.id === 'defence')
-    return at('formation', buttonAt(blocks, 'رتّب تشكيلة الدفاع'), 'دوس «رتّب تشكيلة الدفاع».');
+  if (step.id === 'defence') {
+    const label = defenceLabel(seasonByHand());
+    return at('formation', buttonAt(blocks, label), `دوس «${label}».`);
+  }
 
   const order = step.order;
   if (!order) return null;

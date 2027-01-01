@@ -21,7 +21,13 @@ import { dangerChip } from './buildUi.ts';
 import { denCard } from './denCard.ts';
 import type { LandmarkCard } from './landmarkCard.ts';
 import { arrivalText, type AttackOption } from './marchView.ts';
-import { buildTabBlocks, regionTabsBar, type RegionBuildUi, type RegionTab } from './regionBuildCard.ts';
+import {
+  buildTabBlocks,
+  defenceLabel,
+  regionTabsBar,
+  type RegionBuildUi,
+  type RegionTab,
+} from './regionBuildCard.ts';
 import {
   COLOR_FACTION,
   ensureSiteTextures,
@@ -317,7 +323,7 @@ export function regionCardModel(
         if (train.onFormation) {
           blocks.push({
             k: 'button',
-            label: map.season.assault ? 'جهّز دفاع الأرض' : 'رتّب تشكيلة الدفاع',
+            label: defenceLabel(map.season.assault === true),
             color: 'blue',
             onTap: train.onFormation,
           });
