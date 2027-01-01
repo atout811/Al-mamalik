@@ -495,7 +495,9 @@ it('the trial is one battle; a power that was won stays', async () => {
   await db.query('update kingdom_corridors set tried_at = now()');
   await walk(kA, 'reaper', 5);
   const one = await atBorder();
-  expect((await post('assaults/start', { assaultId: one.id, power: 'net' })).json().error).toBe('power_locked');
+  expect((await post('assaults/start', { assaultId: one.id, power: 'net' })).json().error).toBe(
+    'power_locked',
+  );
   const o = (await post('assaults/start', { assaultId: one.id, power: 'reaper' })).json() as AssaultOpening;
   expect(o.setup.attack.power).toBe('reaper');
   expect((await corridor('reaper'))?.tried).toBe(false);

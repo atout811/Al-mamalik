@@ -57,7 +57,7 @@ export interface Setup {
 const id = z.number().int().min(0).max(15);
 const at = z.enum(['left', 'mid', 'right']);
 const grade = z.enum(['perfect', 'ok', 'miss']);
-const OrderSchema = z.discriminatedUnion('do', [
+export const OrderSchema = z.discriminatedUnion('do', [
   /** A blow timed by hand: three beats, or one. */
   z.strictObject({ do: z.literal('hit'), id, at, grades: z.array(grade).min(1).max(3) }),
   /** Held for so many ms, shot at so many times meanwhile, and let go; `part` null: into the sand. */

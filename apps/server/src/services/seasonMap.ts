@@ -7,6 +7,7 @@ import { REGION_TROOPS_SQL } from './armyRoster.ts';
 import { readAssaults } from './assault.ts';
 import { densInSight } from './den.ts';
 import { readCorridors } from './powers.ts';
+import { readCorridorNow } from './corridor.ts';
 import { randomUUID } from 'node:crypto';
 import {
   clockOf,
@@ -646,7 +647,10 @@ export async function readSeasonMap(
       ? { assaults: await readAssaults(db, kingdomId) }
       : {}),
     ...(kingdomId && seasonHasPowers(calendar?.config)
-      ? { corridors: await readCorridors(db, kingdomId) }
+      ? {
+          corridors: await readCorridors(db, kingdomId),
+          corridorNow: await readCorridorNow(db, kingdomId),
+        }
       : {}),
     rank: ranking && kingdomId ? rankOf(ranking, kingdomId) : null,
     ...(ranking && kingdomId && (await seasonIsCombatV6(db, season.id))

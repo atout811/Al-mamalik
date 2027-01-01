@@ -1,12 +1,9 @@
 /** The powers as a season's rule (owner's idea 2026-12-31): how far a kingdom has come to each, and which it may use. */
-import { POWER_IDS, type PowerId } from '../config/powers.ts';
+import { CORRIDOR, POWER_IDS, type PowerId } from '../config/powers.ts';
 
 /** `seasons.config.powers`: set when the season starts, never changed after. Always together with `config.assault`. */
 export const seasonHasPowers = (config: unknown): boolean =>
   !!config && typeof config === 'object' && 'powers' in config && config.powers === true;
-
-/** Stages of a corridor; the last is the beast. After the third the power may be tried in one battle. */
-export const CORRIDOR = { stages: 5, trialAfter: 3 } as const;
 
 /** One corridor, as the kingdom that walks it sees it. */
 export interface CorridorView {

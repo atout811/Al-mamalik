@@ -8,6 +8,7 @@
  */
 import type { AssaultView } from '../season/assault.ts';
 import type { DenView } from '../season/den.ts';
+import type { CorridorNow } from '../season/corridors.ts';
 import type { CorridorView } from '../season/powers.ts';
 import type { EraPlan } from '../season/eras.ts';
 import type { MarchKit } from '../season/battleKit.ts';
@@ -160,6 +161,7 @@ export interface SeasonMapView {
   assaults?: readonly AssaultView[];
   /** How far this kingdom has come to each of the four powers (seasons with `config.powers`). */
   corridors?: readonly CorridorView[];
+  corridorNow?: CorridorNow | undefined;
   /** Your standing by the journal's score (same `JOURNAL_SCORE`); null without a kingdom. */
   rank?: { rank: number; points: number; total: number } | null;
   /** Combat V6 seasons: the score breakdown, today's objectives and the leaderboard. */

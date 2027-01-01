@@ -25,7 +25,11 @@ create table public.corridor_fights (
   stage       smallint not null check (stage between 1 and 5),
   status      text not null default 'open' check (status in ('open', 'done')),
   opened_at   timestamptz not null,
-  seed        bigint not null,
+  -- The way in he chose, what it took, and what it pays if he wins.
+  door        text check (door in ('risk', 'need', 'hero')),
+  tries       smallint not null default 0 check (tries between 0 and 12),
+  pays        jsonb not null default '{}'::jsonb,
+  seed        text not null,
   setup       jsonb not null,
   orders      jsonb not null default '[]'::jsonb,
   finished_at timestamptz,

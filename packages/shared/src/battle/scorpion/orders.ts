@@ -40,7 +40,7 @@ export const ArmySchema = z
 export type Army = readonly { readonly squad: Squad; readonly men: number }[];
 export const isArmy = (army: unknown): army is Army => ArmySchema.safeParse(army).success;
 
-const OrderSchema = z.discriminatedUnion('do', [
+export const OrderSchema = z.discriminatedUnion('do', [
   /** A blow timed by hand: three beats, or one. `limb` null: nothing is left on her but her weight. */
   z.strictObject({
     do: z.literal('hit'),

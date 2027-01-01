@@ -498,7 +498,10 @@ export class AssaultScene extends Phaser.Scene {
     const b = this.battle;
     if (!b || !this.army) return;
     this.real += delta;
-    this.asked = this.fight.lesson && b.won === null ? lessonStep(b, this.picked === 'power' ? null : this.picked) : null;
+    this.asked =
+      this.fight.lesson && b.won === null
+        ? lessonStep(b, this.picked === 'power' ? null : this.picked)
+        : null;
     this.clock.paused = this.asked?.waits === true;
     const dt = this.clock.step(delta);
     // The land waits until the first squad is in: he looks at it for as long as he likes.

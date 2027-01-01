@@ -70,3 +70,5 @@ export * from './season/camps.ts';
 export * as den from './battle/den/index.ts';
 export { SCORPION_VERSION } from './config/scorpion.ts';
 export * as scorpion from './battle/scorpion/index.ts';
+export * from './season/corridors.ts';
+export * as corridor from './battle/corridor/index.ts';

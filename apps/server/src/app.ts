@@ -51,6 +51,8 @@ import {
   AssaultStartCommand,
   CampOrdersCommand,
   OpenCampCommand,
+  OpenCorridorCommand,
+  CorridorOrdersCommand,
   BeastFinishCommand,
   BeastStartCommand,
   DefencePlanCommand,
@@ -86,6 +88,7 @@ import {
 import { cancelTrain, orderTrain } from './services/train.ts';
 import { orderUpgrade, readRunningUpgrade, readUnitLevels } from './services/unitLevels.ts';
 import { openChest } from './services/chests.ts';
+import { finishCorridor, saveCorridor, startCorridor } from './services/corridor.ts';
 import { finishCamp, saveCamp, startCamp } from './services/camps.ts';
 import { assertClashReady, processDueEvents } from './services/events.ts';
 import { proposeAgreement, respondToAgreement } from './services/agreements.ts';
@@ -595,6 +598,17 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   );
   app.post('/rooms/:roomId/camps/finish', (req) =>
     politicsRoute(req, (k, at) => finishCamp(deps.db, k, CampOrdersCommand.parse(req.body), at)),
+  );
+
+  // The corridors: five fights that end in a power for the kingdom.
+  app.post('/rooms/:roomId/corridors/start', (req) =>
+    politicsRoute(req, (k, at) => startCorridor(deps.db, k, OpenCorridorCommand.parse(req.body), at)),
+  );
+  app.post('/rooms/:roomId/corridors/orders', (req) =>
+    politicsRoute(req, (k, at) => saveCorridor(deps.db, k, CorridorOrdersCommand.parse(req.body), at)),
+  );
+  app.post('/rooms/:roomId/corridors/finish', (req) =>
+    politicsRoute(req, (k, at) => finishCorridor(deps.db, k, CorridorOrdersCommand.parse(req.body), at)),
   );
 
   app.post('/rooms/:roomId/train/:entryId/cancel', (req) =>
