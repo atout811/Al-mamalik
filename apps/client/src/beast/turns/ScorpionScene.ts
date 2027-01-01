@@ -145,6 +145,7 @@ export class ScorpionScene extends TurnScene {
   private note(o: Order): void {
     this.orders.push(o);
     this.hunt.save(this.orders);
+    this.keepLearned();
   }
 
   override land(squad: Squad, grades: readonly Grade[]): Struck {
@@ -198,7 +199,6 @@ export class ScorpionScene extends TurnScene {
   protected override async finish(): Promise<void> {
     // Sent at once: he may close the game while he reads the result.
     this.sent = this.hunt.done(this.orders);
-    this.keepLearned();
     this.check();
     this.flees = (this.begun?.health ?? 0) > DUEL.health;
     await super.finish();

@@ -90,7 +90,7 @@ import { assaultSheet } from '../assault/assaultSheet.ts';
 import { useAssault } from '../assault/useAssault.ts';
 import { BeastEvent, beastCovers, type BeastPhase } from '../beast/BeastEvent.tsx';
 import { beastRow } from '../beast/beastSheet.ts';
-import { beastNew, beastSeen, markBeastSeen, omenShown } from '../beast/beastState.ts';
+import { beastNew, beastSeen, goesOn, keptFight, markBeastSeen, omenShown } from '../beast/beastState.ts';
 import type { HomeUiState } from './mapHomeUi.ts';
 import { buildableRegions, freeBuilders, tourPager, tourStep } from './buildTour.ts';
 import { bundlesText, marketSheet } from './marketCard.ts';
@@ -3305,6 +3305,17 @@ export function SeasonMapScreen({
     }, 1200);
     return () => window.clearTimeout(t);
   }, [eraClear, beastFresh, beastStage, landShowing]);
+  // He left a fight half way: back in the game, her sheet is the first thing he sees.
+  const beastBack = useRef(false);
+  useEffect(() => {
+    if (beastBack.current || !eraClear || !kid || beastFresh || landShowing || map.finalStandings) return;
+    const t = window.setTimeout(() => {
+      beastBack.current = true;
+      const kept = keptFight(safeStorage(), roomId);
+      if (kept && goesOn(kept, mapRef.current.beast, gameNow())) openBeastRef.current('sheet');
+    }, 900);
+    return () => window.clearTimeout(t);
+  }, [eraClear, kid, beastFresh, landShowing, map.finalStandings, roomId]);
   // The first battle's report is kept from the inbox, so it is not lost when its card is marked read.
   useEffect(() => {
     const result = guideResult(inbox, guide);
