@@ -76,8 +76,8 @@ Next season's decisions live in [al-mamalik-version-2.md](al-mamalik-version-2.m
 - 2027-01-01 · Resources come mostly from playing (`ECO-03`). Its numbers are accepted as a start and change with what is measured.
 - 2027-01-01 · The scorpion is fought in turns in the game too. The old real-time fight is gone: friends liked the trial in turns.
 - 2027-01-01 · Every kingdom starts with 60 soldiers, and its capital is rich with every resource at three stars.
-- 2027-01-01 · The camps, the expedition, the storm's corridor and the scorpion are open for new seasons. Camps and expeditions pay
-  resources only: the trap and the kit belong to the old battle.
+- 2027-01-01 · The camps, the expedition, all four corridors (`storm`, `dome`, `reaper`, `net`) and the scorpion are open for new
+  seasons. Camps and expeditions pay resources only: the trap and the kit belong to the old battle.
 - 2027-01-01 · The characters' skills wait, closed, until the rest is finished. Then all seven are looked at together: they touch every
   battle, and would open the balance again now.
 - 2027-01-01 · The beasts of the other three corridors are different kinds of creature, not the scorpion in other colours: a tortoise under a

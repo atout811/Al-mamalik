@@ -98,10 +98,10 @@ export const LIVE_SEASON = {
   /** The scorpion in turns, twice in a season. */
   beasts: true,
   /**
-   * The corridors that can be walked to a power. Only with `assault`. The dome's, the reaper's and the net's are built and
-   * wait here for Hesham's word.
+   * The corridors that can be walked to a power. Only with `assault`. The storm's alone at first, all four by Hesham's word
+   * on 2027-01-01. A season keeps the list it started with.
    */
-  powers: ['storm'] as readonly PowerId[],
+  powers: ['storm', 'dome', 'reaper', 'net'] as readonly PowerId[],
   /** 60 soldiers in every capital on the first day (Hesham, 2027-01-01). */
   startSoldiers: true,
   /** Only with `assault`. Put off by Hesham (2027-01-01) until the rest is finished. */
