@@ -7,7 +7,6 @@
 import { randomBytes } from 'node:crypto';
 import {
   BEAST,
-  addStock,
   banditsFor,
   banditsToV6,
   beastCoats,
@@ -34,7 +33,7 @@ import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { addToReserve } from './armyRoster.ts';
 import { assaultSeed } from './assaultHold.ts';
-import { lockStock, writeStock } from './build.ts';
+import { payPrize } from './chests.ts';
 import { addInbox } from './inbox.ts';
 import { loseLands } from './march.ts';
 import { enqueuePush } from './push.ts';
@@ -271,7 +270,7 @@ async function settle(tx: Queryable, seasonId: string, beastId: string, at: UtcM
     for (const k of kingdoms) {
       const damage = fighters.find((f) => f.kingdomId === k.id)?.damage ?? 0;
       const reward = beastReward(damage, total, fighters.length);
-      if (reward) await writeStock(tx, k.id, addStock(await lockStock(tx, k.id), reward, at));
+      if (reward) await payPrize(tx, k.id, reward, `beast:${beastId}`, at);
       outcome[k.id] = { reward, lost: [] };
     }
   } else {
@@ -334,7 +333,7 @@ async function settle(tx: Queryable, seasonId: string, beastId: string, at: UtcM
       slain
         ? {
             title: 'أم العقارب وقعت!',
-            body: mine.reward ? 'نصيبك من الغنيمة وصل المخزن' : 'اللي هاجموها بس خدوا من الغنيمة',
+            body: mine.reward ? 'نصيبك من الغنيمة وصل' : 'اللي هاجموها بس خدوا من الغنيمة',
           }
         : {
             title: 'أم العقارب كسبت',

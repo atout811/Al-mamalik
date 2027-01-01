@@ -269,6 +269,21 @@ describe('scorpion event', () => {
     expect(await beast()).toBeUndefined();
   });
 
+  it('with resources from playing, what the storehouse cannot take waits in a chest', async () => {
+    await db.query(`update seasons set config = config || '{"activeEconomy": true}'`);
+    await place();
+    await go(OPENS);
+    await db.query('update season_beasts set health_left = 300');
+    const w0 = await wood(0);
+    expect((await fight(0, 'good')).end.slain).toBe(true);
+    const reward = (await beast()).mine?.reward;
+    const chests = await db.query<{ source: string; holds: { wood?: number } }>(
+      'select source, holds from chests',
+    );
+    expect(chests.map((c) => c.source)).toEqual([`beast:${(await beast()).id}`]);
+    expect((await wood(0)) - w0 + (chests[0]?.holds.wood ?? 0)).toBeCloseTo(reward?.wood ?? -1, 0);
+  });
+
   it('survives: everybody loses what he took, the less from whoever hurt her, and nobody dies', async () => {
     await place();
     const before = await getMap();

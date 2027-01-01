@@ -192,7 +192,7 @@ export function inboxText(item: InboxItemView): { title: string; detail: string 
       case 'slain':
         return {
           title: 'أم العقارب وقعت!',
-          detail: d.reward ? `نصيبك وصل المخزن: ${inboxLootText(d.reward)}` : 'مهاجمتهاش، فمفيش نصيب',
+          detail: d.reward ? `نصيبك من الغنيمة: ${inboxLootText(d.reward)}` : 'مهاجمتهاش، فمفيش نصيب',
         };
       case 'survived':
         return {

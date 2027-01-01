@@ -67,7 +67,7 @@ export function beastSheet(input: {
       line('وقّعتوها! الرمل هدي والقلعة رجعت أمان.', { tone: 'good', center: true }),
       line(
         r
-          ? `نصيبك وصل المخزن: ${(Object.keys(REWARD_AR) as (keyof typeof REWARD_AR)[])
+          ? `نصيبك من الغنيمة: ${(Object.keys(REWARD_AR) as (keyof typeof REWARD_AR)[])
               .map((k) => `${arDigits(r[k])} ${REWARD_AR[k]}`)
               .join('، ')}`
           : 'مهاجمتهاش، فمفيش نصيب.',
