@@ -10,7 +10,6 @@ import { play, prepare } from '../../ui/sound.ts';
 import type { Muster } from '../den/den.ts';
 import { chooseArmy } from '../den/muster.ts';
 import {
-  coatsOf,
   DUEL,
   outcome,
   raging,
@@ -24,7 +23,7 @@ import {
 import { beats, icon, type Point } from '../turns/moves.ts';
 import { askOpinion } from '../turns/opinion.ts';
 import { near, WIDTH } from '../turns/theatre.ts';
-import { season, TurnScene } from '../turns/TurnScene.ts';
+import { TurnScene } from '../turns/TurnScene.ts';
 import { NAMES } from '../turns/words.ts';
 import { FIRST } from './army.ts';
 import type { Begun, WalkHost } from './host.ts';

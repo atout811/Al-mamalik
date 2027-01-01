@@ -22,7 +22,6 @@ import {
   type Struck,
 } from './duel.ts';
 import { icon, type Lore, type Point } from './moves.ts';
-import { WIDTH } from './theatre.ts';
 import { TurnScene } from './TurnScene.ts';
 import { COAT_NAMES, LIMB_NAMES } from './words.ts';
 import { coatArt } from './rig.ts';
