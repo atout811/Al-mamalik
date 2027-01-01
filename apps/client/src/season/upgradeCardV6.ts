@@ -54,7 +54,7 @@ function rows(o: UpgradeSheetOpts): Block {
     number
   >;
   const units = unitsAtSeasonTime(o.season, o.now);
-  const list = upgradeRows(o.levels, o.upgrade, have).filter((row) => units.includes(row.unit));
+  const list = upgradeRows(o.levels, o.upgrade, have, o.now).filter((row) => units.includes(row.unit));
   const runName = o.upgrade ? V6_UNIT_NAMES[o.upgrade.unit].nameAr : null;
   return {
     k: 'custom',
@@ -108,7 +108,7 @@ function rows(o: UpgradeSheetOpts): Block {
         } else {
           const short = shortOf(o.economy, r.cost, o.now);
           card.add(costLine(scene, tx, 46, r.cost, new Set(short.map((s) => s.id)), tx - 12));
-          setKitText(info, upgradeGainText(r.unit));
+          setKitText(info, r.opensAt ? `بيفتح بعد ${countdown(r.opensAt - o.now)}` : upgradeGainText(r.unit));
           card.add(
             kitText(scene, tx, 88, `المدة: ${timeText(realMs(seasonClock(), r.baseMs))}`, {
               size: 12,
@@ -123,7 +123,7 @@ function rows(o: UpgradeSheetOpts): Block {
               x: 8,
               y: 54,
               w: 108,
-              label: r.state === 'running' ? 'شغال' : 'طوّر',
+              label: r.state === 'running' ? 'شغال' : r.state === 'locked' ? 'مقفول' : 'طوّر',
               color: 'blue',
               dim: o.busy || !!why,
               scrolled,

@@ -161,7 +161,7 @@ describe('refusal states', () => {
 describe('upgrade rows', () => {
   const levels = { shieldbearer: 1, swordsman: 4, halberdier: 2 };
   it('available, short, max with nothing running', () => {
-    const rows = upgradeRows(levels, null, { ...rich, wood: 0 });
+    const rows = upgradeRows(levels, null, { ...rich, wood: 0 }, 0);
     const by = (u: string) => rows.find((r) => r.unit === u) as UpgradeRow;
     expect(by('shieldbearer').state).toBe('short'); // needs wood
     expect(by('swordsman').state).toBe('max');
@@ -170,7 +170,7 @@ describe('upgrade rows', () => {
     expect(by('halberdier').toLevel).toBe(3);
   });
   it('costs double for 2→3 and quadruple for 3→4', () => {
-    const rows = upgradeRows({ archer: 1, halberdier: 2, sapper: 3 }, null, rich);
+    const rows = upgradeRows({ archer: 1, halberdier: 2, sapper: 3 }, null, rich, 0);
     const f = (u: string) => (rows.find((r) => r.unit === u) as UpgradeRow).cost.food ?? 0;
     expect(f('archer')).toBe(100);
     expect(f('halberdier')).toBe(240);
@@ -178,7 +178,7 @@ describe('upgrade rows', () => {
   });
   it('one running: that row is running, the others are blocked (max stays max)', () => {
     const up = { unit: 'cavalry' as const, toLevel: 2, completesAt: Date.now() + 5000 };
-    const rows = upgradeRows(levels, up, rich);
+    const rows = upgradeRows(levels, up, rich, 0);
     expect(rows.find((r) => r.unit === 'cavalry')?.state).toBe('running');
     expect(rows.find((r) => r.unit === 'cavalry')?.completesAt).toBe(up.completesAt);
     expect(rows.find((r) => r.unit === 'archer')?.state).toBe('blocked');

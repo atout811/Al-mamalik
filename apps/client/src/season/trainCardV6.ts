@@ -7,6 +7,7 @@
 import type Phaser from 'phaser';
 import {
   TRAIN_QUEUE_WAITING,
+  ACTIVE_ECONOMY,
   V6_LEVELS,
   V6_TRAIN,
   V6_TRAIN_BATCH_PRESETS,
@@ -30,7 +31,7 @@ import type { Block } from '../ui/panel/blocks.ts';
 import { ROW_BTN_H, costLine, everySecond, rowButton } from './buildUi.ts';
 import { countdown, shortOf, shortText, stockNow } from './economyView.ts';
 import { gameNow } from './gameClock.ts';
-import { seasonClock, seasonWarRules } from './seasonClock.ts';
+import { seasonActive, seasonClock, seasonWarRules } from './seasonClock.ts';
 import type { TrainUi } from './trainCard.ts';
 import { barracksLevel } from './trainView.ts';
 import {
@@ -80,7 +81,8 @@ const decimal = (n: number): string => arDigits(String(Math.round(n * 100) / 100
 /** One fighter's wage, per hour. */
 export const upkeepText = (u: V6Unit): string => {
   const d = V6_TRAIN[u].upkeep;
-  return `إعاشة ${decimal(d.food)} أكل و${decimal(d.gold)} ذهب في الساعة`;
+  const share = seasonActive() ? ACTIVE_ECONOMY.upkeep : 1;
+  return `إعاشة ${decimal(d.food * share)} أكل و${decimal(d.gold * share)} ذهب في الساعة`;
 };
 
 /** Four small discs, `level` filled, drawn from `right` towards the left. */

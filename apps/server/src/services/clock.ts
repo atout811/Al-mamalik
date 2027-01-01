@@ -6,6 +6,7 @@ import {
   clockOf,
   daySpeed,
   seasonCombatV6,
+  seasonIsActiveEconomy,
   seasonSettingsFrom,
   type ClashClock,
   type SeasonClock,
@@ -57,4 +58,13 @@ export async function kingdomClock(q: Queryable, kingdomId: string): Promise<Sea
 /** Always true, see `seasonCombatV6`. */
 export async function seasonIsCombatV6(_q: Queryable, _seasonId: string): Promise<boolean> {
   return seasonCombatV6();
+}
+
+/** The season's resources come from playing (ECO-03). */
+export async function kingdomIsActive(q: Queryable, kingdomId: string): Promise<boolean> {
+  const [row] = await q.query<{ config: unknown }>(
+    'select s.config from kingdoms k join seasons s on s.id = k.season_id where k.id = $1',
+    [kingdomId],
+  );
+  return seasonIsActiveEconomy(row?.config);
 }
