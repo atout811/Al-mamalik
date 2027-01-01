@@ -84,6 +84,8 @@ export class StormStage extends DenScene {
 
   override preload(): void {
     super.preload();
+    // The shared art left its own folder set.
+    this.load.setPath();
     // The beast waits behind the door: fetched here, so nobody stands before an empty page.
     for (const p of ['body', 'rage', 'claw_left', 'claw_right', 'segment', 'stinger'])
       this.load.image(`beast-${p}`, beastArt(p));
