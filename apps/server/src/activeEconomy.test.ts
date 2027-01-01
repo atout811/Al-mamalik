@@ -273,4 +273,9 @@ it('loots 15 a soldier, half of an empty land, and 3,000 a day from one kingdom'
     [kB, new Date(clock).toISOString()],
   );
   expect(await raid(100, 5, 1000)).toMatchObject({ half: 'away', loot: poor.loot / 2 });
+  // Both sides are told why on their cards.
+  const told = await db.query<{ n: number }>(
+    "select count(*)::int as n from inbox_items where data->>'lootHalf' = 'away'",
+  );
+  expect(told[0]?.n).toBe(2);
 });

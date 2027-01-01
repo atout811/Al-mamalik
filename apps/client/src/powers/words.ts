@@ -2,6 +2,7 @@
 import type Phaser from 'phaser';
 import { POWER_IDS, powersFor, type CorridorView, type PowerId } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
+import { COLORS, kitText } from '../ui/kit/index.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 
 export const powerIcon = (id: PowerId): string => `paint:power:${id}`;
@@ -49,6 +50,40 @@ export const POWER_ABOUT: Record<PowerPlace, Record<PowerId, string>> = {
 export const usualPower = (all: readonly CorridorView[] | undefined): PowerId | null =>
   powersFor(all ?? []).find((p) => !p.once)?.id ?? null;
 
+const TILE_H = 78;
+/** All of them in one row, with a place for none: a picture, and its short name under it. */
+function tiles(ids: readonly PowerId[], picked: PowerId | null, onPick: (id: PowerId | null) => void): Block {
+  const all: readonly (PowerId | null)[] = [...ids, null];
+  return {
+    k: 'custom',
+    h: TILE_H,
+    sig: `powers:${ids.join()}:${picked ?? '-'}`,
+    draw: ({ scene, parent, w, scrolled }) => {
+      const gap = 5;
+      const wide = Math.min(74, (w - gap * (all.length - 1)) / all.length);
+      const first = (w + wide * all.length + gap * (all.length - 1)) / 2 - wide;
+      all.forEach((id, i) => {
+        const x = first - i * (wide + gap);
+        const on = id === picked;
+        const g = scene.add.graphics();
+        g.fillStyle(on ? 0x17877e : 0x3a2415, 1).fillRoundedRect(x, 0, wide, TILE_H - 2, 9);
+        g.lineStyle(on ? 3 : 1.5, on ? 0xffe27a : 0x8a6a3a, 1).strokeRoundedRect(x, 0, wide, TILE_H - 2, 9);
+        const name = kitText(scene, x + wide / 2, id ? 64 : TILE_H / 2, id ? POWER_SHORT[id] : 'من غير', {
+          size: 13,
+          bold: true,
+          align: 'center',
+          color: COLORS.cream,
+        });
+        if (name.width > wide - 6) name.setScale((wide - 6) / name.width);
+        const hit = scene.add.zone(x, 0, wide, TILE_H).setOrigin(0).setInteractive({ useHandCursor: true });
+        hit.on('pointerup', () => !scrolled() && onPick(id));
+        parent.add([g, name, hit]);
+        if (id) parent.add(scene.add.image(x + wide / 2, 30, powerIcon(id)).setDisplaySize(46, 46));
+      });
+    },
+  };
+}
+
 /** The row on the sheet of a battle that waits; nothing for a kingdom without a power. */
 export function powerBlocks(o: {
   corridors: readonly CorridorView[] | undefined;
@@ -64,25 +99,18 @@ export function powerBlocks(o: {
       k: 'card',
       title: 'قدرة المملكة',
       children: [
-        {
-          k: 'chips',
-          items: [
-            ...mine.map((p) => ({
-              label: POWER_NAME[p.id],
-              icon: powerIcon(p.id),
-              on: p.id === o.picked,
-              onTap: () => o.onPick(p.id),
-            })),
-            { label: 'من غير', on: o.picked === null, onTap: () => o.onPick(null) },
-          ],
-        },
+        tiles(
+          mine.map((p) => p.id),
+          o.picked,
+          o.onPick,
+        ),
         {
           k: 'text',
           size: 15,
           center: true,
           text: o.picked
             ? arDigits(
-                `${POWER_ABOUT[o.place][o.picked]}. ${once ? 'دي تجربة: معركة واحدة بس.' : 'مرة واحدة في المعركة.'}`,
+                `${POWER_NAME[o.picked]}: ${POWER_ABOUT[o.place][o.picked]}. ${once ? 'دي تجربة: معركة واحدة بس.' : 'مرة واحدة في المعركة.'}`,
               )
             : 'هتدخل من غير قدرة.',
         },

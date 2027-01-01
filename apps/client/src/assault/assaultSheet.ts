@@ -54,7 +54,7 @@ export function assaultSheet(o: {
         : [
             {
               k: 'text' as const,
-              text: `لو مادخلتش هيهجم لوحده بعد ${chipTime(view.dueAt - now)}، من غير مهارات.`,
+              text: `لو مادخلتش هيهجم لوحده بعد ${chipTime(view.dueAt - now)}، ومحدش هيدوس على كروته.`,
               size: 16,
               center: true,
             },
@@ -74,7 +74,9 @@ export function assaultSheet(o: {
         tone: 'muted',
         center: true,
       },
-      // Side by side: on a small phone the second one would hide below the edge.
+    ],
+    // Always in sight, and side by side: with a power to pick, the page is longer than a phone.
+    bottomBar: [
       {
         k: 'buttons',
         items: [

@@ -2,7 +2,7 @@
  * Combat V6: the effect lines of a battle result (shared by the replay's result card). Pure text from the stored
  * `effect` (see `publicEffect`) and the viewer's role. The 1 h protection always starts after a fought battle.
  */
-import { inboxLootText } from '../inbox/inbox.ts';
+import { inboxLootText, lootNotes } from '../inbox/inbox.ts';
 import type { AssaultLog } from './assault/orders.ts';
 import type { DenLog } from './den/orders.ts';
 import type { CombatHexLog } from './hex/types.ts';
@@ -33,6 +33,7 @@ export function effectLinesV6(i: EffectLineInput): string[] {
   if (e.lootShielded) out.push('الغنيمة محمية: مفيش غنيمة');
   const loot = inboxLootText(e.loot);
   if (loot) out.push(i.role === 'defender' ? `اتسرق: ${loot}` : `غنيمة: ${loot}`);
+  out.push(...lootNotes(i.role, e));
   if (e.retreated) out.push(`${digits(e.retreated)} مقاتل انسحبوا لأقرب إقليم`);
   if (e.lostInRetreat) out.push(`ضاع ${digits(e.lostInRetreat)} في الانسحاب`);
   for (const a of e.allies ?? [])
