@@ -22,6 +22,8 @@ const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 11, 1, 10);
 /** Placed a day in, so the storm rises 21 hours after the start. */
 const OPENS = 24;
+/** Two who count, before anything was learnt. */
+const FULL = 2 * BEAST.healthPerPlayer;
 const person = (i: number) => `${String(i + 1).padStart(8, '0')}-0000-4000-8000-000000000000`;
 const people = [0, 1, 2].map(person);
 const as = (who: number) => ({ authorization: `Bearer user:${person(who)}` });
@@ -147,8 +149,8 @@ describe('a season she visits by herself', () => {
     const placed = await db.query<{ opens_at: Date }>('select opens_at from season_beasts order by 1');
     // The season starts on the first of December at noon in Cairo.
     expect(placed.map((r) => r.opens_at.toISOString())).toEqual([
-      '2026-12-02T18:00:00.000Z',
-      '2026-12-04T18:00:00.000Z',
+      '2026-12-03T18:00:00.000Z',
+      '2026-12-05T18:00:00.000Z',
     ]);
     await on.close();
   });
@@ -193,16 +195,16 @@ describe('scorpion event', () => {
     await go(OPENS);
     const a = await fight(0);
     expect(a.damage).toBeGreaterThan(300);
-    expect(a.end).toEqual({ damage: a.damage, left: 2_800 - a.damage, slain: false });
+    expect(a.end).toEqual({ damage: a.damage, left: FULL - a.damage, slain: false });
     const again = await post(0, 'finish', { fightId: a.begun.fightId, orders: [] });
-    expect(again).toMatchObject({ damage: a.damage, left: 2_800 - a.damage });
+    expect(again).toMatchObject({ damage: a.damage, left: FULL - a.damage });
     // Another player cannot finish it, and an invented fight is not one.
     expect((await post(1, 'finish', { fightId: a.begun.fightId, orders: [] })).error).toBe('not_found');
     const b = await fight(1);
-    expect(b.begun.health).toBe(2_800 - a.damage);
+    expect(b.begun.health).toBe(FULL - a.damage);
     expect(b.begun.seed).not.toBe(a.begun.seed);
     const now = await beast(2);
-    expect(now.left).toBe(2_800 - a.damage - b.damage);
+    expect(now.left).toBe(FULL - a.damage - b.damage);
     expect(now.fighters.map((f) => f.damage).sort()).toEqual([a.damage, b.damage].sort());
   });
 
@@ -237,7 +239,7 @@ describe('scorpion event', () => {
       post(0, 'finish', { fightId: mine, orders: x.orders }),
       post(1, 'finish', { fightId: other.fightId, orders: y.orders }),
     ]);
-    expect((await beast()).left).toBe(2_800 - x.damage - y.damage);
+    expect((await beast()).left).toBe(FULL - x.damage - y.damage);
   });
 
   it('falls once: paid by damage, nothing to who stayed away, no land lost', async () => {
@@ -325,7 +327,7 @@ describe('scorpion event', () => {
     const had = await men();
     const { damage } = await fight(0);
     // Counted for two players: my part of her is half. Without a fight it would be two lands of five.
-    const loses = Math.floor(5 * beastLossShare(damage, 2_800, 2));
+    const loses = Math.floor(5 * beastLossShare(damage, FULL, 2));
     expect(loses).toBe(1);
     // A fight begun before the end still counts in the minutes after it.
     clock = T0 + (OPENS + 24) * HOUR - 30_000;
@@ -420,14 +422,14 @@ describe('scorpion event', () => {
     expect((await fight(0, 'good')).end.slain).toBe(true);
     await place(72);
     await go(72);
-    expect((await beast()).health).toBe(3_400);
-    await db.query(`update season_beasts set health_left = 2550 where status = 'here'`);
+    expect((await beast()).health).toBe(2_800);
+    await db.query(`update season_beasts set health_left = 2100 where status = 'here'`);
     await go(96.2);
     expect((await beast()).stage).toBe('survived');
     await place(120);
     await go(120);
     // Only a quarter was taken off; one step goes down to 0.6 at most.
-    expect((await beast()).health).toBe(2_000);
+    expect((await beast()).health).toBe(1_700);
   });
 
   it('is refused where it could not end', async () => {

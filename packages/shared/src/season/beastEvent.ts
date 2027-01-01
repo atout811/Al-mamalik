@@ -33,15 +33,15 @@ export interface BeastOutcome {
 
 /**
  * How strong she comes next time to the same room. Fell early: stronger, by how much of the day was to spare. Survived:
- * weaker, down to what the room did take off her.
+ * weaker, down to a little less than what the room did take off her.
  */
 export function nextBeastStrength(last: BeastOutcome | null): number {
   if (!last) return 1;
-  const { stepMin, stepMax, min, max } = BEAST.learn;
+  const { stepMin, stepMax, eased, min, max } = BEAST.learn;
   const step =
     last.left <= 0
       ? (last.closesAt - last.opensAt) / Math.max(1, last.endedAt - last.opensAt)
-      : (last.health - last.left) / last.health;
+      : ((last.health - last.left) / last.health) * eased;
   return Math.round(clamp(last.strength * clamp(step, stepMin, stepMax), min, max) * 100) / 100;
 }
 

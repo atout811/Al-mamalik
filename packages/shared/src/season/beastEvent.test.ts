@@ -29,18 +29,18 @@ const outcome = (over: object) =>
 
 describe('scorpion event', () => {
   it('has health that follows the active players and what she learnt', () => {
-    expect(beastHealth(10)).toBe(14_000);
-    expect(beastHealth(6)).toBe(8_400);
-    expect(beastHealth(6, 1.25)).toBe(10_500);
+    expect(beastHealth(10)).toBe(12_000);
+    expect(beastHealth(6)).toBe(7_200);
+    expect(beastHealth(6, 1.25)).toBe(9_000);
     // An empty room still meets something.
-    expect(beastHealth(0)).toBe(2_800);
+    expect(beastHealth(0)).toBe(2_400);
   });
 
   it('comes stronger after a quick defeat and weaker after an easy win, a step at a time', () => {
     expect(nextBeastStrength(null)).toBe(1);
-    expect(outcome({ endedAt: 20 * HOUR })).toBe(1.2);
-    expect(outcome({ endedAt: 3 * HOUR })).toBe(1.5);
-    expect(outcome({ left: 2_800 })).toBe(0.8);
+    expect(outcome({ endedAt: 22 * HOUR })).toBe(1.09);
+    expect(outcome({ endedAt: 3 * HOUR })).toBe(1.15);
+    expect(outcome({ left: 1_400 })).toBe(0.72);
     expect(outcome({ left: 13_400 })).toBe(0.6);
     expect(outcome({ strength: 2.8, endedAt: HOUR })).toBe(3);
     expect(outcome({ strength: 0.5, left: 13_990 })).toBe(0.4);
@@ -61,8 +61,9 @@ describe('scorpion event', () => {
           endedAt: left ? 24 * HOUR : (24 * HOUR * health) / can,
         });
       }
-      const near = Math.max(0.4, can / 14_000);
-      expect(Math.abs(strength - near)).toBeLessThan(0.03);
+      const near = Math.max(0.4, can / 12_000);
+      expect(strength).toBeGreaterThan(near * 0.79);
+      expect(strength).toBeLessThan(near * 1.02);
     }
   });
 
@@ -88,11 +89,11 @@ describe('scorpion event', () => {
     const start = Date.UTC(2027, 0, 9, 10);
     const week = planBeasts(start, start + 7 * 24 * HOUR);
     expect(week.map((t) => toLocal(t))).toMatchObject([
-      { day: 10, hour: 20, minute: 0 },
-      { day: 12, hour: 20, minute: 0 },
+      { day: 11, hour: 20, minute: 0 },
+      { day: 13, hour: 20, minute: 0 },
     ]);
-    expect(planBeasts(start, start + 3 * 24 * HOUR)).toEqual(week.slice(0, 1));
-    expect(planBeasts(start, start + 24 * HOUR)).toEqual([]);
+    expect(planBeasts(start, start + 4 * 24 * HOUR)).toEqual(week.slice(0, 1));
+    expect(planBeasts(start, start + 2 * 24 * HOUR)).toEqual([]);
   });
 
   it('wears the same coats for the whole season', () => {
