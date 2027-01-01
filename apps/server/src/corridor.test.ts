@@ -155,13 +155,21 @@ it('is walked from the first stage to the power, which is his until the season e
   // The stage that is behind him is closed.
   expect((await enter(0)).json().error).toBe('corridor_changed');
   await win(1);
+  // Two stages a day, and the beast on the third.
+  const { opensAt } = (await getMap()).corridorNow ?? {};
+  expect(opensAt?.map((at) => (at - T0) / HOUR)).toEqual([0, 0, 24, 24, 48]);
+  const left = await tries();
+  expect((await enter(2)).json().error).toBe('corridor_later');
+  expect(await tries()).toBe(left);
+  clock = T0 + 24 * HOUR;
+  await setTries(12 - spent(0) - spent(1));
   await win(2);
   expect(powersFor([await view()])).toEqual([{ id: 'storm', once: true }]);
   await win(3);
   expect(await tries()).toBe(12 - spent(0) - spent(1) - spent(2) - spent(3));
   // She is not there before the third day.
   await setTries(12);
-  expect((await enter(4)).json().error).toBe('corridor_beast_later');
+  expect((await enter(4)).json().error).toBe('corridor_later');
   clock = T0 + 49 * HOUR;
   await setTries(12);
   const last = await win(4);

@@ -49,8 +49,11 @@ export const CORRIDOR = {
   tries: [1, 1, 2, 2, 2],
   /** A stage pays this share of what a camp pays for as many tries. */
   pays: 0.6,
-  /** The beast stands at the end from this day of the season on: nobody owns a power before it (owner, 2027-01-01). */
-  beastDay: 3,
+  /**
+   * The day of the season each stage opens on, so that every day has something new and a power is won in the middle of
+   * the week (owner, 2027-01-01). Whoever comes late finds open all that he missed.
+   */
+  opensOn: [1, 1, 2, 2, 3],
   /** Doors to a stage: three kinds, of which a kingdom finds two. The first stage and the beast have one way in. */
   doors: {
     /** Harder blows, and a try less; where there is only one to pay, a larger prize. */

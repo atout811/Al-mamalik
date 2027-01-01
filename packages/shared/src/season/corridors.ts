@@ -116,8 +116,8 @@ export function corridorSetup(
 /** What stands before him now, for the map. The fight that is open: he goes back into it from there. */
 export interface CorridorNow {
   readonly open: { readonly power: PowerId; readonly stage: number } | null;
-  /** When the beasts are at their places. */
-  readonly beastAt: number;
+  /** When each stage opens, the same in every corridor; the last is the beast's. */
+  readonly opensAt: readonly number[];
   /** The ways into the next stage of every corridor that can be walked. */
   readonly doors: readonly DoorView[];
 }

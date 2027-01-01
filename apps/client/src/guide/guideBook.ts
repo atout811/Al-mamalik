@@ -24,6 +24,7 @@ import {
   type SeasonMapView,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
+import { opening } from '../powers/corridorsSheet.ts';
 import { countersLine } from '../formation/countersText.ts';
 import { eraBlocks } from '../season/eraCard.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
@@ -141,6 +142,7 @@ export function bookLines(page: Exclude<BookPage, 'eras'>, map: SeasonMapView): 
         ...(season.powers
           ? [
               `الدهليز ${CORRIDOR.stages} مراحل آخرها وحش، واللي يغلبه ياخد قدرة لمملكته لآخر الموسم.`,
+              `مراحله بتتفتح على أيام. ${opening()}`,
               `بعد المرحلة ${CORRIDOR.trialAfter} تقدر تجرّب القدرة في معركة واحدة.`,
               'قدرة واحدة في كل معركة، ومرة واحدة فيها. في الدفاع بتحطها في «دفاعك» وبتشتغل لوحدها.',
             ]

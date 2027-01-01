@@ -79,7 +79,7 @@ const hints: Record<RefusalDetails['code'], string> = {
   expedition_attacked: 'An army is on its way to this region. Its soldiers stay.',
   corridor_changed: 'This corridor has changed. Look at it again.',
   corridor_closed: 'This corridor is not open.',
-  corridor_beast_later: 'The beast is there from the second day on.',
+  corridor_later: 'This stage opens on a later day of the season.',
   formation_empty: 'Put at least one squad on the board.',
   template_limit: 'Delete a template first: a kingdom keeps up to 5.',
   template_name_taken: 'Pick another name for the template.',

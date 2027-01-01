@@ -12,8 +12,8 @@ export interface WalkHost {
   /** Stages that are behind him, and the one he left half way. */
   readonly stage: () => number;
   readonly open: () => number | null;
-  /** How long until the beast is at her place; null: she is there. */
-  readonly beastIn: () => string | null;
+  /** How long until a stage opens; null: it is open. */
+  readonly opensIn: (stage: number) => string | null;
   /** What he has to spend; null: a fight costs nothing here. */
   readonly tries: () => number | null;
   /** The ways into the stage before him. */

@@ -30,7 +30,7 @@ export function trialHost(power: PowerId): WalkHost {
     power,
     stage: () => wayDone(power),
     open: () => null,
-    beastIn: () => null,
+    opensIn: () => null,
     tries: () => null,
     doors: () => [],
     army: lastArmy,

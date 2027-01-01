@@ -1,6 +1,6 @@
 /** The way to the beast: five steps on one page, from the bottom up, and the doors of the one he stands before. */
 import type Phaser from 'phaser';
-import type { Door, DoorKind, DoorView, StockCost } from '@mamalik/shared';
+import { CORRIDOR, type Door, type DoorKind, type DoorView, type StockCost } from '@mamalik/shared';
 import { arDigits } from '../../digits.ts';
 import { COLORS, kitButton, kitPanel, kitText, setKitText } from '../../ui/kit/index.ts';
 import { play } from '../../ui/sound.ts';
@@ -108,7 +108,9 @@ export function choosePath(
     });
     const nodes = spots.map(({ x, y }, i) => {
       const r = (i === LAST ? 48 : 33) * small;
-      const shut = i > reach;
+      // Its day has not come: it is dark, and says which day it is.
+      const later = i >= reach && left === null && host.opensIn(i) !== null;
+      const shut = i > reach || later;
       const back = scene.add.graphics();
       const im = scene.add.image(0, 0, look.pictures[i] as string);
       im.setScale(((i === LAST ? 1.72 : 1.42) * r) / Math.max(im.width, im.height));
@@ -145,7 +147,22 @@ export function choosePath(
         onChange(i);
         draw();
       });
-      const node = scene.add.container(x, y, [back, im, badge, mark, name, hit]);
+      const day: Phaser.GameObjects.GameObject[] = [];
+      if (later) {
+        const plate = scene.add.graphics();
+        plate.fillStyle(0x2a1206, 1).fillRoundedRect(-27, r * 0.52 - 12, 54, 24, 10);
+        plate.lineStyle(1.5, 0xffd257, 1).strokeRoundedRect(-27, r * 0.52 - 12, 54, 24, 10);
+        day.push(
+          plate,
+          kitText(scene, 0, r * 0.52, `يوم ${arDigits(CORRIDOR.opensOn[i] ?? 1)}`, {
+            size: 15,
+            bold: true,
+            color: '#ffe27a',
+            align: 'center',
+          }),
+        );
+      }
+      const node = scene.add.container(x, y, [back, im, badge, mark, ...day, name, hit]);
       box.add(node);
       return { back, r, shut };
     });
@@ -228,7 +245,8 @@ export function choosePath(
       const words = look.stages[at];
       if (!words) return;
       const d = doors[door];
-      const wait = at === LAST ? host.beastIn() : null;
+      // A fight he is in the middle of is open, whatever the day.
+      const wait = left !== null ? null : host.opensIn(at);
       const own = host.trial ? false : done > LAST;
       setKitText(title, words.name);
       setKitText(goal, words.goal.replace('#', arDigits(wayOf(look.power).numbers.stages[at]?.cull ?? 0)));
@@ -240,7 +258,9 @@ export function choosePath(
         own
           ? 'القدرة معاك لآخر الموسم.'
           : wait
-            ? `الوحش بيظهر ${wait}.`
+            ? at === LAST
+              ? `الوحش بيظهر ${wait}.`
+              : `المرحلة دي بتفتح ${wait}.`
             : d && left === null
               ? doorText(d) || ' '
               : ' ',
