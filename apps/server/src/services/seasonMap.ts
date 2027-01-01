@@ -91,6 +91,8 @@ export const LIVE_SEASON = {
   den: true,
   /** Resources from playing (ECO-03), being built since 2027-01-01; closed until Hesham opens it. */
   activeEconomy: false,
+  /** The scorpion in turns, twice in a season. Built 2027-01-01; closed until Hesham opens it. */
+  beasts: false,
   /** Only with `assault`. Closed until Hesham opens it. */
   powers: false,
 } as const;

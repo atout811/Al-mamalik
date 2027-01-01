@@ -8,6 +8,7 @@ import {
   ATTACK_PREP_IDS,
   assault,
   den,
+  scorpion,
   ambushClosedOn,
   ambushFits,
   lineWithout,
@@ -25,6 +26,7 @@ import {
   unitsAtSeasonTime,
   v6BattleTerrain,
   type AssaultOpening,
+  type BeastOpening,
   type BattlePlanId,
   type DenOpening,
   type MapViewRegion,
@@ -138,6 +140,27 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
     if (!habit) continue;
     const { orders } = assault.lead(setup, seed, habit);
     await call('POST', 'assaults/finish', { assaultId: a.id, orders });
+  }
+  // --- the scorpion, while she is here: one or two of the tries that wait, with any three to five kinds -----
+  const her = map.beast?.stage === 'here' ? map.beast : null;
+  for (let n = Math.min(her?.tries ?? 0, bot.rng() < 0.5 ? 1 : 2); her && n > 0; n--) {
+    const kinds = [...scorpion.SQUADS].sort(() => bot.rng() - 0.5).slice(0, 3 + Math.floor(bot.rng() * 3));
+    const army = kinds.map((squad, i) => ({
+      squad,
+      men: Math.floor(100 / kinds.length) + (i < 100 % kinds.length ? 1 : 0),
+    }));
+    const begun = await call('POST', 'beast/start', { army });
+    if (!begun.ok) break;
+    const { fightId, seed, health } = begun.body as unknown as BeastOpening;
+    const { good, average, weak } = scorpion.HANDS;
+    const { orders } = scorpion.lead(
+      scorpion.setupOf(army, her.coats, health),
+      seed,
+      anyOf([good, average, average, weak]),
+      anyOf([scorpion.reads, scorpion.reads, scorpion.greedy]),
+      bot.rng,
+    );
+    await call('POST', 'beast/finish', { fightId, orders });
   }
   if (map.season.assault && bot.rng() < 0.1) {
     const camps = Object.values(assault.CAMPS);

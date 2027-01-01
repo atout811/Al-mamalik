@@ -1,5 +1,5 @@
 /** Players made of numbers for the storm's path. They try every move in their head; the blind ones do it without the sky. */
-import { den } from '@mamalik/shared';
+import { den, scorpion as duel } from '@mamalik/shared';
 import {
   answer,
   burnTick,
@@ -18,8 +18,6 @@ import {
   type Raid,
   type Spot,
 } from '../den/den.ts';
-import { acts as limbs, type Act as Blow, type Hand } from '../turns/bots.ts';
-import * as duel from '../turns/duel.ts';
 import type { Duel, Grade, Rng, Squad } from '../turns/duel.ts';
 import {
   boltOnHer,
@@ -43,6 +41,9 @@ import {
   type Tempest,
 } from './storm.ts';
 
+const limbs = duel.acts;
+type Blow = duel.Act;
+type Hand = duel.Hand;
 const three = (s: Squad) => s === 'haddam' || s === 'sanad';
 const reach = { perfect: 1, ok: 0.72, miss: 0.45 } as const;
 

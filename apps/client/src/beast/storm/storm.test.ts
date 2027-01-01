@@ -1,7 +1,6 @@
-import { den } from '@mamalik/shared';
+import { den, scorpion } from '@mamalik/shared';
 import { describe, expect, it } from 'vitest';
 import { crew, frontOf, outcome, post, share, stands, total, type Raid } from '../den/den.ts';
-import { HANDS } from '../turns/bots.ts';
 import {
   coatsOf,
   DUEL,
@@ -33,6 +32,7 @@ import {
   wave,
 } from './storm.ts';
 
+const { HANDS } = scorpion;
 const TRIO: Squad[] = ['sanad', 'haddam', 'watar'];
 const EVEN = share(TRIO, STORM.army);
 const THREE: Grade[] = ['perfect', 'perfect', 'perfect'];
