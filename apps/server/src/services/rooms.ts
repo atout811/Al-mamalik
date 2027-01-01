@@ -348,6 +348,7 @@ export async function startSeason(
   warRules = false,
   assault = false,
   dens = false,
+  activeEconomy = false,
   powers = false,
 ): Promise<RoomLobbyView> {
   await db.transaction(async (tx) => {
@@ -442,6 +443,7 @@ export async function startSeason(
           ...(warRules ? { warRules: true } : {}),
           ...(assault ? { assault: true } : {}),
           ...(assault && dens ? { den: true } : {}),
+          ...(activeEconomy ? { activeEconomy: true } : {}),
           ...(assault && powers ? { powers: true } : {}),
         }),
       ],

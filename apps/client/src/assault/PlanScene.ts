@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-non-null-assertion -- cells are looked up by their own number. */
 /** The owner prepares his land: paints his pieces of wall, sets the gate and the traps, drags the tower and his men, and tries it. */
 import Phaser from 'phaser';
-import type { V6xTerrain } from '@mamalik/shared';
+import type { PowerId, V6xTerrain } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { drawArena } from '../replayV6/arenaArt.ts';
 import { RANKS_ATLAS_NAME } from '../replayV6/ranksCanvas.ts';
@@ -22,11 +22,13 @@ import {
   GARRISON,
   GRID,
   GUARDS,
+  hasPlace,
   HABITS,
   lead,
   menLeft,
   menIn,
   PIECES,
+  POWER,
   thingAt,
   TUNE,
   type Answer,
@@ -42,6 +44,7 @@ import type { Fight } from './fight.ts';
 import { banner, doorTexture, Land } from './land.ts';
 import { loadAssault, readyAssault } from './load.ts';
 import { plate } from './plate.ts';
+import { POWER_ABOUT, POWER_NAME, POWER_SHORT, powerIcon } from '../powers/words.ts';
 import { NAMES, ORDERS } from './words.ts';
 
 /** What the editor works on: the kingdom's one plan, and the region it was opened from. */
@@ -56,6 +59,8 @@ export interface Defence {
   kingdom: Plan;
   /** The region's own plan; null while it follows the kingdom's. */
   own: Plan | null;
+  /** What the kingdom has won; a defence takes one of them. */
+  readonly powers?: readonly PowerId[];
   readonly save: (scope: 'kingdom' | 'region', plan: Plan | null) => void;
   readonly close: () => void;
 }
@@ -64,14 +69,13 @@ type Scope = 'kingdom' | 'region';
 const W = 390;
 const TOP = 106;
 const FOOT = 132;
-type Tool = 'wall' | 'fort' | 'gate' | 'trap';
-const TOOLS: readonly [Tool, string][] = [
+type Tool = 'wall' | 'fort' | 'gate' | 'trap' | 'power';
+const BUILDS: readonly [Tool, string][] = [
   ['wall', 'سور'],
   ['fort', 'حصن'],
   ['gate', 'بوابة'],
   ['trap', 'فخ'],
 ];
-const toolX = (i: number): number => W - 51 - i * 96;
 type Point = { x: number; y: number };
 type Try = { readonly b: Battle; readonly orders: readonly Order[] };
 const newSeed = (): number => Math.floor(Math.random() * 1e9);
@@ -99,6 +103,10 @@ export class PlanScene extends Phaser.Scene {
   private shape = 0;
   private defence!: Defence;
   private scope: Scope = 'kingdom';
+  /** Shown in the place of the guards' orders while the power's tool is in his hand. */
+  private choices: { readonly id: PowerId | null; readonly x: number; readonly w: number }[] = [];
+  private choiceBox!: Phaser.GameObjects.Container;
+  private orderBox!: Phaser.GameObjects.Container;
   private badges: Phaser.GameObjects.Text[] = [];
   private scopes!: Record<Scope, Phaser.GameObjects.Text>;
   private follow!: Phaser.GameObjects.Container;
@@ -114,6 +122,16 @@ export class PlanScene extends Phaser.Scene {
   private get plan(): Plan {
     const { own, kingdom } = this.defence;
     return this.scope === 'region' ? (own ?? kingdom) : kingdom;
+  }
+  /** The power's tool is there only for a kingdom that has one. */
+  private get tools(): readonly [Tool, string][] {
+    return this.defence.powers?.length ? [...BUILDS, ['power', 'قدرة']] : BUILDS;
+  }
+  private get toolWide(): number {
+    return 384 / this.tools.length;
+  }
+  private toolX(i: number): number {
+    return W - 3 - this.toolWide * (i + 0.5);
   }
   /** Who stands there now; an empty region shows the men the plan was made for. */
   private get garrison(): Army {
@@ -221,7 +239,12 @@ export class PlanScene extends Phaser.Scene {
         if (this.busy) return;
         this.shape = (this.shape + 1) % (CAMP_IDS.length + 1);
         const id = CAMP_IDS[this.shape];
-        this.change(id ? CAMPS[id] : { ...this.plan, walls: [], fort: [], gate: null, traps: [] });
+        const { power } = this.plan;
+        this.change(
+          id
+            ? this.withPower(CAMPS[id], power?.id ?? null, power?.at ?? null)
+            : { ...this.plan, walls: [], fort: [], gate: null, traps: [] },
+        );
         this.say(id ? 'شكل تبدأ منه، غيّر فيه براحتك' : 'أرض فاضية');
       },
     });
@@ -304,9 +327,12 @@ export class PlanScene extends Phaser.Scene {
     });
     const top = y + 34 + gap;
     this.left = {} as Record<Tool, Phaser.GameObjects.Text>;
-    TOOLS.forEach(([tool, name], i) => {
-      const x = toolX(i);
-      this.left[tool] = kitText(this, x - 20, top + 28, name, {
+    const five = this.tools.length > 4;
+    // Five of them are narrow: the picture goes above the name.
+    const [left, right, up, down] = five ? [0, 0, -9, 17] : [20, 24, 0, 0];
+    this.tools.forEach(([tool, name], i) => {
+      const x = this.toolX(i);
+      this.left[tool] = kitText(this, x - left, top + 28 + down, name, {
         size: 14,
         bold: true,
         align: 'center',
@@ -314,16 +340,18 @@ export class PlanScene extends Phaser.Scene {
         stroke: '#1b0e06',
       });
       if (tool === 'trap') {
-        const im = this.add.image(x + 24, top + 28, FX_KEY, String(FX.stakes));
+        const im = this.add.image(x + right, top + 28 + up, FX_KEY, String(FX.stakes));
         im.setScale(36 / im.width);
+      } else if (tool === 'power') {
+        this.add.image(x + right, top + 28 + up, powerIcon(this.defence.powers![0]!)).setDisplaySize(32, 32);
       } else if (tool === 'gate')
-        this.add.image(x + 25, top + 28, doorTexture(this, 64, 42)).setDisplaySize(34, 28);
+        this.add.image(x + right + 1, top + 28 + up, doorTexture(this, 64, 42)).setDisplaySize(34, 28);
       else {
-        const box = this.add.container(x + 24, top + 36);
+        const box = this.add.container(x + right, top + 36 + up);
         this.sample(box);
       }
       this.add
-        .zone(x, top + 28, 92, 58)
+        .zone(x, top + 28, this.toolWide - 4, 58)
         .setInteractive()
         .on('pointerdown', () => {
           if (this.busy) return;
@@ -335,6 +363,7 @@ export class PlanScene extends Phaser.Scene {
               fort: 'سور زيادة: كل مستوى في الحصن بيبني قطعة بالترتيب',
               gate: 'حراسك يعدّوا منها، ولو اتاخدت العدو ينزل من جوه',
               trap: 'المهاجم مش هيشوفه غير لما يقع فيه',
+              power: 'قدرة واحدة في كل معركة، بتشتغل لوحدها',
             }[tool],
           );
           this.show();
@@ -343,24 +372,28 @@ export class PlanScene extends Phaser.Scene {
     this.toolsAt = top;
     const order = top + 68 + gap;
     this.ordersAt = order;
+    this.orderBox = this.add.container(0, 0);
     (['run', 'half', 'stay'] as const).forEach((answer, i) => {
       const x = W - 66 - i * 129;
-      kitText(this, x, order + 17, ORDERS[answer].name, {
-        size: 15,
-        bold: true,
-        align: 'center',
-        color: COLORS.cream,
-        stroke: '#1b0e06',
-      });
+      this.orderBox.add(
+        kitText(this, x, order + 17, ORDERS[answer].name, {
+          size: 15,
+          bold: true,
+          align: 'center',
+          color: COLORS.cream,
+          stroke: '#1b0e06',
+        }),
+      );
       this.add
         .zone(x, order + 17, 124, 44)
         .setInteractive()
         .on('pointerdown', () => {
-          if (this.busy) return;
+          if (this.busy || this.tool === 'power') return;
           play('page');
           this.order(answer);
         });
     });
+    this.choiceRow(order + 17);
     this.about = kitText(this, W / 2, order + 47, ' ', {
       size: 14,
       bold: true,
@@ -393,6 +426,51 @@ export class PlanScene extends Phaser.Scene {
       },
     });
     this.say('ابني بصباعك، واسحب البرج والحراس لمكانهم');
+  }
+  /** Which of his powers stands here; or none. */
+  private choiceRow(y: number): void {
+    this.choiceBox = this.add.container(0, 0);
+    const ids: (PowerId | null)[] = [...(this.defence.powers ?? []), null];
+    const w = 384 / ids.length;
+    this.choices = ids.map((id, i) => ({ id, x: W - 3 - w * (i + 0.5), w: w - 5 }));
+    if (ids.length < 2) return;
+    for (const { id, x } of this.choices) {
+      const icon = id && ids.length < 5;
+      this.choiceBox.add(
+        kitText(this, x - (icon ? 14 : 0), y, id ? POWER_SHORT[id] : 'من غير', {
+          size: 15,
+          bold: true,
+          align: 'center',
+          color: COLORS.cream,
+          stroke: '#1b0e06',
+        }),
+      );
+      if (id && icon) this.choiceBox.add(this.add.image(x + 26, y, powerIcon(id)).setDisplaySize(28, 28));
+      this.add
+        .zone(x, y, w - 5, 44)
+        .setInteractive()
+        .on('pointerdown', () => {
+          if (this.busy || this.tool !== 'power') return;
+          play('page');
+          this.change(this.withPower(this.plan, id, this.plan.power?.at ?? null));
+          if (id)
+            this.say(hasPlace(id) ? 'اسحبها للمكان اللي عايزه' : `${POWER_NAME[id]} بتحمي الراية لوحدها`);
+        });
+    }
+  }
+  /** With this power in it: where it was, or the nearest free place before the flag. */
+  private withPower(plan: Plan, id: PowerId | null, at: number | null): Plan {
+    if (!id) return { ...plan, power: null };
+    if (!hasPlace(id)) return { ...plan, power: { id, at: null } };
+    const bare = { ...plan, power: null };
+    const free = (c: number) => canStand(c) && !thingAt(bare, c);
+    if (at !== null && free(at)) return { ...plan, power: { id, at } };
+    const spot = { x: FIELD.flag.x, y: FIELD.flag.y - 32 };
+    const far = (c: number) => Math.hypot(centre(c).x - spot.x, centre(c).y - spot.y);
+    const [best] = Array.from({ length: CELLS }, (_, c) => c)
+      .filter(free)
+      .sort((a, b) => far(a) - far(b));
+    return best === undefined ? bare : { ...plan, power: { id, at: best } };
   }
   private toolsAt = 0;
   private ordersAt = 0;
@@ -429,6 +507,7 @@ export class PlanScene extends Phaser.Scene {
     if (thing && thing.what !== 'wall' && thing.what !== 'fort') {
       this.held = { thing, from: c, at: p, moved: false };
       if (thing.what === 'guard') this.say(`${NAMES[thing.kind]}: اسحبه للمكان اللي عايزه`);
+      if (thing.what === 'power') this.say(arDigits(POWER_ABOUT.defence[this.plan.power!.id]));
       this.show();
       return;
     }
@@ -439,6 +518,14 @@ export class PlanScene extends Phaser.Scene {
       return;
     }
     const { plan } = this;
+    if (this.tool === 'power') {
+      const id = plan.power?.id;
+      if (!id || !hasPlace(id)) return;
+      if (thing) return this.say('المكان ده مشغول');
+      this.change({ ...plan, power: { id, at: c } });
+      play('confirm');
+      return;
+    }
     const walls = plan.walls.filter((q) => q !== c);
     const fort = plan.fort.filter((q) => q !== c);
     if (this.tool === 'gate') this.change({ ...plan, walls, fort, gate: c });
@@ -501,6 +588,7 @@ export class PlanScene extends Phaser.Scene {
       if (off && thing.what === 'gate') this.change({ ...plan, gate: null });
       else if (off && thing.what === 'trap')
         this.change({ ...plan, traps: plan.traps.filter((q) => q !== from) });
+      else if (c < 0 && thing.what === 'power') this.change({ ...plan, power: null });
       else this.show();
       return;
     }
@@ -517,6 +605,7 @@ export class PlanScene extends Phaser.Scene {
     play('confirm');
     if (thing.what === 'gate') this.change({ ...plan, gate: c });
     else if (thing.what === 'tower') this.change({ ...plan, tower: c });
+    else if (thing.what === 'power') this.change({ ...plan, power: { id: plan.power!.id, at: c } });
     else if (thing.what === 'trap')
       this.change({ ...plan, traps: plan.traps.map((q) => (q === from ? c : q)) });
     else if (thing.what === 'guard')
@@ -552,6 +641,16 @@ export class PlanScene extends Phaser.Scene {
       this.men.add(im);
       this.figures.push(im);
     }
+    if (plan.power) {
+      const { id, at } = plan.power;
+      const held = this.held?.thing.what === 'power' && this.held.moved ? this.held.at : null;
+      const f = this.px(FIELD.flag.x, FIELD.flag.y);
+      const p = held ?? (at === null ? { x: f.x + 44, y: f.y - 34 } : this.px(centre(at).x, centre(at).y));
+      const im = this.make.image({}, false).setTexture(powerIcon(id)).setPosition(p.x, p.y);
+      im.setDisplaySize(40, 40);
+      this.men.add(im);
+      this.figures.push(im);
+    }
     for (const kind of GUARDS) {
       const p = this.px(centre(plan.guards[kind]).x, centre(plan.guards[kind]).y);
       const held = this.held?.thing.what === 'guard' && this.held.thing.kind === kind;
@@ -566,16 +665,26 @@ export class PlanScene extends Phaser.Scene {
       fort: PIECES.fort - plan.fort.length,
       gate: plan.gate === null ? 1 : 0,
       trap: PIECES.traps - plan.traps.length,
+      power: plan.power ? 0 : 1,
     };
     const top = this.scopeChips.clear();
     this.chip(top, W - 66, 72, 120, 34, this.scope === 'kingdom');
     this.chip(top, W - 194, 72, 126, 34, this.scope === 'region');
     this.follow.setVisible(this.scope === 'region' && !!this.defence.own);
     const g = this.panel.clear();
-    TOOLS.forEach(([tool, name], i) => {
+    this.tools.forEach(([tool, name], i) => {
       setKitText(this.left[tool], arDigits(`${name} ${spent[tool]}`));
-      this.chip(g, toolX(i), this.toolsAt + 28, 90, 56, this.tool === tool);
+      this.chip(g, this.toolX(i), this.toolsAt + 28, this.toolWide - 6, 56, this.tool === tool);
     });
+    const gift = this.tool === 'power';
+    this.orderBox.setVisible(!gift);
+    this.choiceBox.setVisible(gift);
+    if (gift) {
+      for (const c of this.choices)
+        this.chip(g, c.x, this.ordersAt + 17, c.w, 36, (plan.power?.id ?? null) === c.id);
+      setKitText(this.about, plan.power ? arDigits(POWER_ABOUT.defence[plan.power.id]) : 'دفاعك من غير قدرة');
+      return;
+    }
     (['run', 'half', 'stay'] as const).forEach((answer, i) =>
       this.chip(g, W - 66 - i * 129, this.ordersAt + 17, 122, 34, plan.answer === answer),
     );
@@ -645,6 +754,17 @@ export class PlanScene extends Phaser.Scene {
         t.x + Math.cos(a + 0.09) * reach.w,
         t.y + Math.sin(a + 0.09) * reach.h,
       );
+    }
+    const { power } = plan;
+    if (power && power.id !== 'reaper') {
+      const on = this.held?.thing.what === 'power' && over >= 0 ? over : power.at;
+      const c = on === null ? FIELD.flag : centre(on);
+      const wide = power.id === 'dome' ? POWER.dome.defence.wide : POWER[power.id].wide;
+      const p = this.px(c.x, c.y);
+      const size = { w: (wide * 2 * W) / FIELD.wide, h: ((wide * 2) / GRID.tall) * h };
+      const tint = { storm: 0x9fc4ff, dome: 0x7dfff0, net: 0xffc27a }[power.id];
+      g.fillStyle(tint, 0.16).fillEllipse(p.x, p.y, size.w, size.h);
+      g.lineStyle(3, tint, 0.9).strokeEllipse(p.x, p.y, size.w, size.h);
     }
     const f = this.px(FIELD.flag.x, FIELD.flag.y);
     g.fillStyle(0xef5a43, 0.2).fillEllipse(f.x, f.y, 92, 62);

@@ -47,7 +47,7 @@ import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 import { trainFactors } from './warRules.ts';
-import { kingdomClock } from './clock.ts';
+import { kingdomIsActive, kingdomClock } from './clock.ts';
 import { decreeForKingdom } from './decree.ts';
 import { enqueueIdle, enqueuePush } from './push.ts';
 import { kingdomUpkeep, scheduleDesertion, scheduleStarvation } from './upkeep.ts';
@@ -173,6 +173,7 @@ export async function recomputeEconomy(
     ...(await economyInput(tx, kingdomId, now)),
     decree,
     capPace: clock.paced ? clock.speed : 1,
+    active: await kingdomIsActive(tx, kingdomId),
   });
   // The stored rate is production − soldiers' upkeep; the cap still follows production (GDD §5, §7).
   // A fast test season runs its rates faster in real time while its cap stays in units; a paced season's cap

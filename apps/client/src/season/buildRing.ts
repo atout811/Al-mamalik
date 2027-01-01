@@ -8,7 +8,7 @@ import {
   SITE_BUILDINGS,
   SITE_MAX_LEVEL,
   SLOT_BUILDING_DEFS,
-  STOCKPILE,
+  stockpileOf,
   STOCK_RESOURCE_NAMES,
   V6_UNITS,
   barracksDef,
@@ -16,7 +16,6 @@ import {
   isSlotProducer,
   maxBatch,
   realMs,
-  realRate,
   siteOutputPerHour,
   slotMaxLevel,
   slotOutputPerHour,
@@ -30,7 +29,7 @@ import {
   type StockCost,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
-import { seasonByHand, seasonClock, seasonWarRules } from './seasonClock.ts';
+import { madePerHour, seasonActive, seasonByHand, seasonClock, seasonWarRules } from './seasonClock.ts';
 import {
   countdown,
   durationText,
@@ -81,7 +80,7 @@ export const SLOT_RING_CHOICES: readonly SlotBuilding[] = SLOT_CHOICES.filter(
 /** "+14 أكل في الساعة": the server's current rate when it is known, else the plain rate of the level. */
 const producerEffect =
   (b: SlotProducer) =>
-  (level: number, rate = realRate(seasonClock(), slotOutputPerHour(b, level))): string =>
+  (level: number, rate = madePerHour(slotOutputPerHour(b, level))): string =>
     `+${num(rate)} ${STOCK_RESOURCE_NAMES[SITE_BUILDINGS[b].resource]} في الساعة`;
 
 /** About how long 100 soldiers take in a barracks of this level, to the half hour (the middle of the types). */
@@ -106,7 +105,7 @@ export const SLOT_EFFECT: Record<SlotBuilding, (level: number, rate?: number) =>
       ? 'يكشف أعداد كل نوع في الجيش اللي جاي عليك'
       : `رقّيه مستوى ${arDigits(2)} عشان يكشف أنواع الجيش اللي جاي`,
   storehouse: (l) =>
-    `المخزن يشيل إنتاج ${durationText(fixedHoursMs(seasonClock(), STOCKPILE.storehouseHoursPerLevel * l))} زيادة`,
+    `المخزن يشيل إنتاج ${durationText(fixedHoursMs(seasonClock(), stockpileOf(seasonActive()).storehouseHoursPerLevel * l))} زيادة`,
   farmland: producerEffect('farmland'),
   forest: producerEffect('forest'),
   quarry: producerEffect('quarry'),
@@ -144,8 +143,7 @@ export function nextLevelLine(r: MapViewRegion, t: Pick<BuildTarget, 'target' | 
     const s = r.sites?.[t.position];
     if (!s || s.level === undefined || s.level >= SITE_MAX_LEVEL) return null;
     // An older server does not send the next rate: use the plain rate of the level.
-    const next =
-      s.nextRatePerHour ?? realRate(seasonClock(), siteOutputPerHour(s.kind, s.stars, s.level + 1));
+    const next = s.nextRatePerHour ?? madePerHour(siteOutputPerHour(s.kind, s.stars, s.level + 1));
     return rateGain(s.ratePerHour ?? 0, next);
   }
   const s = r.slots?.[t.position];
@@ -153,7 +151,7 @@ export function nextLevelLine(r: MapViewRegion, t: Pick<BuildTarget, 'target' | 
   const b = s.building as SlotBuilding;
   if (s.level >= slotMaxLevel(b)) return null;
   if (isSlotProducer(b)) {
-    const plain = (l: number) => realRate(seasonClock(), slotOutputPerHour(b, l));
+    const plain = (l: number) => madePerHour(slotOutputPerHour(b, l));
     return rateGain(s.ratePerHour ?? plain(s.level), s.nextRatePerHour ?? plain(s.level + 1));
   }
   return `بعد الترقية: ${NEXT_EFFECT[b as Exclude<SlotBuilding, SlotProducer>](s.level + 1)}`;

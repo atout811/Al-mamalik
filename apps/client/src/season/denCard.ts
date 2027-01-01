@@ -5,11 +5,13 @@ import {
   type AssaultView,
   type BattleReplayView,
   type DenView,
+  type PowerId,
   type SeasonMapView,
 } from '@mamalik/shared';
 import { ENDS, HOLDS, lookOf, PLACE_NAMES, reasonFor } from '../beast/den/words.ts';
 import { NAMES } from '../beast/turns/words.ts';
 import { arDigits } from '../digits.ts';
+import { powerBlocks } from '../powers/words.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { chipTime } from './marchView.ts';
 
@@ -46,6 +48,9 @@ export function denSheet(o: {
   view: AssaultView & { readonly den: DenView };
   now: number;
   busy: boolean;
+  /** The kingdom's power that goes along. */
+  power: PowerId | null;
+  onPower: (id: PowerId | null) => void;
   onStart: () => void;
   onClose: () => void;
 }): PanelModel {
@@ -71,6 +76,12 @@ export function denSheet(o: {
       ...(view.open
         ? []
         : [
+            ...powerBlocks({
+              corridors: map.corridors,
+              place: 'den',
+              picked: o.power,
+              onPick: o.onPower,
+            }),
             say(
               `لو مادخلتش هيهجموا لوحدهم بعد ${chipTime(view.dueAt - o.now)}، ومن غيرك فرصتهم أقل بكتير.`,
               15,

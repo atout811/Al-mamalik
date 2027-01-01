@@ -63,7 +63,7 @@ function round(d: Raid, n: number, sky: boolean, act: den.Act, hand: den.Hand, r
             grades: Array.from({ length: den.beatsOf(s) }, () => hand.hit(rng)),
           } as const);
   if (o.do === 'throw' && s === 'sakhr') for (let i = 0; i < o.pelts; i++) den.pelt(d, id);
-  const hit = den.blow(d, o as Exclude<den.Order, { do: 'guard' | 'leave' }>);
+  const hit = den.blow(d, o as Exclude<den.Order, { do: 'guard' | 'power' | 'leave' }>);
   if (o.do === 'heal') for (const m of o.men) tend(d, m);
   else {
     nurse(d);

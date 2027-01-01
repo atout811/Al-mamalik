@@ -1,7 +1,14 @@
 /** What a player reads before he opens a battle that waits for him: it is one try, so nothing here is a surprise. */
-import { isV6Unit, v6BattleTerrain, type AssaultView, type SeasonMapView } from '@mamalik/shared';
+import {
+  isV6Unit,
+  v6BattleTerrain,
+  type AssaultView,
+  type PowerId,
+  type SeasonMapView,
+} from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { chipTime } from '../season/marchView.ts';
+import { powerBlocks } from '../powers/words.ts';
 import type { PanelModel } from '../ui/panel/blocks.ts';
 import type { Army } from './engine.ts';
 import { LAND_LINE, NAMES } from './words.ts';
@@ -16,6 +23,9 @@ export function assaultSheet(o: {
   view: AssaultView;
   now: number;
   busy: boolean;
+  /** The kingdom's power that goes along. */
+  power: PowerId | null;
+  onPower: (id: PowerId | null) => void;
   onStart: () => void;
   onPractise: (army: Army) => void;
   onClose: () => void;
@@ -50,6 +60,10 @@ export function assaultSheet(o: {
             },
           ]),
       { k: 'card', title: 'جيشك', children: [{ k: 'text', text: list.join('، ') || 'مفيش جنود', size: 15 }] },
+      // Once it is open, what he took is taken.
+      ...(view.open
+        ? []
+        : powerBlocks({ corridors: map.corridors, place: 'assault', picked: o.power, onPick: o.onPower })),
       ...(region?.terrain
         ? [{ k: 'text' as const, text: LAND_LINE[v6BattleTerrain(region.terrain)], size: 15, center: true }]
         : []),

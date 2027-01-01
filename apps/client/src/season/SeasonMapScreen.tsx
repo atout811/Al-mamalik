@@ -58,6 +58,7 @@ import {
   assault,
   den,
   type AssaultView,
+  type PowerId,
 } from '@mamalik/shared';
 import { api, ApiRequestError, getPlaytestClock, shareUrl, type JournalEntry } from '../api.ts';
 import { shareOrCopy } from '../share/text.ts';
@@ -88,6 +89,7 @@ import { AssaultGame } from '../assault/AssaultGame.tsx';
 import { denResult, denSheet } from './denCard.ts';
 import { assaultSheet } from '../assault/assaultSheet.ts';
 import { useAssault } from '../assault/useAssault.ts';
+import { usualPower } from '../powers/words.ts';
 import { BeastEvent, beastCovers, type BeastPhase } from '../beast/BeastEvent.tsx';
 import { beastRow } from '../beast/beastSheet.ts';
 import { beastNew, beastSeen, markBeastSeen, omenShown } from '../beast/beastState.ts';
@@ -1627,6 +1629,8 @@ export function SeasonMapScreen({
   const quietSay = useCallback((text: string, kind?: Toast['kind']) => say(text, kind, false), [say]);
   /** The battle that waits, on its sheet; the battle itself and the defence editor are `assaults.shown`. */
   const [assaultId, setAssaultId] = useState<string | null>(null);
+  /** The power that goes along; undefined: he has not said, so his own. */
+  const [power, setPower] = useState<PowerId | null | undefined>();
   const assaults = useAssault({
     roomId,
     map,
@@ -1646,6 +1650,7 @@ export function SeasonMapScreen({
     if (!mapRef.current.assaults?.some((a) => a.id === id && a.role === 'attacker'))
       return say('المعركة دي خلصت.', 'info');
     setAssaultId(id);
+    setPower(undefined);
     nav.open('assault');
   };
   assaultRef.current = {
@@ -1656,11 +1661,14 @@ export function SeasonMapScreen({
   };
   const assaultView = map.assaults?.find((a) => a.id === assaultId && a.role === 'attacker');
   const waitingSheet = (view: AssaultView) => {
+    const taken = power === undefined ? usualPower(map.corridors) : power;
     const both = {
       map,
       now,
       busy: assaults.busy,
-      onStart: () => void assaults.start(view.id),
+      onStart: () => void assaults.start(view.id, taken),
+      power: taken,
+      onPower: setPower,
       onClose: () => {
         setAssaultId(null);
         nav.close('assault');
@@ -1668,7 +1676,7 @@ export function SeasonMapScreen({
     };
     return view.den
       ? denSheet({ ...both, view: { ...view, den: view.den } })
-      : assaultSheet({ ...both, view, onPractise: assaults.practise });
+      : assaultSheet({ ...both, view, onPractise: (army) => assaults.practise(army, taken) });
   };
   // It was fought meanwhile (the hour passed): the sheet has nothing to open.
   useEffect(() => {

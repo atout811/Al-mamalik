@@ -83,6 +83,7 @@ import {
 } from './services/march.ts';
 import { cancelTrain, orderTrain } from './services/train.ts';
 import { orderUpgrade, readRunningUpgrade, readUnitLevels } from './services/unitLevels.ts';
+import { openChest } from './services/chests.ts';
 import { assertClashReady, processDueEvents } from './services/events.ts';
 import { proposeAgreement, respondToAgreement } from './services/agreements.ts';
 import { shareScout } from './services/intel.ts';
@@ -159,6 +160,8 @@ export interface AppDeps {
   readonly assault?: boolean;
   /** With `assault`: free land is held by dens stormed in turns (2026-12-31). Real rooms: `LIVE_SEASON`. */
   readonly den?: boolean;
+  /** Resources come from playing (ECO-03, 2027-01-01). Real rooms: `LIVE_SEASON`. */
+  readonly activeEconomy?: boolean;
   /** With `assault`: corridors that end in a power for the kingdom (2027-01-01). Real rooms: `LIVE_SEASON`. */
   readonly powers?: boolean;
   readonly mapSeed?: () => string;
@@ -345,6 +348,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         deps.warRules,
         deps.assault,
         deps.den,
+        deps.activeEconomy,
         deps.powers,
       ),
     };
@@ -569,6 +573,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   // Combat V6: raise a unit type's kingdom-wide level by one (cost and time from config).
   app.post('/rooms/:roomId/units/upgrade', (req) =>
     buildRoute(req, (k, at) => orderUpgrade(deps.db, k, UpgradeUnitCommand.parse(req.body).unit, at)),
+  );
+
+  // A prize that did not fit: the storehouse takes what it can now.
+  app.post('/rooms/:roomId/chests/:chestId/open', (req) =>
+    buildRoute(req, (k, at) => openChest(deps.db, k, param(req, 'chestId'), at)),
   );
 
   app.post('/rooms/:roomId/train/:entryId/cancel', (req) =>

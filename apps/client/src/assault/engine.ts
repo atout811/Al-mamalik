@@ -1,9 +1,10 @@
 /** The assault's own words, out of the shared package's one name for them. */
-import { ASSAULT_PIECES, ASSAULT_TUNE, assault } from '@mamalik/shared';
+import { ASSAULT_PIECES, ASSAULT_POWER, ASSAULT_TUNE, assault } from '@mamalik/shared';
 
 export const {
   alive,
   built,
+  callPower,
   CAMP_IDS,
   CAMPS,
   campPlan,
@@ -20,6 +21,7 @@ export const {
   GUARDS,
   HABITS,
   HAND,
+  hasPlace,
   inner,
   lead,
   menHome,
@@ -41,6 +43,7 @@ export const {
 } = assault;
 export const PIECES = ASSAULT_PIECES;
 export const TUNE = ASSAULT_TUNE;
+export const POWER = ASSAULT_POWER;
 export type Answer = assault.Answer;
 export type Army = assault.Army;
 export type Battle = assault.Battle;
@@ -50,6 +53,7 @@ export type Event = assault.Event;
 export type Kind = assault.Kind;
 export type Order = assault.Order;
 export type Plan = assault.Plan;
+export type Power = assault.Power;
 export type Setup = assault.Setup;
 export type Squad = assault.Squad;
 export type Thing = assault.Thing;

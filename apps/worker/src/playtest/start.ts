@@ -175,6 +175,7 @@ try {
       values.war ?? false,
       values.assault ?? false,
       values.den ?? false,
+      false,
       values.powers ?? false,
     );
     seasonId = started.season?.id;

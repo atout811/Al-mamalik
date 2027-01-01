@@ -17,6 +17,7 @@ import {
   dropAt,
   FIELD,
   inner,
+  hasPlace,
   menHome,
   menIn,
   menLeft,
@@ -24,6 +25,7 @@ import {
   menOf,
   mySquad,
   obey,
+  POWER,
   preview,
   resume,
   start,
@@ -33,12 +35,14 @@ import {
   type Event,
   type Kind,
   type Order,
+  type Power,
   type Squad,
 } from './engine.ts';
 import type { Fight } from './fight.ts';
 import { banner, Land } from './land.ts';
 import { loadAssault, readyAssault } from './load.ts';
 import { plate } from './plate.ts';
+import { POWER_ABOUT, POWER_NAME, POWER_SHORT, powerIcon } from '../powers/words.ts';
 import { ABOUT, facts, LAND_LINE, NAMES, SKILLS, soldiers } from './words.ts';
 
 const W = 390;
@@ -56,6 +60,8 @@ const SIGN: Record<Kind, number> = {
 };
 const MINE = 0x35d0bd;
 const THEIRS = 0xef5a43;
+/** The light of each power, on the land and around its card. */
+const GLOW = { storm: 0x9fc4ff, dome: 0x7dfff0, reaper: 0x8fe3b0, net: 0xffc27a } as const;
 
 type Point = { x: number; y: number };
 
@@ -94,8 +100,15 @@ export class AssaultScene extends Phaser.Scene {
   private orders: Order[] = [];
   /** A second touch on the way home means it. */
   private leaving = 0;
-  /** The number of the squad that goes next. */
-  picked: number | null = null;
+  /** The number of the squad that goes next, or the power that waits for a place. */
+  picked: number | 'power' | null = null;
+  private gift: {
+    readonly x: number;
+    readonly box: Phaser.GameObjects.Container;
+    readonly back: Phaser.GameObjects.Graphics;
+  } | null = null;
+  /** Where the owner's power stands, until it is spent. */
+  private sign: Phaser.GameObjects.Image | null = null;
   private wide = 60;
   /** The finger on the field, before it is lifted. */
   private aim: { p: Point; path: Point[]; at: Point; goal: string } | null = null;
@@ -129,7 +142,7 @@ export class AssaultScene extends Phaser.Scene {
     this.h = this.scale.height / zoom;
     this.cameras.main.setOrigin(0, 0).setZoom(zoom).setBackgroundColor('#1c120b');
     this.clock = new Clock();
-    this.battle = this.army = this.aim = this.land = null;
+    this.battle = this.army = this.aim = this.land = this.gift = this.sign = null;
     this.leaving = 0;
     this.picked = null;
     this.cards = [];
@@ -187,6 +200,7 @@ export class AssaultScene extends Phaser.Scene {
         im.setScale(46 / im.width);
         low.add(im);
       }
+    this.signOf(this.battle.powers.theirs, low, known);
     this.flags = this.add.graphics();
     this.glass = this.add.graphics();
     this.world.add([this.ground, low, men, this.army.bars, this.flags, high, this.glass]);
@@ -222,7 +236,9 @@ export class AssaultScene extends Phaser.Scene {
       },
     });
     this.deal();
-    if (!this.orders.length && !this.watched) this.say(LAND_LINE[setup.terrain], 5000);
+    const theirs = setup.plan.power?.id;
+    if (!this.orders.length && !this.watched)
+      this.say(theirs ? `دفاعهم معاه قدرة: ${POWER_NAME[theirs]}` : LAND_LINE[setup.terrain], 5000);
     setBattleMusic(true);
     prepare([
       'horn',
@@ -238,6 +254,15 @@ export class AssaultScene extends Phaser.Scene {
       'march',
       'confirm',
     ]);
+  }
+
+  /** The attacker sees where a storm or a dome waits for him; a net is a trap, and only its owner knows. */
+  private signOf(p: Power | null, low: Phaser.GameObjects.Container, known: boolean): void {
+    if (!p?.at || p.used || p.id === 'reaper' || (p.id === 'net' && !known)) return;
+    const at = this.px(p.at.x, p.at.y);
+    const up = p.id === 'dome' ? 64 : 0;
+    this.sign = this.add.image(at.x + (up ? 40 : 0), at.y - up, powerIcon(p.id)).setDisplaySize(40, 40);
+    low.add(this.sign);
   }
 
   /** What still stands; drawn again when something falls. */
@@ -259,9 +284,11 @@ export class AssaultScene extends Phaser.Scene {
       ...this.battle!.squads.flatMap((s) => (s.card === null ? [] : [{ ...s, id: s.card }])),
       ...hand,
     ].sort((p, q) => p.id - q.id);
-    this.wide = Math.min(68, (W - 14) / all.length);
+    const { mine } = this.battle!.powers;
+    const cards = all.length + (mine ? 1 : 0);
+    this.wide = Math.min(68, (W - 14) / cards);
     const w = this.wide;
-    const side = (W - w * all.length) / 2;
+    const side = (W - w * cards) / 2;
     all.forEach(({ id, kind, men, ally }, i) => {
       const x = W - side - w * (i + 0.5);
       const back = this.add.graphics();
@@ -288,12 +315,27 @@ export class AssaultScene extends Phaser.Scene {
       const box = this.add.container(x, y, [back, face, sign, name, count]);
       this.cards.push({ id, kind, ally, box, back, face, sign, name, x, look: '' });
     });
+    if (mine) {
+      const back = this.add.graphics();
+      const face = this.add.image(0, 38, powerIcon(mine.id));
+      face.setDisplaySize(Math.min(52, w - 6), Math.min(52, w - 6));
+      const name = kitText(this, 0, 77, POWER_SHORT[mine.id], {
+        size: w < 50 ? 12 : 14,
+        bold: true,
+        align: 'center',
+        color: '#ffe27a',
+        stroke: '#1b0e06',
+      });
+      const x = W - side - w * (all.length + 0.5);
+      this.gift = { x, back, box: this.add.container(x, y, [back, face, name]) };
+    }
     this.choose(hand[0]?.id ?? null);
   }
 
-  private choose(id: number | null): void {
+  private choose(id: number | 'power' | null): void {
     this.picked = id;
     this.drawCards();
+    if (id === 'power') return;
     const kind = this.cards.find((c) => c.id === id)?.kind;
     if (kind && !this.watched && this.orders.length) this.say(`${NAMES[kind]}: ${ABOUT[kind]}`, 1e9);
   }
@@ -329,6 +371,37 @@ export class AssaultScene extends Phaser.Scene {
     }
   }
 
+  private drawGift(): void {
+    const { gift } = this;
+    const mine = this.battle!.powers.mine;
+    if (!gift || !mine) return;
+    const w = this.wide - 5;
+    const on = this.picked === 'power';
+    const beat = 0.5 + 0.5 * Math.sin(this.real / 260);
+    gift.back
+      .clear()
+      .fillStyle(0x1b0e06, 1)
+      .fillRoundedRect(-w / 2 - 2, -2, w + 4, 94, 11)
+      .fillStyle(on ? 0x17877e : 0x3a2452, 1)
+      .fillRoundedRect(-w / 2, 0, w, 90, 9)
+      .lineStyle(mine.used ? 1.5 : on ? 3.5 : 1.5 + 2 * beat, mine.used ? 0xc9922e : GLOW[mine.id], 1)
+      .strokeRoundedRect(-w / 2, 0, w, 90, 9);
+    gift.box.setAlpha(mine.used ? 0.4 : 1).setY(this.h - FOOT + (on ? 28 : 34));
+  }
+
+  /** His power: a touch takes it up, the next one on the land calls it there. The reaper comes by himself. */
+  private takeUp(): void {
+    const mine = this.battle!.powers.mine;
+    if (!mine || mine.used) return;
+    this.say(
+      arDigits(`${POWER_NAME[mine.id]}: ${POWER_ABOUT.assault[mine.id]}`),
+      mine.id === 'reaper' ? 3500 : 1e9,
+    );
+    if (mine.id === 'reaper') return;
+    play('page');
+    this.choose(this.picked === 'power' ? (this.battle!.hand[0]?.id ?? null) : 'power');
+  }
+
   /** One order, done here and kept for the server. */
   private give(o: Order): boolean {
     if (!obey(this.battle!, o)) return false;
@@ -357,7 +430,8 @@ export class AssaultScene extends Phaser.Scene {
     if (!b || this.over || b.won !== null || this.watched) return;
     if (p.y > this.h - FOOT + 24) {
       const card = this.cards.find((c) => Math.abs(c.x - p.x) < this.wide / 2);
-      if (card && b.hand.some((c) => c.id === card.id)) {
+      if (this.gift && Math.abs(this.gift.x - p.x) < this.wide / 2) this.takeUp();
+      else if (card && b.hand.some((c) => c.id === card.id)) {
         play('page');
         this.choose(card.id);
       } else if (card) this.fire(card);
@@ -369,9 +443,13 @@ export class AssaultScene extends Phaser.Scene {
 
   private point(p: Point): void {
     const b = this.battle!;
+    const to = this.back(p);
+    if (this.picked === 'power' && !this.over) {
+      this.aim = { p, path: [], goal: 'power', at: to };
+      return;
+    }
     const next = b.hand.find((c) => c.id === this.picked);
     if (!next || this.over) return;
-    const to = this.back(p);
     const { path, goal, at } = preview(b, next.kind, to);
     this.aim = { p, path, goal, at: { x: at.x, y: at.y } };
   }
@@ -385,6 +463,13 @@ export class AssaultScene extends Phaser.Scene {
     if (p.y > this.h - FOOT + 24) return;
     const to = this.back(p);
     const cut = (n: number) => Math.round(n * 100) / 100;
+    if (this.picked === 'power') {
+      if (!this.give({ do: 'power', t: b.t, x: cut(to.x), y: cut(to.y) }))
+        return this.say('نزّل فرقة الأول', 1800);
+      this.hear();
+      this.choose(b.hand[0]?.id ?? null);
+      return;
+    }
     if (!this.give({ do: 'drop', t: b.t, card: this.picked, x: cut(to.x), y: cut(to.y) })) return;
     this.army!.enlist();
     this.hear();
@@ -432,10 +517,12 @@ export class AssaultScene extends Phaser.Scene {
     this.army.draw(b.won === null ? this.late / TUNE.stepMs : 1, this.clock.now, dt);
     this.fx.step(dt);
     this.drawGround();
+    this.drawPowers();
     this.drawFlags();
     this.drawAim();
     this.drawHud();
     this.drawCards();
+    this.drawGift();
     this.shake = Math.max(0, this.shake - delta / 30);
     const jolt = () => (Math.random() - 0.5) * this.shake;
     this.world.setPosition(jolt(), jolt());
@@ -493,6 +580,47 @@ export class AssaultScene extends Phaser.Scene {
     if (z) zone(Math.max(3, z.x1 - 4), z.y1 - 4, Math.min(97, z.x2 + 4), z.y2 + 3);
   }
 
+  /** A circle of the land's own measure: the field is drawn longer or shorter than it is wide on every phone. */
+  private oval(at: Point, wide: number): { x: number; y: number; w: number; h: number } {
+    const p = this.px(at.x, at.y);
+    return {
+      ...p,
+      w: (wide * 2 * W) / FIELD.wide,
+      h: (wide * 2 * (this.h - FOOT - TOP)) / FIELD.long,
+    };
+  }
+  private drawPowers(): void {
+    const b = this.battle!;
+    const g = this.ground;
+    const beat = 0.5 + 0.5 * Math.sin(this.real / 170);
+    for (const p of [b.powers.mine, b.powers.theirs]) {
+      if (!p?.at || p.id === 'reaper') continue;
+      const mine = p === b.powers.mine;
+      const wide = p.id === 'dome' ? POWER.dome[mine ? 'attack' : 'defence'].wide : POWER[p.id].wide;
+      const o = this.oval(p.at, wide);
+      const c = GLOW[p.id];
+      if (!p.on) {
+        // The owner's still waits: the attacker sees how far it reaches.
+        if (mine || p.used || !this.sign) continue;
+        g.lineStyle(2.5, c, 0.45 + 0.3 * beat).strokeEllipse(o.x, o.y, o.w, o.h);
+        continue;
+      }
+      if (p.id === 'dome') {
+        g.fillStyle(c, 0.24 + 0.08 * beat).fillEllipse(o.x, o.y, o.w, o.h);
+        g.fillStyle(0xffffff, 0.1).fillEllipse(o.x - o.w * 0.14, o.y - o.h * 0.16, o.w * 0.5, o.h * 0.42);
+        // It flickers when it is about to go.
+        const last = p.due - b.t < 900 ? 0.4 + 0.6 * Math.abs(Math.sin(this.real / 70)) : 1;
+        g.lineStyle(5, c, 0.95 * last).strokeEllipse(o.x, o.y, o.w, o.h);
+        continue;
+      }
+      const all = p.id === 'storm' ? POWER.storm.warn : POWER.net[mine ? 'attack' : 'defence'].warn;
+      const k = Phaser.Math.Clamp(1 - (p.due - b.t) / Math.max(1, all), 0, 1);
+      g.fillStyle(c, 0.16 + 0.2 * beat).fillEllipse(o.x, o.y, o.w, o.h);
+      g.fillStyle(c, 0.3).fillEllipse(o.x, o.y, o.w * k, o.h * k);
+      g.lineStyle(4, c, 0.95).strokeEllipse(o.x, o.y, o.w, o.h);
+    }
+  }
+
   /** Whose each thing is, and how much of it is taken. */
   private drawFlags(): void {
     const b = this.battle!;
@@ -522,6 +650,16 @@ export class AssaultScene extends Phaser.Scene {
     const { aim } = this;
     const b = this.battle!;
     if (!aim || this.picked === null) return;
+    if (this.picked === 'power') {
+      const mine = b.powers.mine;
+      if (!mine || mine.id === 'reaper') return;
+      const o = this.oval(aim.at, mine.id === 'dome' ? POWER.dome.attack.wide : POWER[mine.id].wide);
+      const c = GLOW[mine.id];
+      g.fillStyle(c, 0.28).fillEllipse(o.x, o.y, o.w, o.h);
+      g.lineStyle(7, 0x2a1206, 1).strokeEllipse(o.x, o.y, o.w, o.h);
+      g.lineStyle(3.5, c, 1).strokeEllipse(o.x, o.y, o.w, o.h);
+      return;
+    }
     const from = dropAt(b, this.back(aim.p));
     const a = this.px(from.x, from.y);
     g.fillStyle(MINE, 0.4).fillEllipse(a.x, a.y, 62, 34);
@@ -712,6 +850,24 @@ export class AssaultScene extends Phaser.Scene {
         fx.put(FX.spears, p.x, p.y - 12, { size: 78, grow: 1.2, life: 600 });
         word(e.mine === this.fight.owner ? 'صخر وقّفهم!' : 'دخل في رماحهم!', e.mine === this.fight.owner, 24);
         break;
+      case 'power':
+        this.showCall(e, p);
+        break;
+      case 'struck':
+        this.showStruck(e, p);
+        break;
+      case 'rise':
+        play('horn');
+        this.army!.enlist();
+        fx.ring(p.x, p.y, 170, GLOW.reaper, 620);
+        fx.dust(p.x, p.y, 9, 70, 40);
+        fx.sparks(p.x, p.y - 20, 22, GLOW.reaper);
+        word(
+          e.mine === this.fight.owner ? 'وقعوا وقاموا عليك!' : 'وقعوا وقاموا معاك!',
+          e.mine !== this.fight.owner,
+          26,
+        );
+        break;
       case 'fell':
         play('clash');
         break;
@@ -719,6 +875,83 @@ export class AssaultScene extends Phaser.Scene {
         this.finished();
         break;
     }
+  }
+
+  private showCall(e: Event, p: Point): void {
+    const id = e.power!;
+    this.sign?.setVisible(this.sign.visible && !!e.mine);
+    const good = e.mine !== this.fight.owner;
+    play(id === 'dome' ? 'confirm' : 'horn');
+    this.fx.ring(p.x, p.y, 260, GLOW[id], 480);
+    this.fx.put(powerIcon(id), p.x, p.y - 74, { size: 46, grow: 1.3, life: 900, vy: -14 });
+    this.fx.word(
+      Phaser.Math.Clamp(p.x, 104, W - 104),
+      Math.max(TOP + 20, p.y - 112),
+      `${POWER_NAME[id]}!`,
+      good ? '#ffe27a' : '#ff8a6a',
+      26,
+      1200,
+    );
+  }
+
+  private showStruck(e: Event, p: Point): void {
+    const { fx } = this;
+    const id = e.power!;
+    const o = this.oval({ x: e.x, y: e.y }, POWER[id === 'net' ? 'net' : 'storm'].wide);
+    if (id === 'net') {
+      play('stakes');
+      this.jolt(6);
+      this.web(o);
+      fx.dust(p.x, p.y, 7, 60, 34);
+      return;
+    }
+    play('burst');
+    play('breach');
+    this.jolt(14);
+    this.bolt(p);
+    fx.put('turn-glow', p.x, p.y - 8, { size: 260, life: 420, tint: GLOW.storm, add: true });
+    fx.put(FX.scorch, p.x, p.y, { size: 120, life: 2600, grow: 1, alpha: 0.75, squash: 0.6 }, fx.low);
+    fx.ring(p.x, p.y, 330, 0xbfe0ff);
+    fx.sparks(p.x, p.y - 10, 30, 0xbfe0ff);
+  }
+
+  /** From the top of the sky to where it was called. */
+  private bolt(p: Point): void {
+    const g = this.add.graphics();
+    this.fx.box.add(g);
+    const path = Array.from({ length: 9 }, (_, i) => ({
+      x: p.x + (i < 8 ? (Math.random() - 0.5) * 46 : 0),
+      y: TOP - 20 + ((p.y - TOP + 20) * i) / 8,
+    })) as Phaser.Math.Vector2[];
+    for (const [w, color, much] of [
+      [24, 0x3f6cff, 0.35],
+      [11, 0x9ccaff, 0.8],
+      [5, 0xffffff, 1],
+    ] as const)
+      g.lineStyle(w, color, much).strokePoints(path);
+    void this.clock
+      .tween(320, (t) => g.setAlpha(t < 0.2 ? 1 : t < 0.32 ? 0.3 : 1 - (t - 0.32) / 0.68), linear)
+      .then(() => g.destroy());
+  }
+
+  /** The net lies over them for a while. */
+  private web(o: { x: number; y: number; w: number; h: number }): void {
+    const g = this.add.graphics().setPosition(o.x, o.y);
+    this.fx.box.add(g);
+    const line = (w: number, c: number) => {
+      g.lineStyle(w, c, 0.9);
+      for (const k of [1, 0.68, 0.36]) g.strokeEllipse(0, 0, o.w * k, o.h * k);
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 6;
+        const [x, y] = [(Math.cos(a) * o.w) / 2, (Math.sin(a) * o.h) / 2];
+        g.lineBetween(-x, -y, x, y);
+      }
+    };
+    line(4.5, 0x2a1206);
+    line(2, 0xe3c08a);
+    void this.clock
+      .tween(2200, (t) => g.setScale(Math.min(1, 0.3 + t * 6)).setAlpha(t < 0.7 ? 0.9 : (1 - t) * 3), linear)
+      .then(() => g.destroy());
   }
 
   private showSkill(s: Squad, p: Point): void {
