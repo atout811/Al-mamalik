@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SeasonMapView } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import { assertNotReserved, isCoreRegion } from './services/arrivalV6.ts';
-import { LIVE_SEASON, districtsMapMaker } from './services/seasonMap.ts';
+import { LIVE_SEASON } from './services/seasonMap.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -40,7 +40,6 @@ beforeEach(async () => {
   db = await createTestDb();
   app = buildApp({
     ...LIVE_SEASON,
-    makeMap: districtsMapMaker,
     db,
     verifyToken: async (token) => ({ id: token.slice(5) }),
     now: () => now,
