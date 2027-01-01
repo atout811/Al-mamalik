@@ -5,7 +5,9 @@
  */
 import { z } from 'zod';
 import { ACTIVE_ECONOMY } from '../config/activeEconomy.ts';
+import type { BeastKind } from '../config/beast.ts';
 import { CASTLE_POWER_AR, LANDMARKS, type CastlePower, type LandmarkKind } from '../config/landmarks.ts';
+import { BEAST_WORDS } from '../season/beastWords.ts';
 import { landmarkLabel } from '../season/landmarks.ts';
 import type { PactKind } from '../season/politics.ts';
 import type { UtcMillis } from '../resources/currentAmount.ts';
@@ -88,12 +90,14 @@ export interface InboxAidData {
   readonly loot?: Readonly<Record<string, number>>;
 }
 
-/** The scorpion: her storm, her arrival and how it ended for me. */
+/** A monster: its storm, which does not say who comes; its arrival, and how it ended for me. */
 export type InboxBeastData =
   | { readonly event: 'omen' }
-  | { readonly event: 'here'; readonly closesAt: UtcMillis; readonly health: number }
-  | { readonly event: 'slain'; readonly reward: Readonly<Record<string, number>> | null }
-  | { readonly event: 'survived'; /** Names of my lands. */ readonly lost: readonly string[] };
+  | ({ /** Left out in cards from before the rukh: the scorpion. */ readonly beast?: BeastKind } & (
+      | { readonly event: 'here'; readonly closesAt: UtcMillis; readonly health: number }
+      | { readonly event: 'slain'; readonly reward: Readonly<Record<string, number>> | null }
+      | { readonly event: 'survived'; /** Names of my lands. */ readonly lost: readonly string[] }
+    ));
 
 export type InboxItemView =
   | { id: string; kind: 'beast'; createdAt: UtcMillis; data: InboxBeastData }
@@ -215,22 +219,22 @@ export const siegeTitle = (n: number): string =>
 export function inboxText(item: InboxItemView): { title: string; detail: string } {
   if (item.kind === 'beast') {
     const d = item.data;
+    if (d.event === 'omen') return { title: 'دوامة رمل عند القلعة', detail: 'الظاهر إن في حاجة هتحصل هناك' };
+    const words = BEAST_WORDS[d.beast ?? 'scorpion'];
     switch (d.event) {
-      case 'omen':
-        return { title: 'دوامة رمل عند القلعة', detail: 'الظاهر إن في حاجة هتحصل هناك' };
       case 'here':
         return {
-          title: 'أم العقارب ظهرت!',
-          detail: `دمها ${digits(d.health)} علينا كلنا. لازم نهزمها سوا`,
+          title: words.here,
+          detail: `${words.blood} ${digits(d.health)} علينا كلنا. ${words.together}`,
         };
       case 'slain':
         return {
-          title: 'أم العقارب وقعت!',
-          detail: d.reward ? `نصيبك من الغنيمة: ${inboxLootText(d.reward)}` : 'مهاجمتهاش، فمفيش نصيب',
+          title: words.slain,
+          detail: d.reward ? `نصيبك من الغنيمة: ${inboxLootText(d.reward)}` : words.away,
         };
       case 'survived':
         return {
-          title: 'أم العقارب كسبت',
+          title: words.survived,
           detail: d.lost.length ? `خسرت ${d.lost.join('، ')}` : 'أقاليمك سليمة المرة دي',
         };
     }

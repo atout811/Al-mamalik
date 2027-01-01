@@ -8,6 +8,7 @@ import {
   STOCK_RESOURCES,
   corridor,
   corridorSetup,
+  corridorsOf,
   doorPrize,
   doorsFor,
   fixedHoursMs,
@@ -72,11 +73,14 @@ async function seasonOf(q: Queryable, kingdomId: string) {
     endsAt: row.ends_at.getTime(),
     /** Only with the camps is there anything to pay with, and anything to win but the power. */
     active: seasonIsActiveEconomy(row.config),
+    walks: corridorsOf(row.config),
   };
 }
-/** Days of the season, from the hour it began. */
-const beastAt = async (q: Queryable, kingdomId: string, startsAt: number): Promise<number> =>
-  startsAt + (CORRIDOR.beastDay - 1) * fixedHoursMs(await kingdomClock(q, kingdomId), 24);
+/** When each stage opens: days of the season, from the hour it began. */
+async function stagesOpenAt(q: Queryable, kingdomId: string, startsAt: number): Promise<number[]> {
+  const day = fixedHoursMs(await kingdomClock(q, kingdomId), 24);
+  return CORRIDOR.opensOn.map((d) => startsAt + (d - 1) * day);
+}
 
 const openFight = async (q: Queryable, kingdomId: string, lock = false): Promise<FightRow | undefined> =>
   (
@@ -117,9 +121,10 @@ export async function readCorridorNow(
   const pays = await prizes(q, kingdomId, season, now);
   return {
     open: open ? { power: open.power, stage: open.stage - 1 } : null,
-    beastAt: await beastAt(q, kingdomId, season.startsAt),
+    walks: season.walks,
+    opensAt: await stagesOpenAt(q, kingdomId, season.startsAt),
     doors: (await readCorridors(q, kingdomId))
-      .filter((c) => CORRIDOR.built.includes(c.power) && !ownsPower(c))
+      .filter((c) => season.walks.includes(c.power) && !ownsPower(c))
       .flatMap((c) =>
         doorsFor(kingdomId, c.power, c.stage, levels).map((d) => ({ ...d, power: c.power, prize: pays(d) })),
       ),
@@ -147,7 +152,7 @@ export async function startCorridor(
   return db.transaction(async (tx) => {
     await lockCommandSeason(tx, kingdomId, now);
     const season = await seasonOf(tx, kingdomId);
-    if (!season || !CORRIDOR.built.includes(cmd.power)) throw new ApiError(409, 'corridor_closed');
+    if (!season || !season.walks.includes(cmd.power)) throw new ApiError(409, 'corridor_closed');
     await tx.query('select id from kingdoms where id = $1 for update', [kingdomId]);
     const open = await openFight(tx, kingdomId, true);
     if (open?.setup.version === corridor.VERSION) return opening(open);
@@ -162,8 +167,8 @@ export async function startCorridor(
     const here = (await readCorridors(tx, kingdomId)).find((c) => c.power === cmd.power);
     if (!here || ownsPower(here) || here.stage !== cmd.stage) throw new ApiError(409, 'corridor_changed');
     const last = cmd.stage === CORRIDOR.stages - 1;
-    if (last && now < (await beastAt(tx, kingdomId, season.startsAt)))
-      throw new ApiError(409, 'corridor_beast_later');
+    const opensAt = (await stagesOpenAt(tx, kingdomId, season.startsAt))[cmd.stage] ?? 0;
+    if (now < opensAt) throw new ApiError(409, 'corridor_later');
     const levels = await readUnitLevels(tx, kingdomId);
     const door = doorsFor(kingdomId, cmd.power, cmd.stage, levels).find((d) => d.kind === cmd.door);
     if (!door) throw new ApiError(409, 'corridor_changed');

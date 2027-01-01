@@ -351,6 +351,14 @@ export class Men {
     }
     return near;
   }
+  /** So many of a squad that lie there are in her talons: the screen opened with them up there. */
+  hang(who: Squad, n: number): Man[] {
+    const some = this.every(who)
+      .filter((m) => !m.up)
+      .slice(0, n);
+    for (const m of some) Object.assign(m, { held: true, flying: true, clip: 'hit', hold: 1 });
+    return some;
+  }
   /** Let go of in the air: the first `up` of them land on their feet, the others hard. */
   drop(men: readonly Man[], up: number): void {
     men.forEach((m, i) => {

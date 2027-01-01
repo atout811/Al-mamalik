@@ -23,7 +23,7 @@ const store = () => {
   };
 };
 const omen: BeastEventView = { stage: 'omen', id: 'a' };
-const here = { stage: 'here', id: 'a' } as BeastEventView;
+const here = { stage: 'here', kind: 'scorpion', id: 'a' } as BeastEventView;
 
 describe('scorpion event on this device', () => {
   it('shows each stage as news once, for each event', () => {
@@ -43,7 +43,8 @@ describe('scorpion event on this device', () => {
     expect(omenShown(omen, '')).toBeNull();
     expect(omenShown(omen, markBeastSeen(s, omen))).toBe('storm');
     expect(omenShown(here, beastSeen(s))).toBe('storm');
-    expect(omenShown(here, markBeastSeen(s, here))).toBe('here');
+    expect(omenShown(here, markBeastSeen(s, here))).toBe('scorpion');
+    expect(omenShown({ ...here, kind: 'rukh' } as BeastEventView, beastSeen(s))).toBe('rukh');
     expect(omenShown({ ...here, stage: 'slain' } as BeastEventView, beastSeen(s))).toBeNull();
   });
 
@@ -76,7 +77,7 @@ describe('scorpion event on this device', () => {
   });
 
   it('lets a fight go on for half an hour, while she is here and the rules are the same', () => {
-    const view = { stage: 'here', closesAt: 10_000_000 } as BeastEventView;
+    const view = { stage: 'here', kind: 'scorpion', closesAt: 10_000_000 } as BeastEventView;
     expect(goesOn(fight, view, 60_000)).toBe(true);
     expect(goesOn(fight, view, 31 * 60_000)).toBe(false);
     expect(goesOn({ ...fight, over: true }, view, 60_000)).toBe(false);

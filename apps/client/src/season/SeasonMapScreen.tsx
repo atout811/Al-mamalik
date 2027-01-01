@@ -95,6 +95,7 @@ import { corridorsRow } from '../powers/corridorsSheet.ts';
 import { usualPower } from '../powers/words.ts';
 import { BeastEvent, beastCovers, type BeastPhase } from '../beast/BeastEvent.tsx';
 import { beastRow } from '../beast/beastSheet.ts';
+import { KINDS } from '../beast/kinds.ts';
 import { beastNew, beastSeen, goesOn, keptFight, markBeastSeen, omenShown } from '../beast/beastState.ts';
 import type { HomeUiState } from './mapHomeUi.ts';
 import { buildableRegions, freeBuilders, tourPager, tourStep } from './buildTour.ts';
@@ -3139,7 +3140,7 @@ export function SeasonMapScreen({
             ? [
                 {
                   k: 'row' as const,
-                  title: 'أم العقارب',
+                  title: KINDS[map.beast.kind].name,
                   subtitle: beastRow(map.beast, now),
                   value: '‹',
                   h: 64,

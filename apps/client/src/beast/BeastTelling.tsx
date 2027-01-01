@@ -1,10 +1,10 @@
 /**
  * Sanad telling what happens at the castle, over a season map that is already open: the camera goes from my capital to
- * the castle, and the storm or the scorpion comes up when it gets there. He says what is at stake and nothing about how
- * she is beaten.
+ * the castle, and the storm or the monster appears when it gets there. He says what is at stake and nothing about how it
+ * is beaten.
  */
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { BEAST } from '@mamalik/shared';
+import { BEAST, type BeastKind } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { formatDuration } from '../format.ts';
 import { drawFighterToken } from '../formation/fighterToken.ts';
@@ -12,6 +12,7 @@ import type { SeasonMapScene } from '../season/SeasonMapScene.ts';
 import { kitText } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
+import { KINDS } from './kinds.ts';
 
 /** `at: 'home'` lines move on by themselves: the camera answers them. */
 interface Beat {
@@ -22,7 +23,7 @@ interface Beat {
 export type Tale =
   | { readonly of: 'storm' }
   | {
-      readonly of: 'here';
+      readonly of: BeastKind;
       readonly players: number;
       readonly health: number;
       readonly hours: number;
@@ -31,26 +32,29 @@ export type Tale =
 export const thousands = (n: number): string =>
   n >= 10_000 && n % 1000 === 0 ? `${arDigits(n / 1000)} ألف` : arDigits(n);
 
-export const talesBeats = (tale: Tale): readonly Beat[] =>
-  tale.of === 'storm'
-    ? [
-        { at: 'home', say: 'إيه ده؟! في دوامة رمل قامت عند القلعة!' },
-        { at: 'castle', say: 'الظاهر إن في حاجة هتحصل هناك. خلّي عينك على القلعة.', next: 'ماشي' },
-      ]
-    : [
-        { at: 'home', say: 'إيه ده؟! الحق، أم العقارب ظهرت عند القلعة!' },
-        { at: 'castle', say: 'دي مش حد يقدر عليها لوحده. لازم كلنا نهجم ونهزمها سوا.', next: 'كمّل' },
-        {
-          at: 'castle',
-          say: `إحنا ${arDigits(tale.players)}، ودمها ${thousands(tale.health)} علينا كلنا. بيجيلك محاولة كل ${arDigits(formatDuration(BEAST.everyHours * 3_600_000))}، ولو غبت بيتخزنلك لحد ${arDigits(BEAST.stored)}. واللي بينزل من دمها ما بيرجعش.`,
-          next: 'كمّل',
-        },
-        {
-          at: 'castle',
-          say: `قدامنا ${tale.hours > 1 ? `${arDigits(tale.hours)} ساعة` : 'أقل من ساعة'}. لو عدّت وهي واقفة، اللي مضربهاش هيخسر نص الأقاليم اللي أخدها. وكل ما تضربها أكتر تخسر أقل.`,
-          next: 'يلا',
-        },
-      ];
+export function talesBeats(tale: Tale): readonly Beat[] {
+  if (tale.of === 'storm')
+    return [
+      { at: 'home', say: 'إيه ده؟! في دوامة رمل قامت عند القلعة!' },
+      { at: 'castle', say: 'الظاهر إن في حاجة هتحصل هناك. خلّي عينك على القلعة.', next: 'ماشي' },
+    ];
+  const words = KINDS[tale.of];
+  const tries = `بيجيلك محاولة كل ${arDigits(formatDuration(BEAST.everyHours * 3_600_000))}، ولو غبت بيتخزنلك لحد ${arDigits(BEAST.stored)}.`;
+  return [
+    { at: 'home', say: words.seen },
+    { at: 'castle', say: words.together, next: 'كمّل' },
+    {
+      at: 'castle',
+      say: words.numbers(arDigits(tale.players), thousands(tale.health), tries),
+      next: 'كمّل',
+    },
+    {
+      at: 'castle',
+      say: words.stake(tale.hours > 1 ? `${arDigits(tale.hours)} ساعة` : 'أقل من ساعة'),
+      next: 'يلا',
+    },
+  ];
+}
 
 /** Height of Sanad's sheet on the screen. */
 const SHEET = 322;
@@ -113,7 +117,7 @@ export function BeastTelling({
     if (!ready || now?.at !== 'home') return;
     const s = scene.current;
     s?.focusHome(SHEET);
-    // The storm is there from the start: she comes out of it, once the camera has arrived.
+    // The storm is there from the start: the monster comes once the camera has arrived.
     s?.setOmen('storm');
     const fly = window.setTimeout(() => s?.focusOmen(SHEET), 1900);
     const come = window.setTimeout(() => s?.setOmen(stage), 2900);

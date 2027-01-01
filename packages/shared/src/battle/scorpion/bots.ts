@@ -1,7 +1,7 @@
 /** Players made of numbers, for the tests of the scorpion fight: how sure the hand is, and how the squad is chosen. */
 import type { Limb } from '../../config/scorpion.ts';
 import { DUEL } from '../../config/scorpion.ts';
-import { beatsOf, endOf, obey, start, type Hunt, type Order, type Setup } from './orders.ts';
+import { beatsOf, endOf, obey, start, type Foe, type Hunt, type Order, type Setup } from './orders.ts';
 import {
   attackOf,
   calls,
@@ -119,13 +119,13 @@ export const rotates: Head = (d) => {
   return all[0] as Act;
 };
 
-/** What this hand makes of his turn. */
-export function blow(d: Duel, hand: Hand, [s, limb]: Act, rng: Rng): Order {
+/** What this hand makes of his turn. `at`: what can be struck now. */
+export function blow(d: Duel, hand: Hand, [s, limb]: Act, rng: Rng, at = targets(d)): Order {
   if (s !== 'balsam')
     return {
       do: 'hit',
       squad: s,
-      limb: targets(d).length ? limb : null,
+      limb: at.length ? limb : null,
       grades: Array.from({ length: beatsOf(s) }, () => hand.hit(rng)),
     };
   // The ones who miss most are reached first.
@@ -160,11 +160,13 @@ export function shields(d: Duel, a: Attack, hand: Hand, rng: Rng): Order {
 }
 
 /** Plays a hunt to its end. */
-export function lead(setup: Setup, seed: number, hand: Hand, head: Head, rng: Rng) {
-  const h: Hunt = start(setup, seed);
+export function lead(setup: Setup, seed: number, hand: Hand, head: Head, rng: Rng, foe?: Foe) {
+  const h: Hunt = start(setup, seed, foe);
   const orders: Order[] = [];
   while (!endOf(h)) {
-    const o = h.attack ? shields(h.d, h.attack, hand, rng) : blow(h.d, hand, head(h.d, hand), rng);
+    const o = h.attack
+      ? shields(h.d, h.attack, hand, rng)
+      : blow(h.d, hand, head(h.d, hand), rng, foe?.targets(h.d));
     if (!obey(h, o)) throw new Error(`refused: ${JSON.stringify(o)}`);
     orders.push(o);
   }

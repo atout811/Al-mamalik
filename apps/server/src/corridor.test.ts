@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
+  CORRIDOR,
   STOCK_RESOURCES,
   corridor,
   den,
@@ -155,13 +156,21 @@ it('is walked from the first stage to the power, which is his until the season e
   // The stage that is behind him is closed.
   expect((await enter(0)).json().error).toBe('corridor_changed');
   await win(1);
+  // Two stages a day, and the beast on the third.
+  const { opensAt } = (await getMap()).corridorNow ?? {};
+  expect(opensAt?.map((at) => (at - T0) / HOUR)).toEqual([0, 0, 24, 24, 48]);
+  const left = await tries();
+  expect((await enter(2)).json().error).toBe('corridor_later');
+  expect(await tries()).toBe(left);
+  clock = T0 + 24 * HOUR;
+  await setTries(12 - spent(0) - spent(1));
   await win(2);
   expect(powersFor([await view()])).toEqual([{ id: 'storm', once: true }]);
   await win(3);
   expect(await tries()).toBe(12 - spent(0) - spent(1) - spent(2) - spent(3));
   // She is not there before the third day.
   await setTries(12);
-  expect((await enter(4)).json().error).toBe('corridor_beast_later');
+  expect((await enter(4)).json().error).toBe('corridor_later');
   clock = T0 + 49 * HOUR;
   await setTries(12);
   const last = await win(4);
@@ -233,12 +242,17 @@ it('gives the tries back when the rules have changed under an open fight', async
   expect(await tries()).toBe(2);
 });
 
-it('is refused without tries, in a corridor that is not built, and to strangers', async () => {
+it('is refused without tries, in a corridor that the season does not open, and to strangers', async () => {
   await setup();
   await setTries(0);
   expect((await enter(0)).json().error).toBe('no_tries');
   await setTries(6);
-  expect((await enter(0, { power: 'net' })).json().error).toBe('corridor_closed');
+  // A season that started before the others were built has only the storm's.
+  expect((await getMap()).corridorNow?.walks).toEqual(CORRIDOR.built);
+  await db.query("update seasons set config = config - 'corridors'");
+  expect((await getMap()).corridorNow?.walks).toEqual(['storm']);
+  expect((await getMap()).corridorNow?.doors.every((d) => d.power === 'storm')).toBe(true);
+  expect((await enter(0, { power: 'dome' })).json().error).toBe('corridor_closed');
   expect((await enter(1)).json().error).toBe('corridor_changed');
   expect((await enter(0, { door: 'risk' })).json().error).toBe('corridor_changed');
   expect((await enter(0, { army: den.share(['sanad', 'watar'], 60) })).statusCode).toBe(400);

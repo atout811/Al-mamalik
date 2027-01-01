@@ -4,9 +4,9 @@
  * her talons and `tail` (tip, strike) her beak.
  */
 import Phaser from 'phaser';
+import { coatArt, Figure, type Layer, type Piece, type Poses, type Shard } from '../turns/body.ts';
 import type { Coat, Duel, Limb } from '../turns/duel.ts';
 import { FX, FX_KEY } from '../turns/fx.ts';
-import { coatArt, type ClawPose, type Puppet } from '../turns/rig.ts';
 import { placeOn } from '../turns/shape.ts';
 
 export interface WingPose {
@@ -48,53 +48,57 @@ const ON_HEAD = [
   { x: 27, y: -12, size: 36 },
 ] as const;
 
-interface Piece {
-  readonly limb: Limb;
-  readonly layer: number;
-  readonly side: -1 | 0 | 1;
-  readonly im: Phaser.GameObjects.Image;
-}
 type Point = { x: number; y: number };
 
-export class RukhRig implements Puppet {
-  x = 0;
-  y = 0;
-  size = 1.45;
-  /** 1: she is there. 0: gone. */
-  up = 1;
-  roll = 0;
-  /** Her talons. */
-  left: ClawPose = { dx: 0, dy: 0, turn: 0, size: 1 };
-  right: ClawPose = { dx: 0, dy: 0, turn: 0, size: 1 };
+/** Her scene moves her by poses of its own (`RukhScene.ts`): none of the scorpion's are ever asked for. */
+const STILL = { dx: 0, dy: 0, turn: 0, size: 1 } as const;
+const POSES: Poses = {
+  rest: STILL,
+  shut: STILL,
+  wide: STILL,
+  limp: STILL,
+  lifted: STILL,
+  brace: STILL,
+  high: STILL,
+  drawn: STILL,
+  hit: STILL,
+  past: STILL,
+  off: STILL,
+  low: STILL,
+  hang: STILL,
+  reel: [STILL, STILL],
+  dead: [STILL, STILL],
+};
+
+/** `left` and `right` are her talons, `tip` is the end of her beak and `strike` how far she has thrown her head there. */
+export class RukhRig extends Figure {
   wings: WingPose = { ...FOLDED };
-  /** The tip of her beak, from her middle, and how far she has thrown her head there. */
-  tip: Point = { ...PERCH };
-  strike = 0;
-  chest = 0;
   /** How high above the sand she is, and how hard she beats her wings to stay there. */
   air = 0;
   fly = 0;
   /** Her beak is open. */
   cry = false;
-  readonly lost = new Set<Limb>();
-  side: -1 | 1 = 1;
-  jolt = 0;
-  mad = false;
   /** The wings: behind her, where the scorpion has her tail. */
   readonly tail: Phaser.GameObjects.Container;
   readonly body: Phaser.GameObjects.Container;
   readonly arms: Phaser.GameObjects.Container;
   readonly head: Phaser.GameObjects.Container;
-  readonly image: Phaser.GameObjects.Image;
-  readonly stinger: Phaser.GameObjects.Image;
+  readonly order: readonly [Layer, Layer, Layer] = ['tail', 'body', 'arms'];
+  private readonly image: Phaser.GameObjects.Image;
+  private readonly stinger: Phaser.GameObjects.Image;
   private readonly flaps: Phaser.GameObjects.Image[];
   private readonly talons: Phaser.GameObjects.Image[];
   private readonly glow: Phaser.GameObjects.Image;
   private readonly wound: Phaser.GameObjects.Image;
-  private pieces: Piece[] = [];
   private beat = 0;
 
-  constructor(private readonly scene: Phaser.Scene) {
+  constructor(scene: Phaser.Scene) {
+    super(
+      scene,
+      POSES,
+      { rest: PERCH, high: PERCH, ready: PERCH, dead: PERCH },
+      { tail: 36, belly: 46, claws: 31 },
+    );
     const make = (key: string, width: number, ox = 0.5, oy = 0.5) => {
       const im = new Phaser.GameObjects.Image(scene, 0, 0, key).setOrigin(ox, oy);
       return im.setScale(width / im.width);
@@ -113,11 +117,21 @@ export class RukhRig implements Puppet {
     this.head = scene.add.container(0, 0, [this.stinger, this.wound]);
   }
 
-  rage(): void {
-    this.mad = true;
+  override calm(): void {
+    super.calm();
+    Object.assign(this, { air: 0, fly: 0, cry: false, wings: { ...FOLDED } });
+  }
+  /** In her rage she is only redder: `draw` sees to it. */
+  protected skin(): void {}
+  /** Feathers fly, which her scene throws. */
+  shards(): readonly Shard[] {
+    return [];
+  }
+  gleamAt(): Point {
+    return this.tipAt();
   }
 
-  dress(parts: Duel['parts']): void {
+  override dress(parts: Duel['parts']): void {
     for (const p of this.pieces) p.im.destroy();
     this.pieces = [];
     this.lost.clear();
@@ -133,28 +147,14 @@ export class RukhRig implements Puppet {
     }
   }
 
-  shed(limb: Limb, left: number): Point[] {
-    const gone = this.pieces.filter((p) => p.limb === limb && p.layer >= left);
-    this.pieces = this.pieces.filter((p) => !gone.includes(p));
-    return gone.map(({ im }) => {
-      const m = im.getWorldTransformMatrix();
-      const at = im.parentContainer.parentContainer
-        .getWorldTransformMatrix()
-        .invert()
-        .transformPoint(m.tx, m.ty);
-      im.destroy();
-      return { x: at.x, y: at.y };
-    });
-  }
-
   private get lying() {
     return { x: this.x, y: this.y - this.air, size: this.size, roll: this.roll };
   }
-  toLocal(p: Point): Point {
+  override toLocal(p: Point): Point {
     const { x, y, size } = this.lying;
     return { x: (p.x - x) / size, y: (p.y - y) / size };
   }
-  at(x: number, y: number): Point {
+  override at(x: number, y: number): Point {
     return placeOn(this.lying, x, y);
   }
   chestAt(): Point {
@@ -198,7 +198,7 @@ export class RukhRig implements Puppet {
     const d = this.toLocal(p);
     return Math.hypot(d.x / 62, (d.y + 6) / 92) <= 1 || Math.hypot(Math.abs(d.x) - 72, d.y + 40) <= 48;
   }
-  tipAt(): Point {
+  override tipAt(): Point {
     return this.at(this.tip.x, this.tip.y);
   }
   /** Her neck: at rest on her shoulders, thrown out behind the beak when she strikes. */
@@ -233,7 +233,7 @@ export class RukhRig implements Puppet {
         .setAngle(this.roll + kick * 0.3)
         .setAlpha(fade);
 
-    const tint = this.mad ? 0xffc0a0 : 0xffffff;
+    const tint = this.angry ? 0xffc0a0 : 0xffffff;
     this.image.setTint(tint);
     const pulse = 0.75 + Math.sin(now / 70) * 0.25;
     this.glow
@@ -270,7 +270,7 @@ export class RukhRig implements Puppet {
       .setTexture(this.cry && !broken ? 'rukh-head' : 'rukh-head_shut')
       .setPosition(neck.x, neck.y + breath * 0.8)
       .setAngle(this.strike * -this.tip.x * 0.4 + Math.sin(now / 700) * 2 * (1 - this.strike))
-      .setTint(broken ? 0xb8a090 : this.mad ? 0xffb090 : 0xffffff);
+      .setTint(broken ? 0xb8a090 : this.angry ? 0xffb090 : 0xffffff);
     this.wound.setVisible(broken).setPosition(neck.x, neck.y - 14);
 
     for (const p of this.pieces) {

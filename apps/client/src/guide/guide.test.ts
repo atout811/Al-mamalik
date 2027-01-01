@@ -337,7 +337,10 @@ describe('tips', () => {
     expect(at({ shieldbearer: 2 })).toBe('skill');
     expect(at({ shieldbearer: 1, archer: 4 })).toBe('camps');
     const storm = { power: 'storm', stage: 0, beastLeft: null, tried: false };
-    const walk = { corridors: [storm], corridorNow: { open: null, beastAt: T0, doors: [{}] } } as never;
+    const walk = {
+      corridors: [storm],
+      corridorNow: { open: null, walks: ['storm'], opensAt: [T0], doors: [{}] },
+    } as never;
     expect(tip({ season: plan(40), extra: walk })?.id).toBe('power');
   });
   it('lights a pact length that outlives the opening of the war', () => {
@@ -358,6 +361,7 @@ describe('the book', () => {
     const quests = (season: object) => bookLines('quests', makeMap({ season })).join();
     expect(quests({ skills: true })).not.toContain('الدهليز');
     expect(quests({ powers: true, activeEconomy: true })).toContain('الدهليز');
+    expect(quests({ powers: true, activeEconomy: true })).toMatch(/المرحلتين [1١] و[2٢]، .*الوحش/);
     expect(bookLines('win', makeMap()).join()).not.toContain('القلعة');
     expect(bookLines('win', makeMap({ extra: { landmarks: { places: [] } } })).join()).toContain('القلعة');
   });

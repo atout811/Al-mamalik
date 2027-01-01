@@ -1,31 +1,39 @@
 /**
- * What happens at the castle around the scorpion event: a sandstorm that stands over it for some hours, then «أم العقارب»
- * coming up out of it. Only the picture; who sees which stage is decided elsewhere (so far only the trial page).
+ * What happens at the castle around a monster's visit: a sandstorm that stands over it for some hours, then the scorpion
+ * coming up out of it, or the rukh coming down to hang over the castle. Only the picture; who sees which stage is decided
+ * elsewhere.
  */
 import type Phaser from 'phaser';
+import type { BeastKind } from '@mamalik/shared';
+import { beastArt } from '../beast/art.ts';
+import { KINDS } from '../beast/kinds.ts';
 import { kitText } from '../ui/kit/index.ts';
 import { play, prepare } from '../ui/sound.ts';
 import type { Pt } from './mapGeometry.ts';
 
-export type OmenStage = 'storm' | 'here';
+export type OmenStage = 'storm' | BeastKind;
 
 const STORM = 'omen:storm';
-const BEAST = 'omen:beast';
+const beastKey = (kind: BeastKind) => `omen:${kind}`;
 const STRIPS = 16;
 /** Heights in world units; the castle alone on its island is about 200. */
 const STORM_H = 270;
 const BEAST_H = 190;
+/** How far above the castle the rukh comes from, and where it stays. */
+const FALLS = 330;
+const HANGS = 26;
 const RISE_MS = 2600;
 const LOUD_MS = 6000;
 
-export const omenArtReady = (scene: Phaser.Scene) =>
-  scene.textures.exists(STORM) && scene.textures.exists(BEAST);
+export const omenArtReady = (scene: Phaser.Scene, stage: OmenStage) =>
+  scene.textures.exists(STORM) && (stage === 'storm' || scene.textures.exists(beastKey(stage)));
 
-export function loadOmenArt(scene: Phaser.Scene): void {
+export function loadOmenArt(scene: Phaser.Scene, stage: OmenStage): void {
   const { path } = scene.load;
   scene.load.setPath('');
   if (!scene.textures.exists(STORM)) scene.load.image(STORM, '/assets/beast/storm.webp');
-  if (!scene.textures.exists(BEAST)) scene.load.image(BEAST, '/assets/beast/pose.webp');
+  if (stage !== 'storm' && !scene.textures.exists(beastKey(stage)))
+    scene.load.image(beastKey(stage), beastArt(KINDS[stage].pose));
   scene.load.setPath(path);
 }
 
@@ -40,7 +48,7 @@ export class CastleOmen {
   private readonly front: Phaser.GameObjects.Graphics;
   private readonly strips: Phaser.GameObjects.Image[];
   private readonly beast: Phaser.GameObjects.Image;
-  private readonly plate: Phaser.GameObjects.Container;
+  private plate: Phaser.GameObjects.Container;
   private readonly scale: number;
   private stage: OmenStage = 'storm';
   private since: number | null = null;
@@ -68,9 +76,20 @@ export class CastleOmen {
         .setScale(this.scale)
         .setCrop(0, from, art.width, to - from + 1);
     });
-    this.beast = scene.add.image(0, 0, BEAST).setOrigin(0.5, 1).setVisible(false);
-    this.beast.setScale(BEAST_H / this.beast.height);
-    const name = kitText(scene, 0, 0, 'أم العقارب', {
+    this.beast = scene.add.image(0, 0, STORM).setOrigin(0.5, 1).setVisible(false);
+    this.plate = scene.add.container(0, 72).setVisible(false);
+    this.root = scene.add
+      .container(x, y, [this.back, ...this.strips, this.beast, this.front, this.plate])
+      .setDepth(3900);
+    world.add(this.root);
+  }
+
+  /** Who it is, and the name under it. */
+  private bring(kind: BeastKind) {
+    const { scene, plate } = this;
+    this.beast.setTexture(beastKey(kind)).setCrop();
+    plate.removeAll(true);
+    const name = kitText(scene, 0, 0, KINDS[kind].name, {
       size: 17,
       bold: true,
       color: '#ffe9b0',
@@ -80,25 +99,22 @@ export class CastleOmen {
     const board = scene.add.graphics();
     board.fillStyle(0x3a120c, 0.95).fillRoundedRect(-w / 2, -16, w, 32, 10);
     board.lineStyle(2.5, 0xe0503a, 1).strokeRoundedRect(-w / 2, -16, w, 32, 10);
-    this.plate = scene.add.container(0, 72, [board, name]).setVisible(false);
-    this.root = scene.add
-      .container(x, y, [this.back, ...this.strips, this.beast, this.front, this.plate])
-      .setDepth(3900);
-    world.add(this.root);
+    plate.add([board, name]);
   }
 
   /** Whether a point of the world is on the column or on her. */
   contains(x: number, y: number): boolean {
     const [dx, dy] = [Math.abs(x - this.root.x), y - this.root.y];
-    return this.stage === 'here' ? dx < 92 && dy > -128 && dy < 90 : dx < 55 && dy > -230 && dy < 40;
+    return this.stage === 'storm' ? dx < 55 && dy > -230 && dy < 40 : dx < 92 && dy > -160 && dy < 90;
   }
 
   show(stage: OmenStage) {
     this.stage = stage;
+    if (stage !== 'storm') this.bring(stage);
     this.since = null;
     this.roared = false;
     if (this.still) this.pose(0, LOUD_MS);
-    else play(stage === 'storm' ? 'storm' : 'sandPit');
+    else play(stage === 'scorpion' ? 'sandPit' : 'storm');
   }
 
   /** Moves it on; true while it should be drawn at full pace. */
@@ -106,16 +122,16 @@ export class CastleOmen {
     this.since ??= time;
     const age = time - this.since;
     this.pose(time, age);
-    if (this.stage === 'here' && !this.roared && age > RISE_MS * 0.45) {
+    if (this.stage !== 'storm' && !this.roared && age > RISE_MS * 0.45) {
       this.roared = true;
-      play('hitHeavy');
+      play(this.stage === 'rukh' ? 'beastRoar' : 'hitHeavy');
       this.scene.cameras.main.shake(700, 0.006);
     }
     return age < LOUD_MS;
   }
 
   private pose(time: number, age: number) {
-    const here = this.stage === 'here';
+    const here = this.stage !== 'storm';
     // The storm grows out of nothing; when she comes it swells once and falls apart.
     const grown = here ? 1 + 0.22 * Math.sin(smooth(age / RISE_MS) * Math.PI) : smooth(age / 1800);
     const veil = here ? 1 - smooth((age - RISE_MS * 0.35) / (RISE_MS * 0.6)) : smooth(age / 900);
@@ -130,18 +146,23 @@ export class CastleOmen {
     this.dust(time, grown, here ? 0.35 + veil * 0.65 : veil);
 
     const up = here ? smooth((age - RISE_MS * 0.3) / (RISE_MS * 0.6)) : 0;
+    this.beast.setVisible(up > 0);
+    if (up > 0 && this.stage === 'rukh') this.descend(time, up);
+    else if (up > 0) this.emerge(time, up);
+    this.plate.setVisible(up >= 1).setAlpha(smooth((age - RISE_MS) / 400));
+  }
+
+  /** The scorpion: up out of the sand. */
+  private emerge(time: number, up: number) {
     const { height, width } = this.beast;
     const breath = Math.sin(time / 620) * 0.012;
-    this.beast.setVisible(up > 0);
-    if (up > 0) {
-      const size = BEAST_H / height;
-      // Only what has come out of the sand is shown.
-      this.beast
-        .setScale(size, size * (1 + breath))
-        .setCrop(0, 0, width, height * up)
-        .setPosition(up < 1 ? Math.sin(time / 28) * 2 : 0, 58 + (1 - up) * BEAST_H);
-    }
-    if (up > 0 && up < 1) {
+    const size = BEAST_H / height;
+    // Only what has come out of the sand is shown.
+    this.beast
+      .setScale(size, size * (1 + breath))
+      .setCrop(0, 0, width, height * up)
+      .setPosition(up < 1 ? Math.sin(time / 28) * 2 : 0, 58 + (1 - up) * BEAST_H);
+    if (up < 1) {
       // Sand heaped up where she breaks through.
       const heap = Math.sin(Math.min(1, up * 1.15) * Math.PI) ** 0.5 || 0;
       for (let k = 0; k < 26; k++) {
@@ -153,7 +174,21 @@ export class CastleOmen {
           .fillEllipse(side * 98, 62 + (k % 3) * 5 - (1 - side * side) * 7, r * 2.1, r * 1.2);
       }
     }
-    this.plate.setVisible(up >= 1).setAlpha(smooth((age - RISE_MS) / 400));
+  }
+  /** The rukh: out of the sky, then it hangs over the castle on its wings; its shadow is on the sand. */
+  private descend(time: number, up: number) {
+    const { beast, back } = this;
+    const beat = Math.sin(time / 420);
+    const size = BEAST_H / beast.height;
+    const high = (1 - up) * FALLS + HANGS + up * beat * 5;
+    beast
+      .setScale(
+        size * (1.35 - 0.35 * up) * (1 - beat * 0.018),
+        size * (1.35 - 0.35 * up) * (1 + beat * 0.018),
+      )
+      .setAlpha(Math.min(1, up * 2.5))
+      .setPosition(Math.sin(time / 1300) * 4, 58 - high);
+    back.fillStyle(0x4a2410, 0.3 * up).fillEllipse(0, 50, 150 - high * 0.22, 40 - high * 0.06);
   }
 
   /** Sand going round the foot, behind the column and in front of it. */

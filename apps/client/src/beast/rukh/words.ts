@@ -1,29 +1,23 @@
 /** What is said of the rukh. No drawing here. */
+import type { PartWords } from '../turns/body.ts';
 import type { Limb, Squad } from '../turns/duel.ts';
 
 export const RUKH_NAME = 'الرخ';
 export const PLACES: Record<Limb, string> = { tail: 'منقاره', claws: 'مخالبه', belly: 'جناحاته' };
+export const RUKH_WORDS: PartWords = {
+  names: PLACES,
+  caught: { tail: 'منقاره غرز في الرمل!', claws: 'مسكتوا مخالبه!', belly: 'جناحاته وقعت!' },
+  broken: { tail: 'منقاره اتكسر!', claws: 'مخالبه اتكسرت!', belly: 'مش هيطير تاني!' },
+  sting: 'الدايرة قفلت ومنقاره نازل',
+  claw: 'الدايرة قفلت ونازل يخطف',
+};
 export const SAID = {
   turn: 'دوره',
   raised: 'هيضرب بيه',
   open: 'مكشوف',
   rage: 'هاج!',
   slips: 'معرفش يمسكه',
-  caught: {
-    tail: 'منقاره غرز في الرمل!',
-    claws: 'مسكتوا مخالبه!',
-    belly: 'جناحاته وقعت!',
-  } satisfies Record<Limb, string>,
-  broken: {
-    tail: 'منقاره اتكسر!',
-    claws: 'مخالبه اتكسرت!',
-    belly: 'مش هيطير تاني!',
-  } satisfies Record<Limb, string>,
-  why: {
-    sting: 'الدايرة قفلت ومنقاره نازل',
-    claw: 'الدايرة قفلت ونازل يخطف',
-    dive: 'الريح جاية، ماتشيلش إيدك لحد ما تعدّي',
-  },
+  dive: 'الريح جاية، ماتشيلش إيدك لحد ما تعدّي',
 };
 export const SAYS = {
   ridden: 'دهستوه!',

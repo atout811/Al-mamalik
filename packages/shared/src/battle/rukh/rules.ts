@@ -139,7 +139,7 @@ export interface Landed extends Struck {
 /** The player's blow. Whoever throws at her talons while she carries men brings them back. */
 export function strike(d: Sky, s: Squad, limb: Limb | null, grades: readonly Grade[]): Landed {
   const arrives = reach(d, s);
-  const hit = her.strike(d, s, limb, grades, arrives);
+  const hit = her.strike(d, s, limb, grades, 1, arrives);
   const grade: Grade = grades.every((g) => g === 'perfect')
     ? 'perfect'
     : grades.includes('miss')

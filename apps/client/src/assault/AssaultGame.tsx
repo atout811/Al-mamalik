@@ -1,4 +1,4 @@
-/** Hosts a battle's canvas over the map: an assault, a bandits' den, the scorpion, a corridor, or the owner's preparation of his land. */
+/** Hosts a battle's canvas over the map: an assault, a bandits' den, a monster, a corridor, or the owner's preparation of his land. */
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
@@ -11,7 +11,7 @@ import type { DenFight } from '../beast/den/fight.ts';
 import { CampsScene } from '../camps/CampsScene.ts';
 import type { CampsHost } from '../camps/host.ts';
 import type { HuntFight } from '../beast/hunt.ts';
-import { ScorpionScene } from '../beast/turns/ScorpionScene.ts';
+import { RukhHunt, ScorpionHunt } from '../beast/turns/HuntScene.ts';
 import type { WalkHost } from '../beast/corridor/host.ts';
 import { addCorridors } from '../beast/corridor/scenes.ts';
 import type { Fight } from './fight.ts';
@@ -68,12 +68,13 @@ export function AssaultGame({ shown }: { shown: AssaultShown }) {
             g.scene.add('plan', PlanScene, false);
             g.scene.add('den', DenScene, false);
             g.scene.add('camps', CampsScene, false);
-            g.scene.add('scorpion', ScorpionScene, false);
+            g.scene.add('scorpion', ScorpionHunt, false);
+            g.scene.add('rukh', RukhHunt, false);
             addCorridors(g);
             if ('fight' in what) g.scene.start('assault', what.fight);
             else if ('den' in what) g.scene.start('den', what.den);
             else if ('camps' in what) g.scene.start('camps', what.camps);
-            else if ('hunt' in what) g.scene.start('scorpion', what.hunt);
+            else if ('hunt' in what) g.scene.start(what.hunt.kind, what.hunt);
             else if ('walk' in what) g.scene.start(`${what.walk.power}-stage`, { host: what.walk });
             else g.scene.start('plan', what.defence);
           },

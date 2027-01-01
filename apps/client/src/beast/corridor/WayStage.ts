@@ -28,11 +28,12 @@ import { chooseArmy } from '../den/muster.ts';
 import { DOES, ENDS, HANDS } from '../den/words.ts';
 import { SQUADS } from '../turns/duel.ts';
 import { askOpinion } from '../turns/opinion.ts';
-import { coatArt } from '../turns/rig.ts';
+import { coatArt } from '../turns/body.ts';
 import { WIDTH } from '../turns/theatre.ts';
 import { NAMES } from '../turns/words.ts';
 import { FIRST } from './army.ts';
 import { BEAST_STAGE, replay, wayOf, type Order, type Setup, type Walk, type Way } from './corridor.ts';
+import { loadCreature } from './creature.ts';
 import type { Begun, WalkHost } from './host.ts';
 import { COMES, SIDES, type Look } from './look.ts';
 import { choosePath, prizeText } from './path.ts';
@@ -42,11 +43,12 @@ type DenBlow = Extract<DenOrder, { id: number }>;
 export type Crowd = Spot | 'row';
 const CROWDS: readonly Crowd[] = ['left', 'mid', 'right', 'row'];
 
-/** The beast's parts, under the names every rig asks for. */
-export function loadBeast(scene: Phaser.Scene, { art }: Look): void {
-  const from = (p: string) => beastArt(art ? `${art}/${p}` : p);
-  for (const p of ['body', 'rage', 'claw_left', 'claw_right', 'segment', 'stinger'])
-    scene.load.image(`beast-${p}`, from(p));
+/** The beast's parts, fetched while he is still on his way to it. */
+export function loadBeast(scene: Phaser.Scene, { body }: Look): void {
+  if (body) loadCreature(scene, body);
+  else
+    for (const p of ['body', 'rage', 'claw_left', 'claw_right', 'segment', 'stinger'])
+      scene.load.image(`beast-${p}`, beastArt(p));
 }
 
 export abstract class WayStage<X extends object = object> extends DenScene {

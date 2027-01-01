@@ -56,6 +56,7 @@ export * from './config/warRules.ts';
 export * from './season/warRules.ts';
 export * from './config/loadoutV12.ts';
 export * from './season/beastEvent.ts';
+export * from './season/beastWords.ts';
 export * from './config/assault.ts';
 export * from './config/powers.ts';
 export * from './config/skills.ts';

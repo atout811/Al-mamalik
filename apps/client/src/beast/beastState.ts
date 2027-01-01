@@ -1,5 +1,5 @@
 /** The event's state on this device: what Sanad has already told, and a fight whose orders have not reached the server. */
-import { BEAST, scorpion, type BeastEventView } from '@mamalik/shared';
+import { BEAST, BEAST_FOES, scorpion, type BeastEventView, type BeastKind } from '@mamalik/shared';
 import type { Begun } from './hunt.ts';
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -34,9 +34,9 @@ export const lastArmy = (s: Store | null): scorpion.Army => {
 export const keepArmy = (s: Store | null, army: scorpion.Army) => s?.setItem(ARMY, JSON.stringify(army));
 
 /** What stands at the castle. News is held back until Sanad tells it: she must not be there before he sees her. */
-export const omenShown = (v: BeastEventView | undefined, seen: string): 'storm' | 'here' | null => {
+export const omenShown = (v: BeastEventView | undefined, seen: string): 'storm' | BeastKind | null => {
   if (v?.stage === 'omen') return beastNew(seen, v) ? null : 'storm';
-  if (v?.stage === 'here') return beastNew(seen, v) ? 'storm' : 'here';
+  if (v?.stage === 'here') return beastNew(seen, v) ? 'storm' : v.kind;
   return null;
 };
 
@@ -66,8 +66,8 @@ const OPEN_MS = 30 * 60_000;
 /** Whether the kept fight can still go on. */
 export const goesOn = (kept: KeptFight, view: BeastEventView | undefined, now: number): boolean =>
   !kept.over &&
-  kept.version === scorpion.SCORPION_VERSION &&
   view?.stage === 'here' &&
+  kept.version === BEAST_FOES[view.kind].version &&
   now < kept.at + OPEN_MS &&
   // Two minutes are left to send it before she is counted out.
   now < view.closesAt + (BEAST.graceMinutes - 2) * 60_000;

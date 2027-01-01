@@ -1,10 +1,11 @@
-/** Her sheet during and after the event, and her line in the menu. */
+/** A monster's sheet during and after its visit, and its line in the menu. */
 import { BEAST, beastLossShare, type BeastEventView } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { formatDuration } from '../format.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
-import { line, PORTRAIT } from './beastCards.ts';
+import { line, portrait } from './beastCards.ts';
 import { thousands } from './BeastTelling.tsx';
+import { KINDS } from './kinds.ts';
 
 export type BeastShown = Exclude<BeastEventView, { stage: 'omen' }>;
 const REWARD_AR = { food: 'أكل', wood: 'خشب', stone: 'حجر', iron: 'حديد', gold: 'دهب' } as const;
@@ -16,9 +17,7 @@ const stake = (view: BeastShown, me: string): string => {
   const mine = view.fighters.find((f) => f.kingdomId === me)?.damage ?? 0;
   const share = Math.round(beastLossShare(mine, view.health, view.players) * 100);
   const least = Math.round(BEAST.loss.least * 100);
-  return share <= least
-    ? `عملت اللي عليك: لو فضلت واقفة هتخسر ${arDigits(least)} في المية بس من الأقاليم اللي أخدتها.`
-    : `لو فضلت واقفة هتخسر ${arDigits(share)} في المية من الأقاليم اللي أخدتها. كل ما تضربها أكتر تخسر أقل.`;
+  return KINDS[view.kind].loses(Math.max(share, least), share <= least);
 };
 
 export function beastSheet(input: {
@@ -33,10 +32,11 @@ export function beastSheet(input: {
   readonly onClose: () => void;
 }): PanelModel {
   const { view, now, me, nameOf } = input;
+  const words = KINDS[view.kind];
   const here = view.stage === 'here';
-  const blocks: Block[] = [{ k: 'title', text: 'أم العقارب', color: 'blue' }];
+  const blocks: Block[] = [{ k: 'title', text: words.name, color: 'blue' }];
   if (here || view.stage === 'survived')
-    blocks.push(PORTRAIT, {
+    blocks.push(portrait(view.kind), {
       k: 'bar',
       fill: view.left / view.health,
       label: `فاضل ${thousands(view.left)} من ${thousands(view.health)}`,
@@ -64,20 +64,20 @@ export function beastSheet(input: {
   else if (view.stage === 'slain') {
     const r = view.mine?.reward;
     blocks.push(
-      line('وقّعتوها! الرمل هدي والقلعة رجعت أمان.', { tone: 'good', center: true }),
+      line(words.fell, { tone: 'good', center: true }),
       line(
         r
           ? `نصيبك من الغنيمة: ${(Object.keys(REWARD_AR) as (keyof typeof REWARD_AR)[])
               .map((k) => `${arDigits(r[k])} ${REWARD_AR[k]}`)
               .join('، ')}`
-          : 'مهاجمتهاش، فمفيش نصيب.',
+          : words.away,
         { center: true },
       ),
     );
   } else {
     const lost = view.mine?.lost ?? [];
     blocks.push(
-      line('الوقت خلص وهي لسه واقفة.', { tone: 'bad', center: true }),
+      line(words.stayed, { tone: 'bad', center: true }),
       line(
         lost.length
           ? `خسرت ${lost.join('، ')}. جنودك رجعوا سالمين، والأقاليم دي بقت مع قطاع الطرق.`
@@ -96,7 +96,7 @@ export function beastSheet(input: {
         h: 52,
       }),
     );
-  } else if (here) blocks.push(line('لسه محدش هاجمها.', { tone: 'muted', center: true }));
+  } else if (here) blocks.push(line(words.untouched, { tone: 'muted', center: true }));
   if (!here || !me) return { blocks, maxHeight: 0.9, onClose: input.onClose };
   return {
     blocks,
@@ -106,7 +106,7 @@ export function beastSheet(input: {
     bottomBar: [
       {
         k: 'button',
-        label: input.left ? 'كمّل المعركة' : 'هاجمها',
+        label: input.left ? 'كمّل المعركة' : words.fight,
         disabled: input.busy || (!input.left && (over || !tries)),
         w: 290,
         onTap: input.onFight,
@@ -117,7 +117,7 @@ export function beastSheet(input: {
 
 export const beastRow = (view: BeastShown, now: number): string =>
   view.stage === 'slain'
-    ? 'وقعت'
+    ? KINDS[view.kind].down
     : view.stage === 'survived'
-      ? 'كسبت المرة دي'
+      ? KINDS[view.kind].won
       : `فاضل ${thousands(view.left)} · ${arDigits(formatDuration(Math.max(0, view.closesAt - now)))}`;

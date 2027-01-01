@@ -1,4 +1,4 @@
-import type { scorpion } from '@mamalik/shared';
+import type { BeastKind, scorpion } from '@mamalik/shared';
 
 /** A fight with her that has begun: the try is spent. */
 export interface Begun {
@@ -11,6 +11,7 @@ export interface Begun {
 }
 /** One fight on the screen, played against the server. */
 export interface HuntFight {
+  readonly kind: BeastKind;
   readonly coats: scorpion.Setup['coats'];
   /** Left half way; without it the army is chosen first. */
   readonly begun?: Begun;

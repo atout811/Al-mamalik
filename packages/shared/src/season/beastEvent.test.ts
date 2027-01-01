@@ -29,11 +29,12 @@ const outcome = (over: object) =>
 
 describe('scorpion event', () => {
   it('has health that follows the active players and what she learnt', () => {
-    expect(beastHealth(10)).toBe(12_000);
-    expect(beastHealth(6)).toBe(7_200);
-    expect(beastHealth(6, 1.25)).toBe(9_000);
+    expect(beastHealth('scorpion', 10)).toBe(12_000);
+    expect(beastHealth('scorpion', 6)).toBe(7_200);
+    expect(beastHealth('scorpion', 6, 1.25)).toBe(9_000);
+    expect(beastHealth('rukh', 6)).toBe(6_600);
     // An empty room still meets something.
-    expect(beastHealth(0)).toBe(2_400);
+    expect(beastHealth('scorpion', 0)).toBe(2_400);
   });
 
   it('comes stronger after a quick defeat and weaker after an easy win, a step at a time', () => {
@@ -50,7 +51,7 @@ describe('scorpion event', () => {
     for (const can of [5_000, 11_800, 25_200]) {
       let strength = 1;
       for (let n = 0; n < 8; n++) {
-        const health = beastHealth(10, strength);
+        const health = beastHealth('scorpion', 10, strength);
         const left = Math.max(0, health - can);
         strength = nextBeastStrength({
           strength,
@@ -88,7 +89,8 @@ describe('scorpion event', () => {
   it('comes twice in a week, at eight in the evening, and never so late that the season ends first', () => {
     const start = Date.UTC(2027, 0, 9, 10);
     const week = planBeasts(start, start + 7 * 24 * HOUR);
-    expect(week.map((t) => toLocal(t))).toMatchObject([
+    expect(week.map((v) => v.kind)).toEqual(['scorpion', 'rukh']);
+    expect(week.map((v) => toLocal(v.opensAt))).toMatchObject([
       { day: 11, hour: 20, minute: 0 },
       { day: 13, hour: 20, minute: 0 },
     ]);
@@ -97,9 +99,13 @@ describe('scorpion event', () => {
   });
 
   it('wears the same coats for the whole season', () => {
-    expect(beastCoats('a-season')).toEqual(beastCoats('a-season'));
-    const ways = new Set(Array.from({ length: 60 }, (_, i) => JSON.stringify(beastCoats(`season-${i}`))));
-    expect(ways.size).toBe(6);
+    for (const kind of ['scorpion', 'rukh'] as const) {
+      expect(beastCoats('a-season', kind)).toEqual(beastCoats('a-season', kind));
+      const ways = Array.from({ length: 60 }, (_, i) => JSON.stringify(beastCoats(`season-${i}`, kind)));
+      expect(new Set(ways).size).toBe(6);
+    }
+    for (let i = 0; i < 60; i++)
+      expect(beastCoats(`season-${i}`, 'rukh')).not.toEqual(beastCoats(`season-${i}`, 'scorpion'));
   });
 
   it('takes less from whoever hurt her more', () => {
@@ -141,7 +147,7 @@ describe('scorpion event', () => {
       { squad: 'balsam', men: 15 },
       { squad: 'watar', men: 25 },
     ] as const;
-    const setup = scorpion.setupOf(army, beastCoats('s'), 9_000);
+    const setup = scorpion.setupOf(army, beastCoats('s', 'scorpion'), 9_000);
     expect(setup.health).toBe(scorpion.DUEL.health);
     for (let seed = 1; seed < 20; seed++) {
       const { hunt, orders } = scorpion.lead(

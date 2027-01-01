@@ -422,7 +422,7 @@ export class SeasonMapScene extends AtlasScene {
   private homeUiState: HomeUiState | null = null;
   onSpotlightTrain: ((regionId: string) => void) | null = null;
   onSpotlightFormation: ((regionId: string) => void) | null = null;
-  /** What is happening at the castle: nothing, a sandstorm, or the scorpion out of it. */
+  /** What is happening at the castle: nothing, a sandstorm, or a monster. */
   private omenStage: OmenStage | null = null;
   /** Sanad's sheet is over a map that is being shown: it goes on moving, unlike under any other sheet. */
   staged = false;
@@ -1358,7 +1358,7 @@ export class SeasonMapScene extends AtlasScene {
     this.noteActivity();
   }
 
-  /** Raises the sandstorm at the castle, or brings the scorpion out of it. */
+  /** Raises the sandstorm at the castle, or brings a monster out of it. */
   setOmen(stage: OmenStage | null) {
     if (stage === this.omenStage) return;
     this.omenStage = stage;
@@ -1378,8 +1378,8 @@ export class SeasonMapScene extends AtlasScene {
       this.omen = null;
       return;
     }
-    if (!omenArtReady(this)) {
-      loadOmenArt(this);
+    if (!omenArtReady(this, stage)) {
+      loadOmenArt(this, stage);
       this.load.once('complete', () => this.drawOmen());
       this.load.start();
       return;

@@ -20,11 +20,14 @@ import {
   type Squad,
   type Struck,
 } from '../turns/duel.ts';
+import type { Figure, PartWords } from '../turns/body.ts';
 import type { Point } from '../turns/moves.ts';
+import { SCORPION_WORDS } from '../turns/rig.ts';
 import { askOpinion } from '../turns/opinion.ts';
 import { TurnScene } from '../turns/TurnScene.ts';
 import { NAMES } from '../turns/words.ts';
 import { FIRST } from './army.ts';
+import { Creature } from './creature.ts';
 import { BEAST_STAGE, replay, wayOf, type Bout, type Order, type Way } from './corridor.ts';
 import type { Begun, WalkHost } from './host.ts';
 import type { Look } from './look.ts';
@@ -42,6 +45,7 @@ export abstract class WayBeast<X extends object = object> extends TurnScene {
   protected readonly look_: Look;
   protected readonly way: Way;
   protected override readonly called: string;
+  protected override readonly parts: PartWords;
   protected override readonly crowded = true;
   protected host!: WalkHost;
   /** The fight as the rules know it; `bout.d` is the duel on the screen. */
@@ -53,7 +57,7 @@ export abstract class WayBeast<X extends object = object> extends TurnScene {
   /** What he did; whom Balsam's hand has reached in this turn, and how each of her blows was met. */
   private list: Order[] = [];
   private tended: Squad[] = [];
-  private met_: Grade[] = [];
+  protected met_: Grade[] = [];
   private sent: Promise<CorridorEnd | string> | null = null;
   /** A new round has to begin before his turn. */
   private stale = false;
@@ -66,6 +70,7 @@ export abstract class WayBeast<X extends object = object> extends TurnScene {
     this.look_ = look;
     this.way = wayOf(look.power);
     this.called = look.beast;
+    this.parts = look.body?.words ?? SCORPION_WORDS;
   }
 
   init({ host, left }: { host: WalkHost; left: boolean }): void {
@@ -75,10 +80,12 @@ export abstract class WayBeast<X extends object = object> extends TurnScene {
     this.army = host.army();
     this.button = null;
   }
-  override preload(): void {
-    // First: a picture that is already asked for is not asked for again.
+  protected override loadRig(): void {
     loadBeast(this, this.look_);
-    super.preload();
+  }
+  protected override makeRig(): Figure {
+    const { body } = this.look_;
+    return body ? new Creature(this, body) : super.makeRig();
   }
   protected override levy() {
     return this.army;

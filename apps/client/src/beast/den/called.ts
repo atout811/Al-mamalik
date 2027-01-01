@@ -23,6 +23,8 @@ export class Called {
   private readonly over: Phaser.GameObjects.Graphics;
   private readonly dead: Phaser.GameObjects.Container;
   private readonly count: Phaser.GameObjects.Text;
+  /** A scene that draws its own nets has this one put away. */
+  ropes = true;
   private bodies: Phaser.GameObjects.Image[] = [];
   private shell = 0;
   private time = 0;
@@ -126,7 +128,7 @@ export class Called {
       g.lineStyle(9, 0x0f4f48, 0.45 * this.shell).strokeEllipse(x, y, w, h);
       g.lineStyle(4, GLOW.dome, (0.75 + 0.25 * beat) * this.shell).strokeEllipse(x, y, w, h);
     }
-    if (d.netted) this.web(g, camp.view(d.netted));
+    if (d.netted && this.ropes) this.web(g, camp.view(d.netted));
   }
 
   /** The ropes over a post and the men on it. */

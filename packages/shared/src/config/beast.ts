@@ -1,10 +1,16 @@
 /**
- * Numbers of the monster's visit to a season: when she comes, how much one room has to take off her, and what the end
- * brings. The fight itself is in `config/scorpion.ts`. Only seasons with `config.beasts` get visits on their own.
+ * Numbers of a monster's visit to a season: who comes when, how much one room has to take off it, and what the end
+ * brings. The fights themselves are in `config/scorpion.ts` and `config/rukh.ts`. Only seasons with `config.beasts` get
+ * visits on their own, and a visit keeps the kind it was planned with.
  */
+export type BeastKind = 'scorpion' | 'rukh';
+
 export const BEAST = {
-  /** The days of a season a monster appears on, at this hour in Cairo (owner decision 2027-01-01). */
-  days: [3, 5],
+  /** The days of a season a monster appears on, and which, at this hour in Cairo (owner decision 2027-01-01). */
+  visits: [
+    { day: 3, kind: 'scorpion' },
+    { day: 5, kind: 'rukh' },
+  ] as readonly { readonly day: number; readonly kind: BeastKind }[],
   opensAt: 20,
   omenHours: 3,
   hours: 24,
@@ -12,7 +18,7 @@ export const BEAST = {
   everyHours: 1,
   stored: 4,
   /** Two fights of an ordinary hand (owner decision 2027-01-01): one day is short and losing is dear. */
-  healthPerPlayer: 1200,
+  healthPerPlayer: { scorpion: 1200, rukh: 1100 } as Readonly<Record<BeastKind, number>>,
   /** Active: had the game open this long before she appears. */
   activeHours: 24,
   minPlayers: 2,

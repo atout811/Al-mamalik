@@ -2,7 +2,7 @@
 import Phaser from 'phaser';
 import { PAINTED_ART_CONFIG } from '../../ui/gameArt.ts';
 import { listenForAudioGestures } from '../../ui/sound.ts';
-import { RukhScene } from './RukhScene.ts';
+import { RukhTrial } from './RukhTrial.ts';
 
 listenForAudioGestures(document.body);
 // Drawing the bow is a long press: no browser menu over the fight.
@@ -22,7 +22,7 @@ const start = () => {
   el.style.width = `${w}px`;
   el.style.height = `${h}px`;
   const ratio = Math.min(3, window.devicePixelRatio || 1);
-  const scene = new RukhScene();
+  const scene = new RukhTrial();
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: el,

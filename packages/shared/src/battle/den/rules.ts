@@ -116,6 +116,10 @@ export interface Raid {
   readonly both?: true;
   readonly shielded?: number;
   readonly wave?: number;
+  /** Only in the reaper's corridor: who fell at which post since it was last asked. They do not count as `felled` yet. */
+  readonly fallen?: Record<Spot, number>;
+  /** Only in a corridor: a squad with more men than this strikes no harder for it. */
+  readonly room?: number;
   /** What the army set out with. */
   readonly army: number;
   readonly troops: readonly Troop[];
@@ -453,7 +457,8 @@ export function worth(d: Raid, id: number, spot: Spot, q: number, part: Part | n
   const { squad, men, might: skill } = troop(d, id);
   const p = post(d, spot);
   const wet = squad === 'shoela' ? (d.rain ?? 1) : 1;
-  const share = might(men, d.grow) * wet * skill * q * (d.ready === squad ? DEN.ready : 1);
+  const share =
+    might(Math.min(men, d.room ?? men), d.grow) * wet * skill * q * (d.ready === squad ? DEN.ready : 1);
   const at = part ? DEN.parts[part] : { life: 1, men: 1 };
   const more = part === 'load' && loaded(p) ? few(d, DEN.parts.load.more) : 0;
   const high = (p.kind === 'tower' || p.kind === 'ledge') && !AFAR.has(squad) ? DEN.above : 1;
@@ -524,7 +529,8 @@ function fell(d: Raid, p: Post, n: number): void {
     else if (p.men > 0) p.men -= 1;
     else if (p.busy > 0) p.busy -= 1;
     else return;
-    d.felled += 1;
+    if (d.fallen) d.fallen[p.spot] += 1;
+    else d.felled += 1;
   }
 }
 
@@ -675,7 +681,10 @@ export function strike(d: Raid, id: number, spot: Spot, grades: readonly Grade[]
     stands(p)
   ) {
     const { turns, hit } = DEN.burn[grade];
-    p.burn = { turns, hit: Math.round(hit * might(mine.men, d.grow) * (d.rain ?? 1)) };
+    p.burn = {
+      turns,
+      hit: Math.round(hit * might(Math.min(mine.men, d.room ?? mine.men), d.grow) * (d.rain ?? 1)),
+    };
     lit = true;
   }
   const raised =

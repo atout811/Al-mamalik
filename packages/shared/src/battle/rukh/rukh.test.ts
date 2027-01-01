@@ -4,8 +4,10 @@ import { RUKH } from '../../config/rukh.ts';
 import { HUNT, type Limb } from '../../config/scorpion.ts';
 import { coatsOf, outcome, total } from '../scorpion/rules.ts';
 import { HANDS } from '../scorpion/bots.ts';
+import { replay, resultOf, setupOf } from '../scorpion/orders.ts';
 import { seeded, SQUADS } from '../den/rules.ts';
-import { acts, fight, greedy, reader, rotates, type Head } from './bots.ts';
+import { acts, fight, greedy, lead, reader, rotates, type Head } from './bots.ts';
+import { FOE } from './orders.ts';
 import { carryOff, endAttack, high, newSky, reach, strike, takeBlow, targets, type Sky } from './rules.ts';
 
 const coats = coatsOf;
@@ -98,5 +100,23 @@ describe('the rukh', () => {
     d.parts.belly.life = 0;
     expect([grabbed(d), d.carried, high(d)]).toEqual([0, null, false]);
     expect(outcome(d)).toBeNull();
+  });
+
+  it('is the same fight again from its orders alone, and stops where they stop', () => {
+    let flown = 0;
+    for (let i = 1; i <= 40; i++) {
+      const setup = setupOf(even(['sanad', 'barq', 'balsam', 'watar']), coats(i), i % 4 ? 5_000 : 300, FOE);
+      const { hunt, orders } = lead(setup, i * 31, HANDS.average, i % 2 ? reader() : never, seeded(i));
+      const again = replay(setup, i * 31, orders, FOE);
+      expect(again.d).toEqual(hunt.d);
+      expect(resultOf(again, setup).damage).toBe(Math.min(RUKH.health, setup.health) - hunt.d.health);
+      flown += (hunt.d as Sky).gone;
+      const half = replay(setup, i * 31, orders.slice(0, 5), FOE);
+      expect(resultOf(half, setup).damage).toBeLessThanOrEqual(resultOf(again, setup).damage);
+      // An order nobody could give ends it there.
+      const wrong = replay(setup, i * 31, [{ do: 'guard', grades: ['perfect'] }, ...orders], FOE);
+      expect(resultOf(wrong, setup).damage).toBe(0);
+    }
+    expect(flown).toBeGreaterThan(0);
   });
 });

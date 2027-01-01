@@ -41,8 +41,8 @@ export function serverHost(
     power,
     stage: () => map().corridors?.find((c) => c.power === power)?.stage ?? 0,
     open: () => map().corridorNow?.open?.stage ?? null,
-    beastIn: () => {
-      const ms = (map().corridorNow?.beastAt ?? 0) - gameNow();
+    opensIn: (stage) => {
+      const ms = (map().corridorNow?.opensAt[stage] ?? 0) - gameNow();
       return ms > 0 ? `بعد ${arDigits(formatDuration(ms))}` : null;
     },
     tries: () => map().camps?.tries.amount ?? null,
@@ -141,7 +141,10 @@ export function Corridors({
     <PanelCanvas
       mode="modal"
       label="دهاليز القدرات"
-      model={{ ...corridorsSheet({ map, onEnter: enter, onClose }), ...(toast ? { toast } : {}) }}
+      model={{
+        ...corridorsSheet({ map, now: gameNow(), onEnter: enter, onClose }),
+        ...(toast ? { toast } : {}),
+      }}
     />
   );
 }

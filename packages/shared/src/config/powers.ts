@@ -43,14 +43,19 @@ export const CORRIDOR = {
   stages: 5,
   /** After this one the power may be tried in one battle. */
   trialAfter: 3,
-  /** Corridors that can be walked. The others are shown as closed. */
-  built: ['storm'] as readonly PowerId[],
+  /** Corridors whose fights exist. A season says which of them it opens (`corridorsOf`); the others are shown as closed. */
+  built: ['storm', 'dome', 'reaper', 'net'] as readonly PowerId[],
+  /** What a season has that does not say. */
+  first: ['storm'] as readonly PowerId[],
   /** What each stage takes; a fight that was lost takes one, whatever it was. */
   tries: [1, 1, 2, 2, 2],
   /** A stage pays this share of what a camp pays for as many tries. */
   pays: 0.6,
-  /** The beast stands at the end from this day of the season on: nobody owns a power before it (owner, 2027-01-01). */
-  beastDay: 3,
+  /**
+   * The day of the season each stage opens on, so that every day has something new and a power is won in the middle of
+   * the week (owner, 2027-01-01). Whoever comes late finds open all that he missed.
+   */
+  opensOn: [1, 1, 2, 2, 3],
   /** Doors to a stage: three kinds, of which a kingdom finds two. The first stage and the beast have one way in. */
   doors: {
     /** Harder blows, and a try less; where there is only one to pay, a larger prize. */

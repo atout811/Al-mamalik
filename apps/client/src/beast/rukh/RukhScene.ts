@@ -1,29 +1,21 @@
 /**
- * The rukh on a page of her own: a hundred men against the second monster. Turns, orders and the army's hand are the
- * scorpion's (`TurnScene.ts`); this file is the film of a beast that flies: three pecks, the wind of her wings, and the
- * grab that carries men off until her talons are struck or she is home with them. Nothing is saved on a server.
+ * The rukh, the second monster. Turns, orders and the army's hand are the scorpion's (`TurnScene.ts`); this file is the
+ * film of a beast that flies: three pecks, the wind of her wings, and the grab that carries men off until her talons are
+ * struck or she is home with them. In a season it is `RukhHunt` (`turns/HuntScene.ts`), on its trial page `RukhTrial`.
  */
 import type Phaser from 'phaser';
-import { scorpion } from '@mamalik/shared';
 import { arDigits } from '../../digits.ts';
 import { COLORS, kitText } from '../../ui/kit/index.ts';
 import { play } from '../../ui/sound.ts';
 import { beastArt } from '../art.ts';
-import { fair, FIRST } from '../corridor/army.ts';
-import type { Muster } from '../den/den.ts';
-import { chooseArmy } from '../den/muster.ts';
+import { mixClaw, type ClawPose } from '../turns/body.ts';
 import { inCubic, inOut, linear, outBack, outCubic } from '../turns/clock.ts';
 import {
-  coatsOf,
   DUEL,
-  LIMBS,
   outcome,
-  SQUADS,
-  total,
   type Attack,
   type AttackKind,
   type Blow,
-  type Duel,
   type Grade,
   type Limb,
   type Squad,
@@ -32,18 +24,15 @@ import {
 import { FX } from '../turns/fx.ts';
 import type { Man } from '../turns/men.ts';
 import { icon, type Point } from '../turns/moves.ts';
-import { askOpinion } from '../turns/opinion.ts';
-import { coatArt, mixClaw, type ClawPose } from '../turns/rig.ts';
 import { near, WIDTH } from '../turns/theatre.ts';
-import { season, TurnScene, type Guard } from '../turns/TurnScene.ts';
-import { ACTS, COAT_NAMES, NAMES } from '../turns/words.ts';
+import { TurnScene, type Guard } from '../turns/TurnScene.ts';
+import { ACTS, NAMES } from '../turns/words.ts';
 import { BEATEN, FOLDED, mixWing, PERCH, RAISED, RukhRig, SPENT, SPREAD, type WingPose } from './rig.ts';
-import { carryOff, HER, high, newSky, reach, RUKH, strike, type Sky } from './rules.ts';
-import { DOES, PLACES, RUKH_NAME, SAID, SAYS } from './words.ts';
+import { carryOff, HER, high, reach, RUKH, strike, type Sky } from './rules.ts';
+import { DOES, RUKH_NAME, RUKH_WORDS, SAID, SAYS } from './words.ts';
 
 const GOOD = '#ffe27a';
 const BAD = '#ff9a7a';
-const KEY = 'rukh-army';
 /** Out of the picture, above it. */
 const AWAY = 620;
 const STAND: Readonly<ClawPose> = { dx: 0, dy: 0, turn: 0, size: 1 };
@@ -72,26 +61,27 @@ export class RukhScene extends TurnScene {
   declare rig: RukhRig;
   protected override readonly her = HER;
   protected override readonly said = SAID;
+  protected override readonly parts = RUKH_WORDS;
   protected override readonly covers = false;
   protected override readonly crowded = true;
   protected override readonly called = RUKH_NAME;
+  protected override readonly does = DOES;
   readonly says = SAYS;
-  private army: Muster = FIRST;
   /** Who hangs from her talons. */
-  private caught: Man[] = [];
+  protected caught: Man[] = [];
   private freed: ReturnType<typeof strike>['freed'] = null;
   private holding!: Phaser.GameObjects.Text;
-  private told = { taken: 0, back: 0 };
+  protected told = { taken: 0, back: 0 };
   private readonly size_ = () => (this.h < 720 ? 1.24 : 1.42);
 
-  constructor() {
-    super('rukh');
+  constructor(key = 'rukh') {
+    super(key);
   }
-  private get sky(): Sky {
+  protected get sky(): Sky {
     return this.duel as Sky;
   }
 
-  protected override loadHer(): void {
+  protected override loadRig(): void {
     for (const p of ['body', 'head', 'head_shut', 'wing', 'talon', 'feather'])
       this.load.image(`rukh-${p}`, beastArt(`rukh/${p}`));
   }
@@ -100,12 +90,6 @@ export class RukhScene extends TurnScene {
   }
   override create(): void {
     this.caught = [];
-    try {
-      const kept: unknown = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-      if (fair(kept)) this.army = kept;
-    } catch {
-      // The usual army, then.
-    }
     super.create();
     this.world.add(this.rig.head);
     this.home.y += 14;
@@ -150,7 +134,7 @@ export class RukhScene extends TurnScene {
 
   protected override title(): void {
     this.rig.up = 0;
-    this.men.enlist(this.army);
+    this.men.enlist(this.levy());
     this.men.form(150);
     this.card(
       RUKH_NAME,
@@ -162,49 +146,11 @@ export class RukhScene extends TurnScene {
       'يلا',
     );
   }
-  protected override worn() {
-    const coats = this.coats();
-    return LIMBS.map((l) => ({ art: coatArt(coats[l]), name: PLACES[l], note: COAT_NAMES[coats[l]] }));
-  }
-  /** Never what the scorpion wears on the same day. */
-  private coats() {
-    return coatsOf(season() + 2);
-  }
-  protected override async prepare(): Promise<void> {
-    this.army = await chooseArmy(
-      this,
-      this.h,
-      this.worn(),
-      this.army,
-      RUKH_NAME,
-      (chosen) => {
-        this.men.enlist(chosen);
-        this.men.form(520);
-      },
-      DOES,
-      {},
-      true,
-    );
-    try {
-      localStorage.setItem(KEY, JSON.stringify(this.army));
-    } catch {
-      // He chooses again next time.
-    }
-    await this.fight();
-  }
-  protected override levy() {
-    return this.army;
-  }
-  protected override meet(): Duel {
-    const { squad: per, grow, most } = scorpion.HUNT;
-    const men = Object.fromEntries(this.army.map((t) => [t.squad, t.men]));
-    return newSky({ men, per, grow, most }, this.coats(), this.rng);
-  }
   protected override fresh(): void {
     this.caught = [];
     this.freed = null;
     this.told = { taken: 0, back: 0 };
-    Object.assign(this.rig, { up: 0, strike: 0, tip: { ...PERCH }, cry: false, mad: false });
+    this.rig.calm();
     this.put({
       ...this.home,
       size: this.size_(),
@@ -216,6 +162,16 @@ export class RukhScene extends TurnScene {
       talons: STAND,
       beak: PERCH,
     });
+  }
+
+  /** Whoever she held when the screen was closed hangs there again, and whoever she flew off with stays away. */
+  protected override resume(army: Parameters<TurnScene['resume']>[0]): void {
+    super.resume(army);
+    const { men, sky } = this;
+    const { carried } = sky;
+    if (carried) this.caught = men.hang(carried.squad, carried.men);
+    const down = men.all.filter((m) => !m.up && !m.held);
+    men.lose(down.slice(0, sky.gone));
   }
 
   /* -------------------------------------------------------------- pose */
@@ -533,7 +489,7 @@ export class RukhScene extends TurnScene {
     this.feathers(at, limb === 'belly' ? 26 : 12, 1.3);
     fx.put(FX.rocks, at.x, at.y, { size: 150, life: 500 });
     if (limb !== 'belly') fx.put(FX.broken, at.x, at.y, { size: 80, life: 700, vy: -90, spin: 4 });
-    fx.word(near(at.x, 130), at.y + 72, SAID.broken[limb], GOOD, 34, 1200);
+    fx.word(near(at.x, 130), at.y + 72, RUKH_WORDS.broken[limb], GOOD, 34, 1200);
     if (limb === 'belly') void this.crash();
     await clock.wait(330);
     clock.scale = 1;
@@ -905,46 +861,6 @@ export class RukhScene extends TurnScene {
         this.feathers({ x: rig.x, y: rig.y + 30 }, 1, 0.8);
       },
       linear,
-    );
-  }
-
-  protected override report(won: boolean, night: boolean): void {
-    const { duel, told } = this;
-    const { caught, blows, early, late, turns } = this.stats;
-    const end = won
-      ? `رجع معاك ${arDigits(total(duel))} جندي من ${arDigits(scorpion.HUNT.army)}`
-      : night
-        ? `شلت ${arDigits(Math.floor((1 - duel.health / RUKH.health) * 100))} في المية من دمه`
-        : `كان فاضل له ${arDigits(Math.ceil((duel.health / RUKH.health) * 100))} في المية`;
-    const snatched = told.back + told.taken + this.caught.length;
-    const hung = snatched ? `خطف ${arDigits(snatched)}، رجّعت منهم ${arDigits(told.back)}` : 'ما خطفش حد';
-    const opinion = async () => {
-      await askOpinion(this, this.h, {
-        trial: 'تجربة الرخ',
-        picked: SQUADS.filter((s) => this.army.some((t) => t.squad === s)),
-        won,
-        night,
-        end: `${end.replace('معاك', 'معايا')}\n${hung}`,
-        caught,
-        blows,
-        early,
-        late,
-        tries: this.tries,
-        turns,
-      });
-      await this.prepare();
-    };
-    this.card(
-      won ? 'وقّعته!' : night ? 'الشمس غابت' : 'الجيش اتكسر',
-      [
-        ...(night ? ['رجع عشه، بس ضربك فيه محسوب للشلة.'] : []),
-        `صدّات مظبوطة: ${arDigits(caught)} من ${arDigits(blows)}`,
-        hung,
-        `الأدوار: ${arDigits(turns)}`,
-        end,
-      ],
-      'تاني',
-      { label: 'قول رأيك', go: () => void opinion() },
     );
   }
 }

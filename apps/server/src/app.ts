@@ -46,6 +46,7 @@ import {
   SetFormationCommandAny,
   UpdateTemplateCommandAny,
   type UtcMillis,
+  type PowerId,
 } from '@mamalik/shared';
 import {
   WaitingOrdersCommand,
@@ -172,10 +173,10 @@ export interface AppDeps {
   readonly den?: boolean;
   /** Resources come from playing (ECO-03, 2027-01-01). Real rooms: `LIVE_SEASON`. */
   readonly activeEconomy?: boolean;
-  /** New seasons are visited by the scorpion, fought in turns (2027-01-01). Real rooms: `LIVE_SEASON`. */
+  /** New seasons are visited by the scorpion and the rukh, fought in turns (2027-01-01). Real rooms: `LIVE_SEASON`. */
   readonly beasts?: boolean;
-  /** With `assault`: corridors that end in a power for the kingdom (2027-01-01). Real rooms: `LIVE_SEASON`. */
-  readonly powers?: boolean;
+  /** With `assault`: corridors that end in a power for the kingdom (2027-01-01); true: all that are built. Real rooms: `LIVE_SEASON`. */
+  readonly powers?: boolean | readonly PowerId[];
   /** Every kingdom starts with `ECONOMY_START.soldiers` in its capital (2027-01-01). Real rooms: `LIVE_SEASON`. */
   readonly startSoldiers?: boolean;
   /** With `assault`: each character keeps two skills of its own (2027-01-01). Real rooms: `LIVE_SEASON`. */

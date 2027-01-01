@@ -68,6 +68,9 @@ export interface Duel {
   readonly full: Readonly<Record<Squad, number>>;
   /** An army of any make, and its men against the usual sixty. */
   readonly free: Free | null;
+  /** Only in the corridor of the dome: every limb can be struck; her next blows hurt nobody. */
+  wide?: true;
+  domed?: true;
 }
 
 const none = (): Record<Squad, number> => ({
@@ -153,7 +156,7 @@ export function raise(d: Duel, rng: Rng): void {
 }
 /** What the player may strike: the raised limb, and the one that lies open. */
 export const targets = (d: Duel): Limb[] =>
-  LIMBS.filter((l) => !off(d, l) && (l === d.raised || l === d.open));
+  LIMBS.filter((l) => !off(d, l) && (d.wide || l === d.raised || l === d.open));
 
 const KIND = { tail: 'sting', claws: 'claw', belly: 'dive' } as const;
 export const attackOf = (d: Duel): AttackKind => (d.raised ? KIND[d.raised] : 'dive');
@@ -203,6 +206,7 @@ export function takeBlow(d: Duel, blow: Blow, grade: Grade): Record<Squad, numbe
   const share =
     grade === 'miss' ? 1 : grade === 'ok' ? DUEL.okShare : fits(front, blow.kind) ? 0 : DUEL.front.leak;
   const lost = none();
+  if (d.domed) return lost;
   let left = Math.round(scaled(d, DUEL.blow[blow.kind]) * weight(front, blow.kind) * share);
   for (; left > 0 && total(d) > 0; left--) {
     const s = ranks(d).front;
@@ -287,12 +291,16 @@ export function worth(d: Duel, squad: Squad, limb: Limb | null, q: number, arriv
   };
 }
 
-/** The player's blow with one squad. Changes `d`; the limb that lay open closes, unless Balsam only heals. */
+/**
+ * The player's blow with one squad. Changes `d`; the limb that lay open closes, unless Balsam only heals. `share`: only in
+ * the reaper's corridor, what gets past those who stand before her. `arrives`: only for the rukh, while she is in the air.
+ */
 export function strike(
   d: Duel,
   squad: Squad,
   limb: Limb | null,
   grades: readonly Grade[],
+  share = 1,
   arrives = 1,
 ): Struck {
   const { quality, rally, burn, swatted: caught } = DUEL.strike;
@@ -301,7 +309,7 @@ export function strike(
   if (CLOSE.has(squad)) d.lead = squad;
   if (squad === 'balsam')
     return { damage: 0, raised: none(), layers: 0, bared: false, broken: false, coated: false, swatted: 0 };
-  const q = grades.reduce((n, g) => n + quality[g], 0) / Math.max(1, grades.length);
+  const q = (share * grades.reduce((n, g) => n + quality[g], 0)) / Math.max(1, grades.length);
   const w = worth(d, squad, limb, q, arrives);
   const damage = Math.min(d.health, w.damage);
   d.health -= damage;

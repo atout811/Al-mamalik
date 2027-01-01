@@ -63,9 +63,11 @@ const { values } = parseArgs({
     'all-powers': { type: 'boolean' },
     /** Resources come from playing: the camps, the chest, half of the production. */
     active: { type: 'boolean' },
-    /** Scorpion event, with --landmarks: the storm rises this many minutes after the season starts. */
+    /** A monster, with --landmarks: the storm rises this many minutes after the season starts. */
     beast: { type: 'string' },
-    /** With --landmarks: the scorpion comes on her own days. */
+    /** With --beast: the rukh comes instead of the scorpion. */
+    rukh: { type: 'boolean' },
+    /** With --landmarks: the monsters come on their own days. */
     beasts: { type: 'boolean' },
     'starts-at': { type: 'string' },
   },
@@ -201,7 +203,11 @@ try {
       const minutes = Number(values.beast);
       if (!Number.isFinite(minutes) || minutes < 0) throw new Error('--beast must be minutes');
       const omenAt = startsAt + minutes * 60_000;
-      await placeBeast(localDb, seasonId, { omenAt, opensAt: omenAt + BEAST.omenHours * 3_600_000 });
+      await placeBeast(localDb, seasonId, {
+        kind: values.rukh ? 'rukh' : 'scorpion',
+        omenAt,
+        opensAt: omenAt + BEAST.omenHours * 3_600_000,
+      });
     }
     console.log(`Room ${room.name} · code ${room.inviteCode}`);
   }

@@ -1,6 +1,5 @@
 /** What a bot does with its tries, its expedition, the corridors and its characters' skills, through the API like a player. */
 import {
-  CORRIDOR,
   EXPEDITION,
   SKILL_PICKS,
   UNIT_SKILLS,
@@ -45,7 +44,8 @@ async function camps(ctx: Ctx, bot: Bot, first: SeasonMapView): Promise<void> {
 /** Three kingdoms of five walk a corridor, each its own, before they spend what is left on camps. */
 async function walk(ctx: Ctx, bot: Bot, map: SeasonMapView): Promise<void> {
   if (!map.corridorNow || bot.index % 5 > 2) return;
-  const power = CORRIDOR.built[bot.index % CORRIDOR.built.length];
+  const { walks } = map.corridorNow;
+  const power = walks[bot.index % walks.length];
   if (!power) return;
   for (let now: SeasonMapView = map, i = 0; i < 5; i++) {
     const tries = now.camps?.tries.amount ?? 0;

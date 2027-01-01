@@ -2,6 +2,7 @@
 import type { PowerId } from '@mamalik/shared';
 import type { Onset } from '../den/den.ts';
 import type { Squad } from '../turns/duel.ts';
+import type { Anatomy } from './creature.ts';
 
 export interface StageWords {
   readonly name: string;
@@ -38,8 +39,8 @@ export interface Look {
   readonly does?: Readonly<Partial<Record<Squad, string>>>;
   /** Over the place while he looks at the path. */
   readonly shade: number;
-  /** The folder of the beast's own parts under `assets/beast`; none: the scorpion's. */
-  readonly art?: string;
+  /** The body of the beast at its end; none: the scorpion's. */
+  readonly body?: Anatomy;
 }
 export const SIDES = ['شمال', 'النص', 'يمين'] as const;
 export const COMES: Record<Onset, string> = { arrows: 'سهام', rocks: 'صخور', charge: 'هجوم' };

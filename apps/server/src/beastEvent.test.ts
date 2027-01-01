@@ -5,8 +5,10 @@ import {
   BEAST,
   beastCoats,
   beastLossShare,
+  rukh,
   scorpion,
   type BeastEventView,
+  type BeastKind,
   type InboxItemView,
   type SeasonMapView,
 } from '@mamalik/shared';
@@ -23,7 +25,7 @@ const T0 = Date.UTC(2026, 11, 1, 10);
 /** Placed a day in, so the storm rises 21 hours after the start. */
 const OPENS = 24;
 /** Two who count, before anything was learnt. */
-const FULL = 2 * BEAST.healthPerPlayer;
+const FULL = 2 * BEAST.healthPerPlayer.scorpion;
 const person = (i: number) => `${String(i + 1).padStart(8, '0')}-0000-4000-8000-000000000000`;
 const people = [0, 1, 2].map(person);
 const as = (who: number) => ({ authorization: `Bearer user:${person(who)}` });
@@ -56,7 +58,7 @@ const post = async (who: number, path: string, payload: object) =>
 const start = (who: number, army: unknown = ARMY) => post(who, 'start', { army });
 /** What the phone does: fights, then sends its orders. */
 function lead(fight: { seed: number; health: number }, hand: 'good' | 'average' = 'average') {
-  const setup = scorpion.setupOf(ARMY, beastCoats(seasonId), fight.health);
+  const setup = scorpion.setupOf(ARMY, beastCoats(seasonId, 'scorpion'), fight.health);
   const { hunt, orders } = scorpion.lead(
     setup,
     fight.seed,
@@ -123,7 +125,8 @@ afterEach(async () => {
   await app.close();
   await db.close();
 });
-const place = (hours = OPENS) => placeBeast(db, seasonId, { opensAt: T0 + hours * HOUR });
+const place = (hours = OPENS, kind: BeastKind = 'scorpion') =>
+  placeBeast(db, seasonId, { opensAt: T0 + hours * HOUR, kind });
 
 describe('a season she visits by herself', () => {
   it('has her on two evenings, and only with the flag', async () => {
@@ -146,7 +149,10 @@ describe('a season she visits by herself', () => {
     const { room } = await ask(3, '/rooms', { name: 'شلة تانية' });
     for (const i of [4, 5]) await ask(i, '/rooms/join', { code: room.inviteCode });
     await ask(3, `/rooms/${room.id}/start`, {});
-    const placed = await db.query<{ opens_at: Date }>('select opens_at from season_beasts order by 1');
+    const placed = await db.query<{ opens_at: Date; kind: string }>(
+      'select opens_at, kind from season_beasts order by 1',
+    );
+    expect(placed.map((r) => r.kind)).toEqual(['scorpion', 'rukh']);
     // The season starts on the first of December at noon in Cairo.
     expect(placed.map((r) => r.opens_at.toISOString())).toEqual([
       '2026-12-03T18:00:00.000Z',
@@ -176,17 +182,17 @@ describe('scorpion event', () => {
     expect(await beast()).toMatchObject({
       stage: 'here',
       players: 2,
-      health: 2 * BEAST.healthPerPlayer,
-      left: 2 * BEAST.healthPerPlayer,
+      health: 2 * BEAST.healthPerPlayer.scorpion,
+      left: 2 * BEAST.healthPerPlayer.scorpion,
       tries: 1,
       nextAt: T0 + (OPENS + 1) * HOUR,
-      coats: beastCoats(seasonId),
+      coats: beastCoats(seasonId, 'scorpion'),
       closesAt: T0 + (OPENS + 24) * HOUR,
     });
     // Whoever comes back later does not change it.
     await seen(2, OPENS + 1);
     await go(OPENS + 1);
-    expect((await beast()).health).toBe(2 * BEAST.healthPerPlayer);
+    expect((await beast()).health).toBe(2 * BEAST.healthPerPlayer.scorpion);
     expect(await db.query(`select 1 from push_outbox where title = 'أم العقارب ظهرت!'`)).toHaveLength(3);
   });
 
@@ -365,7 +371,7 @@ describe('scorpion event', () => {
     }
     // Whoever took nothing keeps his three.
     expect((await beast(1)).mine).toEqual({ reward: null, lost: [] });
-    expect(await cards(0)).toContainEqual({ event: 'survived', lost: after.mine?.lost });
+    expect(await cards(0)).toContainEqual({ event: 'survived', beast: 'scorpion', lost: after.mine?.lost });
   });
 
   it('takes nothing from a kingdom under an absence shield, however late it was raised', async () => {
@@ -410,7 +416,7 @@ describe('scorpion event', () => {
       [ids[0], free],
     );
     expect(held).toHaveLength(2);
-    expect(await cards(0)).toContainEqual({ event: 'survived', lost: [] });
+    expect(await cards(0)).toContainEqual({ event: 'survived', beast: 'scorpion', lost: [] });
   });
 
   it('learns from the room: a quick defeat makes the next one stronger, a poor one weaker', async () => {
@@ -430,6 +436,32 @@ describe('scorpion event', () => {
     await go(120);
     // Only a quarter was taken off; one step goes down to 0.6 at most.
     expect((await beast()).health).toBe(1_700);
+  });
+
+  it('brings the rukh as the second one, with its own health, rules and words', async () => {
+    await place(OPENS, 'rukh');
+    await go(21);
+    // The storm does not say who comes.
+    expect(await beast()).toEqual({ stage: 'omen', id: (await beast()).id });
+    await go(OPENS);
+    const full = 2 * BEAST.healthPerPlayer.rukh;
+    const coats = beastCoats(seasonId, 'rukh');
+    expect(await beast()).toMatchObject({ kind: 'rukh', health: full, coats });
+    const begun = await start(0);
+    const setup = scorpion.setupOf(ARMY, coats, begun.health, rukh.FOE);
+    const { average } = scorpion.HANDS;
+    const { hunt, orders } = rukh.lead(setup, begun.seed, average, rukh.reader(), scorpion.seeded(7));
+    const { damage } = scorpion.resultOf(hunt, setup);
+    expect(damage).toBeGreaterThan(300);
+    const end = await post(0, 'finish', { fightId: begun.fightId, orders });
+    expect(end).toEqual({ damage, left: full - damage, slain: false });
+    await go(OPENS + 24.2);
+    expect((await beast()).stage).toBe('survived');
+    expect(await cards(0)).toContainEqual({ event: 'survived', beast: 'rukh', lost: [] });
+    const told = await db.query<{ title: string }>('select distinct title from push_outbox');
+    const titles = told.map((t) => t.title);
+    expect(titles).toEqual(expect.arrayContaining(['الرخ ظهر!', 'الرخ كسب']));
+    expect(titles.join()).not.toContain('العقارب');
   });
 
   it('is refused where it could not end', async () => {

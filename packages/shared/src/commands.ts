@@ -216,7 +216,7 @@ export const API_ERRORS = [
   'expedition_attacked',
   'corridor_changed',
   'corridor_closed',
-  'corridor_beast_later',
+  'corridor_later',
   'formation_empty',
   'template_limit',
   'template_name_taken',

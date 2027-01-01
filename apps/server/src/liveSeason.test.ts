@@ -1,6 +1,6 @@
 /** Real rooms (owner decision, 2026-12-23): what a season started with the production options looks like. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { districtLayout, ECONOMY_START, type SeasonMapView } from '@mamalik/shared';
+import { BEAST, CAMPS, districtLayout, ECONOMY_START, type SeasonMapView } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import { rankingV6 } from './services/scoreV6.ts';
 import { LIVE_SEASON } from './services/seasonMap.ts';
@@ -57,7 +57,19 @@ describe('a season in a real room', () => {
       expect(map.kingdoms).toHaveLength(players);
       expect(places.filter((p) => p.kind === 'castle')).toHaveLength(1);
       expect(places.filter((p) => p.kind === 'tower')).toHaveLength(districtLayout(players).counts.length);
-      expect(map.season).toMatchObject({ assault: true, den: true, warRules: true });
+      expect(map.season).toMatchObject({
+        assault: true,
+        den: true,
+        warRules: true,
+        activeEconomy: true,
+        powers: true,
+      });
+      expect(map.season.skills).not.toBe(true);
+      expect(map.camps?.tries.amount).toBe(CAMPS.tries.first);
+      expect(map.corridorNow?.doors.map((d) => d.power)).toEqual([...LIVE_SEASON.powers]);
+      // The scorpion and the rukh are on their way.
+      const [visits] = await db.query<{ n: number }>('select count(*)::int as n from season_beasts');
+      expect(visits?.n).toBe(BEAST.visits.length);
       expect(map.season.kingdomsMap?.districts).toBeDefined();
       // Every capital is rich, with each resource at three stars, and holds the first soldiers.
       const capitals = map.regions.filter((r) => r.isCapital);

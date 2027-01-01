@@ -15,6 +15,8 @@ All art in the game today was made for it, in two ways. If we use or adapt a rea
 | `assets/painted/fx` (fire, dust, shadow, sea) | `build_map_fx.py`, cut from our battle effects |
 | `assets/ui/painted` frames, buttons, icons | `build_ui.py`, `build_icons.py`, `build_sheet_frame.py` |
 | `ui/painted/battle`, `beast/`, sandstorm | Codex, then `build_battle_ui.py`, `build_beast.py`, `build_storm.py` |
+| `beast/dome`, `beast/reaper`, `beast/net` | Codex from approved concepts, parts cut out and packed as WebP (quality 86) by hand |
+| `beast/rukh` | Codex from approved concept, parts cut out and packed as WebP (quality 86) by hand; `pose.webp` posed from those parts |
 | `ui/painted/icons/power-*.png`, `skill-*.png` | Codex, then `build_powers.py` |
 | `ui/painted/buffs`, `ui/painted/orders`, `icons/nav-diwan.png` | Codex, cut out with FFmpeg |
 | `assets/arena` | `build_arena.py` |

@@ -1,10 +1,11 @@
 /**
- * The scorpion event around the fights: one health for the whole room, how it is set, and what the end brings.
+ * A monster's visit around the fights: one health for the whole room, how it is set, and what the end brings.
  * Pure rules; the server keeps the state.
  */
 import { z } from 'zod';
-import { BEAST } from '../config/beast.ts';
-import { ArmySchema, OrdersSchema } from '../battle/scorpion/orders.ts';
+import { BEAST, type BeastKind } from '../config/beast.ts';
+import { FOE } from '../battle/rukh/orders.ts';
+import { ArmySchema, OrdersSchema, SCORPION, type Foe } from '../battle/scorpion/orders.ts';
 import { coatsOf } from '../battle/scorpion/rules.ts';
 import type { StockAmounts } from '../config/economy.ts';
 import type { Coat, Limb } from '../config/scorpion.ts';
@@ -18,9 +19,13 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 export const seasonHasBeasts = (config: unknown): boolean =>
   !!config && typeof config === 'object' && 'beasts' in config && config.beasts === true;
 
+/** The rules a visitor is fought by: what the phone shows and the server works out again. */
+export const BEAST_FOES: Readonly<Record<BeastKind, Foe>> = { scorpion: SCORPION, rukh: FOE };
+
 /** The one health all of a room's players bring down together: set when she appears, then fixed. */
-export const beastHealth = (activePlayers: number, strength = 1): number =>
-  Math.round((Math.max(BEAST.minPlayers, activePlayers) * BEAST.healthPerPlayer * strength) / 100) * 100;
+export const beastHealth = (kind: BeastKind, activePlayers: number, strength = 1): number =>
+  Math.round((Math.max(BEAST.minPlayers, activePlayers) * BEAST.healthPerPlayer[kind] * strength) / 100) *
+  100;
 
 export interface BeastOutcome {
   readonly strength: number;
@@ -45,17 +50,18 @@ export function nextBeastStrength(last: BeastOutcome | null): number {
   return Math.round(clamp(last.strength * clamp(step, stepMin, stepMax), min, max) * 100) / 100;
 }
 
-/** When she comes to a season that starts now: only to those that go by real days, and only if she is gone before the end. */
-export function planBeasts(startsAt: number, endsAt: number): number[] {
+/** Who comes when to a season that starts now: only to those that go by real days, and only if gone before the end. */
+export function planBeasts(startsAt: number, endsAt: number): { opensAt: number; kind: BeastKind }[] {
   const start = toLocal(startsAt, GAME_TIME_ZONE);
-  return BEAST.days
-    .map((day) =>
-      fromLocal({ ...addLocalDays(start, day - 1), hour: BEAST.opensAt, minute: 0 }, GAME_TIME_ZONE),
-    )
+  return BEAST.visits
+    .map(({ day, kind }) => ({
+      opensAt: fromLocal({ ...addLocalDays(start, day - 1), hour: BEAST.opensAt, minute: 0 }, GAME_TIME_ZONE),
+      kind,
+    }))
     .filter(
-      (at) =>
-        at - BEAST.omenHours * HOUR > startsAt &&
-        at + BEAST.hours * HOUR + BEAST.graceMinutes * 60_000 < endsAt,
+      ({ opensAt }) =>
+        opensAt - BEAST.omenHours * HOUR > startsAt &&
+        opensAt + BEAST.hours * HOUR + BEAST.graceMinutes * 60_000 < endsAt,
     );
 }
 
@@ -83,11 +89,14 @@ export function beastTries(
   return { tries: Math.max(0, tries), nextAt: tries >= BEAST.stored ? null : from + every };
 }
 
-/** Which coats she wears: the same for everybody and for the whole season, so that friends can tell each other. */
-export function beastCoats(seasonId: string): Record<Limb, Coat> {
+/**
+ * Which coats she wears: the same for everybody and for the whole season, so that friends can tell each other. The rukh
+ * never wears what the scorpion did.
+ */
+export function beastCoats(seasonId: string, kind: BeastKind): Record<Limb, Coat> {
   let n = 0;
   for (const c of seasonId) n = (n * 31 + c.charCodeAt(0)) >>> 0;
-  return coatsOf(n);
+  return coatsOf(kind === 'rukh' ? n + 2 : n);
 }
 
 /** Share of his taken lands a kingdom loses if she stays: the less, the nearer he came to his part of her health. */
@@ -145,6 +154,7 @@ export type BeastEventView =
   | {
       readonly stage: 'here' | 'slain' | 'survived';
       readonly id: string;
+      readonly kind: BeastKind;
       readonly closesAt: number;
       /** Players counted when she appeared. */
       readonly players: number;

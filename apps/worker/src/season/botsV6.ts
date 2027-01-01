@@ -9,6 +9,8 @@ import {
   ATTACK_PREP_IDS,
   assault,
   den,
+  BEAST_FOES,
+  rukh,
   scorpion,
   ambushClosedOn,
   ambushFits,
@@ -145,7 +147,7 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
     const { orders } = assault.lead(setup, seed, habit);
     await call('POST', 'assaults/finish', { assaultId: a.id, orders });
   }
-  // --- the scorpion, while she is here: one or two of the tries that wait, with any three to five kinds -----
+  // --- a monster, while it is here: one or two of the tries that wait, with any three to five kinds -----
   const her = map.beast?.stage === 'here' ? map.beast : null;
   for (let n = Math.min(her?.tries ?? 0, bot.rng() < 0.5 ? 1 : 2); her && n > 0; n--) {
     const kinds = [...scorpion.SQUADS].sort(() => bot.rng() - 0.5).slice(0, 3 + Math.floor(bot.rng() * 3));
@@ -157,13 +159,12 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
     if (!begun.ok) break;
     const { fightId, seed, health } = begun.body as unknown as BeastOpening;
     const { good, average, weak } = scorpion.HANDS;
-    const { orders } = scorpion.lead(
-      scorpion.setupOf(army, her.coats, health),
-      seed,
-      anyOf([good, average, average, weak]),
-      anyOf([scorpion.reads, scorpion.reads, scorpion.greedy]),
-      bot.rng,
-    );
+    const setup = scorpion.setupOf(army, her.coats, health, BEAST_FOES[her.kind]);
+    const hand = anyOf([good, average, average, weak]);
+    const { orders } =
+      her.kind === 'rukh'
+        ? rukh.lead(setup, seed, hand, anyOf([rukh.reader(), rukh.reader(), rukh.greedy]), bot.rng)
+        : scorpion.lead(setup, seed, hand, anyOf([scorpion.reads, scorpion.reads, scorpion.greedy]), bot.rng);
     await call('POST', 'beast/finish', { fightId, orders });
   }
   if (map.season.assault && bot.rng() < 0.1) {

@@ -1,11 +1,11 @@
 /** Players made of numbers against the rukh, with the hands of the scorpion's tests. */
-import type { Grade, Squad } from '../../config/den.ts';
+import type { Squad } from '../../config/den.ts';
 import { RUKH } from '../../config/rukh.ts';
-import { DUEL, HUNT, type Coat, type Limb } from '../../config/scorpion.ts';
-import { CLOSE, judge, lockAfter, seeded, SQUADS, type Rng } from '../den/rules.ts';
-import type { Hand } from '../scorpion/bots.ts';
-import { beatsOf } from '../scorpion/orders.ts';
-import * as S from '../scorpion/rules.ts';
+import { DUEL, type Coat, type Limb } from '../../config/scorpion.ts';
+import { CLOSE, seeded, SQUADS, type Rng } from '../den/rules.ts';
+import * as S from '../scorpion/index.ts';
+import type { Army, Hand, Setup } from '../scorpion/index.ts';
+import { FOE } from './orders.ts';
 import * as R from './rules.ts';
 
 const scaleOf = (d: R.Sky) => d.free?.scale ?? 1;
@@ -70,59 +70,12 @@ export const rotates: Head = (d) => {
   return all[0] as Act;
 };
 
-export function guard(d: R.Sky, a: R.Onset, hand: Hand, rng: Rng): Grade[] {
-  let free = 0;
-  let wasted = 0;
-  const real: number[] = [];
-  for (const t of hand.taps(a as unknown as S.Attack, rng).sort((x, y) => x - y)) {
-    if (t < free) continue;
-    real.push(t);
-    const met = a.blows.some((b) => judge(t - b.at, d.braced) !== 'miss');
-    wasted = met ? 0 : wasted + 1;
-    free = t + (met ? DUEL.guard.lockGood : lockAfter(wasted));
-  }
-  return a.blows.map((b): Grade => {
-    const all = real.map((t) => judge(t - b.at, d.braced));
-    return all.includes('perfect') ? 'perfect' : all.includes('ok') ? 'ok' : 'miss';
-  });
-}
+/** Plays a hunt to its end, as `scorpion.lead` does. */
+export const lead = (setup: Setup, seed: number, hand: Hand, head: Head, rng: Rng) =>
+  S.lead(setup, seed, hand, (d, h) => head(d as R.Sky, h), rng, FOE);
 
-export type Army = readonly { readonly squad: Squad; readonly men: number }[];
 export function fight(army: Army, coats: Readonly<Record<Limb, Coat>>, hand: Hand, head: Head, seed: number) {
-  const rng = seeded(seed);
-  const own = seeded(seed + 7919);
-  const men = Object.fromEntries(army.map((t) => [t.squad, t.men]));
-  const d = R.newSky({ men, per: HUNT.squad, grow: HUNT.grow, most: HUNT.most }, coats, rng);
-  let taken = 0;
-  let saved = 0;
-  while (!S.outcome(d)) {
-    const [s, limb] = head(d, hand);
-    if (s === 'balsam') {
-      const n = Math.floor(S.calls(d) * { perfect: 1, ok: 0.75, miss: 0.42 }[hand.hit(own)]);
-      S.strike(d, s, null, []);
-      for (let i = 0; i < n; i++) {
-        const [worst] = [...d.picked].sort((a, b) => d.full[b] - d.men[b] - (d.full[a] - d.men[a]));
-        if (worst) S.tend(d, worst);
-      }
-    } else {
-      const at = R.targets(d).length ? limb : null;
-      const grades = Array.from({ length: beatsOf(s) }, () => hand.hit(own));
-      saved += R.strike(d, s, at, grades).freed?.men ?? 0;
-      if (d.health > 0) S.nurse(d);
-    }
-    if (d.health > 0) S.burnTick(d);
-    R.carryOff(d);
-    if (S.outcome(d)) break;
-    if (d.stopped) R.lieDown(d, rng);
-    else {
-      const a = R.nextAttack(d, rng);
-      const grades = guard(d, a, hand, own);
-      a.blows.forEach((b, i) => {
-        const lost = R.takeBlow(d, b, grades[i] as Grade);
-        if (a.kind === 'grab' && d.carried) taken += SQUADS.reduce((n, k) => n + lost[k], 0);
-      });
-      R.endAttack(d, a, grades, rng);
-    }
-  }
-  return { end: S.outcome(d), turns: d.turn, damage: RUKH.health - d.health, men: S.total(d), taken, saved };
+  const { hunt } = lead({ army, coats }, seed, hand, head, seeded(seed + 7919));
+  const { d } = hunt;
+  return { end: S.outcome(d), turns: d.turn, damage: RUKH.health - d.health, men: S.total(d) };
 }

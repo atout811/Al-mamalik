@@ -1,18 +1,19 @@
 /**
- * Numbers of the rukh, the second monster of a season (owner decision 2027-01-01; first a trial page). She is fought
+ * Numbers of the rukh, the second monster of a season (owner decision 2027-01-01). She is fought
  * like the scorpion: the same hundred men, the same hand, the same three coats. What is her own: she flies out of reach,
  * and she carries men off, who can be struck out of her talons. All times are milliseconds.
  */
 import type { Squad } from './den.ts';
 import type { Limb } from './scorpion.ts';
 
+/** Raise it with every change here or in `battle/rukh/`, as with the scorpion's. */
+export const RUKH_VERSION = 1;
+
 /** Her blows: the wind of her wings, the talons, three quick pecks. */
 export type Swoop = 'gust' | 'grab' | 'peck';
 
 export const RUKH = {
   health: 660,
-  /** What one active player adds to the health she brings to a room. */
-  healthPerPlayer: 1100,
   /** Her places go by the scorpion's names, so that orders, coats and screens are the same for both. */
   blows: { belly: 'gust', claws: 'grab', tail: 'peck' } as Readonly<Record<Limb, Swoop>>,
   /** Men lost to one blow that nobody stopped, for the usual sixty; pecks come three at a time, the gust takes from all. */

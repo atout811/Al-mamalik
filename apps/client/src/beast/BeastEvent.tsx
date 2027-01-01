@@ -1,9 +1,9 @@
 /**
- * The scorpion's visit over a season's map: Sanad's news, her sheet and the fight. The fight is led here and counted by
+ * A monster's visit over a season's map: Sanad's news, its sheet and the fight. The fight is led here and counted by
  * the server, which gets the orders and nothing else.
  */
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { scorpion, type BeastEventView } from '@mamalik/shared';
+import { BEAST_FOES, type BeastEventView, type scorpion } from '@mamalik/shared';
 import { api, ApiRequestError } from '../api.ts';
 import { AssaultGame } from '../assault/AssaultGame.tsx';
 import { arDigits } from '../digits.ts';
@@ -25,6 +25,7 @@ import {
 } from './beastState.ts';
 import { BeastTelling, thousands } from './BeastTelling.tsx';
 import type { HuntFight } from './hunt.ts';
+import { KINDS } from './kinds.ts';
 
 export type BeastPhase = 'telling' | 'sheet' | 'fight';
 /** The phases that hide the whole map. */
@@ -82,9 +83,9 @@ export function BeastEvent({
       try {
         const end = await api.beastFinish(roomId, { fightId: kept.fightId, orders: [...kept.orders] });
         dropFight(store());
-        return end.slain
-          ? 'أم العقارب وقعت خالص!'
-          : `اتحسبلك ${arDigits(end.damage)}. فاضل من دمها ${thousands(end.left)}`;
+        const { current: v } = latest;
+        const words = KINDS[v && v.stage !== 'omen' ? v.kind : 'scorpion'];
+        return end.slain ? words.slain : words.left(arDigits(end.damage), thousands(end.left));
       } catch (err) {
         // Refused for good: she is gone, or the season is. Anything else is tried again.
         const final =
@@ -150,7 +151,7 @@ export function BeastEvent({
           view.stage === 'omen'
             ? { of: 'storm' }
             : {
-                of: 'here',
+                of: view.kind,
                 players: view.players,
                 health: view.health,
                 hours: Math.round((view.closesAt - gameNow()) / 3_600_000),
@@ -173,6 +174,7 @@ export function BeastEvent({
       if (mine) keepFight(store(), { ...mine, orders, over });
     };
     setHunt({
+      kind: view.kind,
       coats: view.coats,
       army: lastArmy(store()),
       ...(left ? { begun: left } : {}),
@@ -189,7 +191,7 @@ export function BeastEvent({
             roomId,
             fightId,
             at: gameNow(),
-            version: scorpion.SCORPION_VERSION,
+            version: BEAST_FOES[view.kind].version,
             over: false,
           });
           return begun;
@@ -220,5 +222,11 @@ export function BeastEvent({
     onFight: enter,
     onClose,
   });
-  return <PanelCanvas mode="modal" label="أم العقارب" model={{ ...model, ...(toast ? { toast } : {}) }} />;
+  return (
+    <PanelCanvas
+      mode="modal"
+      label={KINDS[view.kind].name}
+      model={{ ...model, ...(toast ? { toast } : {}) }}
+    />
+  );
 }

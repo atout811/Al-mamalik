@@ -7,6 +7,8 @@
 
 - الاستضافة بتبني من فرع `codex/deploy-playtest` بس. الشغل كله على `main`، والنشر بيتعمل بالأمر ده بعد موافقة هشام:
   `git push origin main:codex/deploy-playtest`. ما تعملش checkout لفرع النشر ولا commit عليه.
+- دفعة واحدة في المرة: لو بعتّ دفعتين ورا بعض، Northflank ممكن يبني الأولى ويسيب التانية، والموقع يسبق السيرفر. بعد كل نشر
+  اتأكد إن الخدمتين على نفس الـ commit: `gh api repos/atout811/Al-mamalik/deployments --jq '.[0:2][]|.sha,.environment'`.
 - جهّز القيم من لوحة Supabase بتاعة مشروع الـ playtest (`sssmxfuakzooxovzkaju`، مش مشروع التطوير `veqnaetalbqvvdzthuew`):
   - `SUPABASE_URL` و `VITE_SUPABASE_URL`: Project Settings → API → Project URL.
   - `VITE_SUPABASE_ANON_KEY`: نفس الصفحة، المفتاح الـ anon/publishable (عادي يظهر في المتصفح).

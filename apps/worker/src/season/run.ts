@@ -51,7 +51,7 @@ const activeEconomy = process.argv.includes('--active');
 const byHand = process.argv.includes('--assault');
 /** With --assault: free land is held by dens stormed in turns (2026-12-31). */
 const dens = process.argv.includes('--den');
-/** The scorpion on her two evenings, fought in turns (2027-01-01). */
+/** The scorpion and the rukh on their evenings, fought in turns (2027-01-01). */
 const beasts = process.argv.includes('--beasts');
 /** With --assault: corridors that end in a power for the kingdom (2027-01-01). */
 const powers = process.argv.includes('--powers');
@@ -308,7 +308,7 @@ async function printDens() {
 /** Her visits: what the room took off her, in how many fights, and what the end brought. */
 async function printBeasts() {
   const rows = await db.query<Record<string, unknown>>(
-    `select b.status, b.players, b.strength, b.health, b.health_left as "left",
+    `select b.kind, b.status, b.players, b.strength, b.health, b.health_left as "left",
        round(extract(epoch from (b.ended_at - b.opens_at)) / 3600)::int as hours,
        count(f.id)::int as fights, count(distinct f.kingdom_id)::int as fighters, round(avg(f.damage))::int as "each",
        (select sum(jsonb_array_length(o.value->'lost'))::int from jsonb_each(b.outcome) o) as lands
@@ -316,7 +316,7 @@ async function printBeasts() {
      where b.season_id = $1 group by b.id order by b.opens_at`,
     [seasonId],
   );
-  console.log('scorpion:');
+  console.log('monsters:');
   console.table(rows);
 }
 
