@@ -44,6 +44,7 @@ const battleKit = process.argv.includes('--kit');
 /** With --kit: targets, newer cues, the side ambush and the scout in words (2026-12-23). */
 const battlePlan = process.argv.includes('--plan');
 const warRules = process.argv.includes('--war');
+const activeEconomy = process.argv.includes('--active');
 /** Battles over land led by hand (2026-12-31): the bots that come in time lead theirs, the rest attack alone. */
 const byHand = process.argv.includes('--assault');
 /** With --assault: free land is held by dens stormed in turns (2026-12-31). */
@@ -76,6 +77,7 @@ const app = buildApp({
   battleKit,
   battlePlan,
   warRules,
+  activeEconomy,
   assault: byHand,
   den: dens,
   beasts,

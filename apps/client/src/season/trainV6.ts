@@ -12,6 +12,7 @@ import {
   WAR_MAX_ORDER,
   maxBatch,
   planUpgrade,
+  upgradeOpensAt,
   trainCost,
   trainDef,
   trainMs,
@@ -24,7 +25,7 @@ import {
   type V6Unit,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
-import { seasonWarRules } from './seasonClock.ts';
+import { seasonActive, seasonEras, seasonWarRules } from './seasonClock.ts';
 import type { RunningUpgradeV6, UnitLevelsV6 } from '../formation/levelsV6.ts';
 
 export const BARRACKS_MAX = FORMATION_V6.garrisonMax; // 150
@@ -155,7 +156,7 @@ export function batchV6(
 
 // ------------------------------------------------------------------------------------------- upgrades
 
-export type UpgradeRowState = 'available' | 'short' | 'running' | 'blocked' | 'max';
+export type UpgradeRowState = 'available' | 'short' | 'running' | 'blocked' | 'locked' | 'max';
 
 export interface UpgradeRow {
   readonly unit: V6Unit;
@@ -168,6 +169,8 @@ export interface UpgradeRow {
   readonly baseMs: number;
   /** Only for `running`. */
   readonly completesAt: number | null;
+  /** Only for `locked`: when its era opens. */
+  readonly opensAt?: number;
 }
 
 /** One row per type. `have` is the stock now; a row is `short` when it is startable but too dear. */
@@ -175,14 +178,24 @@ export function upgradeRows(
   levels: UnitLevelsV6,
   running: RunningUpgradeV6 | null,
   have: Readonly<Record<StockResource, number>>,
+  now: number,
 ): UpgradeRow[] {
   return V6_UNITS.map((unit) => {
     const level = Math.min(V6_LEVELS.max, Math.max(V6_LEVELS.min, levels[unit] ?? 1));
-    const plan = planUpgrade({ combatV6: true, unit, level, running: false });
+    const plan = planUpgrade({ combatV6: true, unit, level, running: false, active: seasonActive() });
     if (!plan.ok) return { unit, level, state: 'max', toLevel: 0, cost: {}, baseMs: 0, completesAt: null };
     const mine = running?.unit === unit;
+    const opensAt = seasonActive() ? upgradeOpensAt(plan.toLevel, seasonEras(), now) : null;
     const pay = Object.entries(plan.cost).every(([r, n]) => (have[r as StockResource] ?? 0) >= (n ?? 0));
-    const state: UpgradeRowState = mine ? 'running' : running ? 'blocked' : pay ? 'available' : 'short';
+    const state: UpgradeRowState = mine
+      ? 'running'
+      : opensAt
+        ? 'locked'
+        : running
+          ? 'blocked'
+          : pay
+            ? 'available'
+            : 'short';
     return {
       unit,
       level,
@@ -191,6 +204,7 @@ export function upgradeRows(
       cost: plan.cost,
       baseMs: plan.durationMs,
       completesAt: mine ? running.completesAt : null,
+      ...(opensAt && !mine ? { opensAt } : {}),
     };
   });
 }
@@ -204,6 +218,8 @@ export function upgradeBlocker(row: UpgradeRow, runningName: string | null): str
       return 'بيتطور دلوقتي';
     case 'blocked':
       return `تطوير ${runningName ?? 'نوع تاني'} شغال: تطوير واحد في المرة`;
+    case 'locked':
+      return `مستوى ${arDigits(row.toLevel)} بيفتح مع ${row.toLevel >= 4 ? 'عصر القلعة' : 'عصر العهود'}`;
     case 'short':
       return 'الموارد مش كفاية';
     default:

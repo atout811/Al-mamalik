@@ -3,6 +3,7 @@
  * these helpers count who eats, and schedule the starvation event for when food is projected to hit 0.
  */
 import {
+  ACTIVE_ECONOMY,
   GOLD_WARNING_HOURS,
   decreeMultiplier,
   type DailyDecree,
@@ -15,7 +16,7 @@ import {
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
-import { kingdomClock, seasonIsCombatV6 } from './clock.ts';
+import { kingdomClock, kingdomIsActive, seasonIsCombatV6 } from './clock.ts';
 
 export const STARVATION_EVENT = 'starvation';
 export const DESERTION_EVENT = 'desertion';
@@ -61,7 +62,8 @@ export async function kingdomUpkeep(
     kingdomId,
   ]);
   const upkeep = upkeepPerHour(home, abroad, ks ? await seasonIsCombatV6(tx, ks.season_id) : false);
-  return { ...upkeep, food: upkeep.food * decreeMultiplier(decree, 'foodUpkeep') };
+  const share = (await kingdomIsActive(tx, kingdomId)) ? ACTIVE_ECONOMY.upkeep : 1;
+  return { food: upkeep.food * share * decreeMultiplier(decree, 'foodUpkeep'), gold: upkeep.gold * share };
 }
 
 /**

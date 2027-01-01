@@ -17,6 +17,7 @@ import {
   endRound,
   loaded,
   newRaid,
+  newStage,
   nextAttacks,
   nurse,
   outcome,
@@ -33,6 +34,7 @@ import {
   type End,
   type Raid,
   type Recruit,
+  type Stage,
   type Struck,
   type Troop,
 } from './rules.ts';
@@ -42,6 +44,8 @@ export interface Setup {
   readonly shape: Shape;
   readonly size: number;
   readonly troops: readonly Recruit[];
+  /** Instead of the den: `shape` and `size` say nothing then. */
+  readonly stage?: Stage;
 }
 
 const id = z.number().int().min(0).max(15);
@@ -140,7 +144,9 @@ export function obey(d: Raid, o: Order): boolean {
 }
 
 export const start = (setup: Setup, seed: number): Raid =>
-  newRaid(setup.troops, setup.shape, seed, setup.size);
+  setup.stage
+    ? newStage(setup.troops, setup.stage, seed)
+    : newRaid(setup.troops, setup.shape, seed, setup.size);
 export function replay(setup: Setup, seed: number, orders: readonly Order[]): Raid {
   const d = start(setup, seed);
   for (const o of orders) obey(d, o);

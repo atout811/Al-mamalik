@@ -10,6 +10,10 @@ import {
   readBattleKit,
 } from './battleKit.ts';
 import {
+  ACTIVE_ECONOMY,
+  activeLoot,
+  fixedHoursMs,
+  sumStock,
   V6_UNITS,
   afterNightTruce,
   type assault,
@@ -68,6 +72,7 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { payPrize } from './chests.ts';
 import { assertOneArmy, kingdomHasWarRules, noticeSiege, refillFromInside } from './warRules.ts';
 import {
   aidInBattle,
@@ -114,7 +119,7 @@ import {
 import { denAt } from './den.ts';
 import { addInbox, resolveWarning } from './inbox.ts';
 import { awardBattleObjectives, rankingV6 } from './scoreV6.ts';
-import { seasonClock, seasonClashClock, seasonIsCombatV6 } from './clock.ts';
+import { kingdomClock, kingdomIsActive, seasonClock, seasonClashClock, seasonIsCombatV6 } from './clock.ts';
 import { decreeMultiplier } from '@mamalik/shared';
 import { decreeForKingdom } from './decree.ts';
 import { assertEraWar, awardLandRace } from './eras.ts';
@@ -1650,13 +1655,37 @@ async function completeArrivalV6(
   if (won && ((a.goal === 'raid' && a.raid_action === 'loot') || core) && defenderId && !shielded) {
     const stock = await lockStock(tx, defenderId);
     const alreadyCarried = STOCK_RESOURCES.reduce((total, r) => total + (a.cargo?.[r] ?? 0), 0);
-    loot = {
-      ...lootPlan(
-        stockAt(stock, firesAt),
-        Math.max(0, carryCapacity(attackerLeft, true) - alreadyCarried) +
-          (attackAid ? carryCapacity({ [attackAid.unit]: attackAidLeft }, true) : 0),
-      ),
-    };
+    if (await kingdomIsActive(tx, defenderId)) {
+      const { taken, away } = await raidedBefore(tx, defenderId, firesAt);
+      const easy = away || !fought;
+      loot = {
+        ...activeLoot({
+          stock: stockAt(stock, firesAt),
+          share: MARCH_RULES.lootShare,
+          soldiers: armyTotal(attackerLeft) + (attackAid ? attackAidLeft : 0),
+          carried: alreadyCarried,
+          taken,
+          easy,
+        }),
+      };
+      if (easy) effect.lootHalf = away ? 'away' : 'empty';
+      // Its own record: taking from a land with nobody in it is no battle, and counts all the same.
+      if (sumStock(loot))
+        await tx.query('insert into raid_takings (kingdom_id, amount, taken_at) values ($1, $2, $3)', [
+          defenderId,
+          sumStock(loot),
+          iso(firesAt),
+        ]);
+      if (taken + sumStock(loot) >= ACTIVE_ECONOMY.loot.victimMax - STOCK_RESOURCES.length)
+        effect.lootMax = true;
+    } else
+      loot = {
+        ...lootPlan(
+          stockAt(stock, firesAt),
+          Math.max(0, carryCapacity(attackerLeft, true) - alreadyCarried) +
+            (attackAid ? carryCapacity({ [attackAid.unit]: attackAidLeft }, true) : 0),
+        ),
+      };
     if (Object.keys(loot).length) {
       await writeStock(tx, defenderId, spendStock(stock, loot, firesAt));
       effect.loot = loot;
@@ -1830,14 +1859,33 @@ async function settleArmyV6(
   }
 }
 
+/** What raiders took from a kingdom in the last day, and whether its owner has been away that long. */
+async function raidedBefore(
+  tx: Queryable,
+  kingdomId: string,
+  at: UtcMillis,
+): Promise<{ taken: number; away: boolean }> {
+  const { victimHours, absentHours } = ACTIVE_ECONOMY.loot;
+  const clock = await kingdomClock(tx, kingdomId);
+  const [t] = await tx.query<{ n: number }>(
+    'select coalesce(sum(amount), 0)::int as n from raid_takings where kingdom_id = $1 and taken_at > $2',
+    [kingdomId, iso(at - fixedHoursMs(clock, victimHours))],
+  );
+  // A player whose game never told us it was opened is not called away.
+  const [p] = await tx.query<{ away: boolean | null }>(
+    'select p.app_seen_at < $2 as away from kingdoms k join players p on p.id = k.player_id where k.id = $1',
+    [kingdomId, iso(at - fixedHoursMs(clock, absentHours))],
+  );
+  return { taken: t?.n ?? 0, away: p?.away === true };
+}
+
 async function depositCargo(tx: Queryable, a: ArmyRow, at: UtcMillis) {
   const cargo = a.cargo ?? {};
   const gain = Object.fromEntries(
     STOCK_RESOURCES.filter((r) => (cargo[r] ?? 0) > 0).map((r) => [r, cargo[r]]),
   );
   if (Object.keys(gain).length) {
-    const stock = await lockStock(tx, a.kingdom_id);
-    await writeStock(tx, a.kingdom_id, addStock(stock, gain, at));
+    await payPrize(tx, a.kingdom_id, gain, `loot:${a.id}:${at}`, at);
     await tx.query("update armies set cargo = '{}' where id = $1", [a.id]);
   }
   return gain;

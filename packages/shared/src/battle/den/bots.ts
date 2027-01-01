@@ -34,6 +34,7 @@ import {
   type Attack,
   type End,
   type Muster,
+  type Post,
   type Raid,
   type Rng,
 } from './rules.ts';
@@ -109,6 +110,20 @@ const kind = (d: Raid, a: Act): Squad => troop(d, a[0]).squad;
 const hopes = (squad: Squad, hand: Hand): number =>
   squad === 'sakhr' ? steadied(LONG.sakhr) * 0.95 : squad === 'shoela' ? heated(LONG.shoela) * 0.9 : hand.q;
 
+/** In the yard: the chief, or whatever a stage asks for. Null: this post is not it. */
+const aimed = (d: Raid, p: Post): number | null =>
+  d.cull !== undefined
+    ? 0.1
+    : d.both
+      ? p.spot === 'mid'
+        ? null
+        : 1.35
+      : p.spot === 'mid'
+        ? 1.35
+        : d.shielded !== undefined
+          ? 0.9
+          : null;
+
 /** How far a blow brings the player on: the way through, and in the yard the chief. */
 const gain = (d: Raid, a: Act, hand: Hand): number => {
   const squad = kind(d, a);
@@ -116,10 +131,11 @@ const gain = (d: Raid, a: Act, hand: Hand): number => {
   const p = post(d, a[1]);
   const w = worth(d, a[0], a[1], hopes(squad, hand), a[2]);
   const yard = placeOf(d) === 'yard';
-  const goal = !yard ? 1 : p.kind === 'chief' ? 1.35 : p.kind === 'pen' && d.flee !== null ? 0.8 : 0.35;
+  const goal = !yard ? 1 : (aimed(d, p) ?? (p.kind === 'pen' && d.flee !== null ? 0.8 : 0.35));
   // A post nearly down is worth more than two half down.
+  const each = d.cull === undefined ? 2.1 : 5;
   const near = 1 + (1 - p.life / p.full) * 0.6;
-  return Math.min(p.life, w.damage) * goal * near + w.kills * 2.1 + (w.damage >= p.life && !yard ? 45 : 0);
+  return Math.min(p.life, w.damage) * goal * near + w.kills * each + (w.damage >= p.life && !yard ? 45 : 0);
 };
 
 /** Sees who left, who hides, who aims, and who had better stand in front. */

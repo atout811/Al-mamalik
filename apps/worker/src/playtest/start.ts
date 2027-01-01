@@ -173,6 +173,7 @@ try {
       values.war ?? false,
       values.assault ?? false,
       values.den ?? false,
+      false,
       values.beasts ?? false,
     );
     seasonId = started.season?.id;

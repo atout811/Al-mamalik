@@ -7,7 +7,7 @@ import type Phaser from 'phaser';
 import {
   STOCK_RESOURCES,
   STOCK_RESOURCE_NAMES,
-  STOCKPILE,
+  stockpileOf,
   fixedHoursMs,
   type KingdomEconomyView,
   type StockCost,
@@ -20,7 +20,7 @@ import { RESOURCE_ICONS } from '../ui/gameArt.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { durationText, num, rateText, stockNow, stockTrend } from './economyView.ts';
 import { gameNow } from './gameClock.ts';
-import { seasonClock } from './seasonClock.ts';
+import { seasonActive, seasonClock } from './seasonClock.ts';
 import { HUD_MAX_W, HUD_ROW_Y } from './hudLayout.ts';
 import { netWords } from './trainView.ts';
 
@@ -553,7 +553,7 @@ export function stockSheet(
       ...upkeepBlocks(economy),
       {
         k: 'text',
-        text: `المخزن بيشيل إنتاج ${durationText(fixedHoursMs(seasonClock(), STOCKPILE.hours))}. لما مورد يتملى، إنتاجه بيقف لحد ما تصرف منه. المخزن (المبنى) بيكبّره.`,
+        text: `المخزن بيشيل إنتاج ${durationText(fixedHoursMs(seasonClock(), stockpileOf(seasonActive()).hours))}. لما مورد يتملى، إنتاجه بيقف لحد ما تصرف منه. المخزن (المبنى) بيكبّره.`,
         tone: 'muted',
         size: 14,
       },
