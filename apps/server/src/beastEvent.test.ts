@@ -269,7 +269,7 @@ describe('scorpion event', () => {
     expect(await beast()).toBeUndefined();
   });
 
-  it('with resources from playing, what the storehouse cannot take waits in a chest', async () => {
+  it('with resources from playing, all of the prize waits in a chest', async () => {
     await db.query(`update seasons set config = config || '{"activeEconomy": true}'`);
     await place();
     await go(OPENS);
@@ -281,7 +281,8 @@ describe('scorpion event', () => {
       'select source, holds from chests',
     );
     expect(chests.map((c) => c.source)).toEqual([`beast:${(await beast()).id}`]);
-    expect((await wood(0)) - w0 + (chests[0]?.holds.wood ?? 0)).toBeCloseTo(reward?.wood ?? -1, 0);
+    expect(chests[0]?.holds.wood).toBe(reward?.wood);
+    expect((await wood(0)) - w0).toBeCloseTo(0, 0);
   });
 
   it('survives: everybody loses what he took, the less from whoever hurt her, and nobody dies', async () => {
