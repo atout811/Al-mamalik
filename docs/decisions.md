@@ -73,6 +73,7 @@ Next season's decisions live in [al-mamalik-version-2.md](al-mamalik-version-2.m
   a target that sways were turned down.
 - 2027-01-01 · The districts map, the assault and the den are open for new seasons. All of it is tried in one season with the rest of the
   changes, and no season starts until everything is finished.
+- 2027-01-01 · Resources come mostly from playing (`ECO-03`). Its numbers are accepted as a start and change with what is measured.
 - 2026-12-26 · The scorpion event ran in the trial season with one attack an hour. It is not a rule of every season.
 
 ## Politics and score
